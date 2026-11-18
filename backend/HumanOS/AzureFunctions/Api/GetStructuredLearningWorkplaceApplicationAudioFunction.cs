@@ -74,12 +74,13 @@ public sealed class GetStructuredLearningWorkplaceApplicationAudioFunction
 
         try
         {
-            await using var stream = await _storageService.DownloadIllustrationAsync(storagePath, cancellationToken);
-            var response = request.CreateResponse(HttpStatusCode.OK);
-            response.Headers.Add("Content-Type", "audio/mpeg");
-            response.Headers.Add("Cache-Control", "no-cache, no-store, must-revalidate");
-            await stream.CopyToAsync(response.Body, cancellationToken);
-            return response;
+            // Buffered download + real Range/206 support via HttpRangeSupport (2026-11-18) —
+            // Content-Length alone isn't enough for <audio>.duration; Chrome probes the end of
+            // MP3s via a Range request to compute duration when there's no exact duration in
+            // the file header. Same fix as GetStructuredLearningSectionAudioFunction.
+            var content = await _storageService.DownloadIllustrationBytesAsync(storagePath, cancellationToken);
+            return await HttpRangeSupport.WriteRangeableResponseAsync(
+                request, content.ToMemory(), "audio/mpeg", "no-cache, no-store, must-revalidate", cancellationToken);
         }
         catch (Azure.RequestFailedException ex) when (ex.Status == (int)HttpStatusCode.NotFound)
         {

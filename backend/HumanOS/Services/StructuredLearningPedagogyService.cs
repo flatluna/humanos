@@ -85,6 +85,7 @@ public sealed class StructuredLearningPedagogyService
     private readonly IConfiguration _configuration;
     private readonly GraphIllustrationImageService _imageService;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly StructuredLearningChapterDesignService _chapterDesignService;
     private readonly HumanOS.Agents.Studio.PdfImageDescriptionAgent _imageDescriptionAgent;
     private readonly StructuredLearningGenerationUsageService _usageService;
     private readonly StructuredLearningKnowledgeFactGenerationService _knowledgeFactGeneration;
@@ -185,6 +186,7 @@ public sealed class StructuredLearningPedagogyService
         IDbContextFactory<HumanOsDbContext> dbContextFactory,
         IConfiguration configuration,
         GraphIllustrationImageService imageService,
+        StructuredLearningChapterDesignService chapterDesignService,
         HumanOS.Agents.Studio.PdfImageDescriptionAgent imageDescriptionAgent,
         StructuredLearningGenerationUsageService usageService,
         StructuredLearningKnowledgeFactGenerationService knowledgeFactGeneration,
@@ -198,6 +200,7 @@ public sealed class StructuredLearningPedagogyService
         _dbContextFactory = dbContextFactory;
         _configuration = configuration;
         _imageService = imageService;
+        _chapterDesignService = chapterDesignService;
         _imageDescriptionAgent = imageDescriptionAgent;
         _usageService = usageService;
         _knowledgeFactGeneration = knowledgeFactGeneration;
@@ -1428,6 +1431,21 @@ public sealed class StructuredLearningPedagogyService
                         var styleGuidance = document.PedagogicalAudience == "YoungLearner"
                             ? ProfessorLectureKidsSceneIllustrationStyle
                             : ProfessorLectureStandardSceneIllustrationStyle;
+                        // Designer-provided desired setting/style for Learn-step
+                        // illustrations (2026-11-12, StructuredLearningDocument.
+                        // ImageStyleDescription) — e.g. "the course takes place in an
+                        // elegant corporate classroom at headquarters" — appended on
+                        // top of the generic audience-based style so every scene image
+                        // reflects the actual setting the designer wants. A per-chapter
+                        // override (2026-11-12, StructuredLearningChapterDesign) wins
+                        // over the course-level description when this Engram's own
+                        // chapter/module has one set.
+                        var effectiveChapterStyle = await _chapterDesignService.GetEffectiveImageStyleDescriptionAsync(
+                            dbContext, document.StructuredLearningDocumentId, section.ChapterTitle, document.ImageStyleDescription, cancellationToken);
+                        if (!string.IsNullOrWhiteSpace(effectiveChapterStyle))
+                        {
+                            styleGuidance = $"{styleGuidance} Setting/style guidance from the course designer: {effectiveChapterStyle.Trim()}";
+                        }
                         // Honor the designer's uploaded reference/logo image (2026-10-26
                         // fix) — this was previously ONLY passed into
                         // GenerateIllustrationsAsync's Hypothesis/DeepDive illustrations,
@@ -1438,6 +1456,14 @@ public sealed class StructuredLearningPedagogyService
                         var sceneReferenceImageBytes = illustrationOverride?.Mode == "AiGeneratedFromUpload"
                             ? illustrationOverride.UploadedImageBytes
                             : null;
+                        // Fall back to this chapter's own logo if one was set, else the
+                        // document's own stored course logo (2026-11-12, set from the
+                        // course edit page) when no per-call reference image was
+                        // supplied, so Learn illustrations stay visually consistent
+                        // with the designer's uploaded brand even without re-uploading it
+                        // on every single regeneration.
+                        sceneReferenceImageBytes ??= await _chapterDesignService.TryGetEffectiveLogoBytesAsync(
+                            dbContext, document.StructuredLearningDocumentId, section.ChapterTitle, cancellationToken);
                         var scenes = new List<StructuredLearningLectureSceneDto>();
 
                         for (var i = 0; i < lecture!.Scenes.Count; i++)
@@ -1689,7 +1715,14 @@ public sealed class StructuredLearningPedagogyService
 
         foreach (var step in steps)
         {
-            if (step.StepType is not (StructuredLearningStepType.Hypothesis or StructuredLearningStepType.Teaching))
+            // 2026-11-12: Hypothesis no longer gets its own generated
+            // illustration — only Teaching does. Per-Engram image count was
+            // a major contributor to "Add AI module" generation time
+            // (Hypothesis + Teaching + one per DeepDive card, all generated
+            // sequentially), and the Hypothesis step's own image added
+            // little pedagogical value beyond what Teaching's image already
+            // provides for this course type.
+            if (step.StepType is not StructuredLearningStepType.Teaching)
             {
                 continue;
             }
@@ -1699,12 +1732,9 @@ public sealed class StructuredLearningPedagogyService
             }
 
             imageIndex++;
-            var purpose = step.StepType == StructuredLearningStepType.Hypothesis
-                ? StructuredLearningIllustrationPurpose.Hypothesis
-                : StructuredLearningIllustrationPurpose.Teaching;
 
             step.IllustrationId = await GenerateAndPersistIllustrationAsync(
-                dbContext, tenantId, sectionId, imageIndex, step.IllustrationPrompt, caption: null, purpose, referenceImageBytes, cancellationToken);
+                dbContext, tenantId, sectionId, imageIndex, step.IllustrationPrompt, caption: null, StructuredLearningIllustrationPurpose.Teaching, referenceImageBytes, cancellationToken);
         }
 
         var deepDiveStep = steps.FirstOrDefault(s => s.StepType == StructuredLearningStepType.DeepDive);

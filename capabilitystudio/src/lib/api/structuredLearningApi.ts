@@ -275,6 +275,10 @@ export interface StructuredLearningPedagogyConfig {
   enableDeepDiveAgentVoice?: boolean;
   includeWorkplaceApplicationStep?: boolean;
   includeHypothesisStep?: boolean;
+  /** Free-text desired setting/style for Learn-step illustrations
+   * (2026-11-12) — see backend StructuredLearningDocument.
+   * ImageStyleDescription's own doc comment. */
+  imageStyleDescription?: string | null;
 }
 
 export function updateStructuredLearningPedagogyConfig(
@@ -282,6 +286,17 @@ export function updateStructuredLearningPedagogyConfig(
   config: StructuredLearningPedagogyConfig
 ): Promise<{ ok: boolean }> {
   return apiPatch<{ ok: boolean }>(`/studio/structured-learning/${documentId}/config`, config);
+}
+
+/** Uploads/replaces this document's own course logo (2026-11-12), fed into
+ * every subsequently-generated Learn-step illustration as a brand
+ * reference. `logoImageBase64` must be a base64-encoded PNG (no data: URL
+ * prefix). See backend UploadStructuredLearningDocumentLogoFunction. */
+export function uploadStructuredLearningDocumentLogo(
+  documentId: string,
+  logoImageBase64: string
+): Promise<{ ok: boolean; storagePath: string }> {
+  return apiPost<{ ok: boolean; storagePath: string }>(`/studio/structured-learning/${documentId}/logo`, { logoImageBase64 });
 }
 
 export type StructuredLearningPedagogyStage = 'Running' | 'Completed' | 'Failed';
@@ -469,6 +484,17 @@ export function getStructuredLearningSourceTextVersions(sectionId: string): Prom
   return apiGet<StructuredLearningSourceTextVersion[]>(`/studio/structured-learning/sections/${sectionId}/source-text/versions`);
 }
 
+export interface RenameStructuredLearningSectionResult {
+  StructuredLearningDocumentSectionId: string;
+  SubchapterTitle: string;
+}
+
+/// Lightweight title-only rename (2026-11-12) — does NOT regenerate the
+/// Engram's content/steps/illustrations, unlike editStructuredLearningSourceText.
+export function renameStructuredLearningSection(sectionId: string, title: string): Promise<RenameStructuredLearningSectionResult> {
+  return apiPut<RenameStructuredLearningSectionResult>(`/studio/structured-learning/sections/${sectionId}/title`, { title });
+}
+
 // ==================== Video generation (Google Veo, 2026-08-21) ====================
 // Max 2 videos per section/chapter (enforced server-side, real cost per
 // call) — same async start/poll shape as pedagogy generation.
@@ -616,6 +642,38 @@ export function postStructuredLearningQaChat(
       message,
       history,
       exampleCardIndex: exampleCardIndex ?? null,
+      engramSessionId: engramSessionId || null,
+    }
+  );
+}
+
+/** "Ask about this image" text chat (2026-11-13) — focused Q&A scoped to
+ * ONE attached image's own AI explanation + citations, with the full
+ * Engram text as secondary context (see StructuredLearningImageQaChatService
+ * / PostStructuredLearningImageQaChatFunction). Sibling of
+ * postStructuredLearningQaChat, keyed by illustrationId instead of stepId. */
+export interface ImageQaChatHistoryEntry {
+  Role: 'Student' | 'Professor';
+  Text: string;
+}
+
+export interface PostStructuredLearningImageQaChatResponse {
+  Message: string;
+}
+
+export function postStructuredLearningImageQaChat(
+  structuredLearningIllustrationId: string,
+  message: string,
+  history: ImageQaChatHistoryEntry[],
+  personId?: string,
+  engramSessionId?: string
+): Promise<PostStructuredLearningImageQaChatResponse> {
+  return apiPost<PostStructuredLearningImageQaChatResponse>(
+    `/structured-learning/illustrations/${structuredLearningIllustrationId}/qa-chat`,
+    {
+      personId: personId || null,
+      message,
+      history,
       engramSessionId: engramSessionId || null,
     }
   );
@@ -810,6 +868,79 @@ export function deleteStructuredLearningSection(documentId: string, sectionId: s
   return apiDelete(`/studio/structured-learning/${documentId}/sections/${sectionId}`);
 }
 
+/** "Add AI module" feature (2026-11-12) — adds a brand-new chapter made up
+ * of N AI-generated Engrams (each with its own full 6-step pedagogy +
+ * Knowledge Graph) to an already-existing document, following the SAME
+ * index-generation+approval flow as /new-structured-learning: the caller
+ * must first call previewCapabilityOutline (pdfPipelineApi.ts, UNCHANGED)
+ * to get an AI-proposed Engram-title outline for approval, then pass the
+ * (possibly hand-edited) approved titles here as `engrams`. Reuses
+ * addStructuredLearningSection's per-Engram generation under the hood —
+ * see backend's StructuredLearningModuleAdditionOrchestrator. Mirrors the
+ * non-blocking start/poll pattern of startStructuredLearningPedagogy. */
+export type StructuredLearningModuleAdditionStage = 'Running' | 'Completed' | 'Failed';
+
+export interface StructuredLearningModuleAdditionRunStatus {
+  RunId: string;
+  DocumentId: string;
+  ChapterTitle: string | null;
+  Stage: StructuredLearningModuleAdditionStage;
+  CurrentStepDescription: string;
+  TotalEngrams: number;
+  CompletedEngrams: number;
+  CurrentEngramTitle: string | null;
+  ErrorMessage: string | null;
+  CreatedSectionIds: string[];
+}
+
+export interface StructuredLearningModuleEngramImageRequest {
+  contentBase64: string;
+  contentType: string;
+}
+
+export interface StructuredLearningModuleEngramRequest {
+  title: string;
+  instruction: string;
+  /** Real chart/data images (e.g. histograms) attached to this specific
+   * Engram (2026-11-12) — shown to the learner unaltered and described to
+   * the academic-content agent so it can explain them. See backend's
+   * StructuredLearningSectionAdditionService.ChartImageInput doc comment. */
+  chartImages?: StructuredLearningModuleEngramImageRequest[];
+}
+
+export function startStructuredLearningModuleAddition(
+  documentId: string,
+  chapterTitle: string,
+  engrams: StructuredLearningModuleEngramRequest[],
+  languageCode: 'es' | 'en' = 'es',
+  insertAfterChapterTitle?: string | null,
+  insertAtBeginning = false,
+  illustrationMode: string = 'AiGenerated',
+  usePerplexitySearch?: boolean | null,
+  /** This new module's own logo/style (2026-11-12) — optional, applied
+   * BEFORE generation starts so every Engram illustration created during
+   * this run already uses it instead of the course-level default. See
+   * StructuredLearningChapterDesign. */
+  chapterImageStyleDescription?: string | null,
+  chapterLogoImageBase64?: string | null
+): Promise<StructuredLearningModuleAdditionRunStatus> {
+  return apiPost<StructuredLearningModuleAdditionRunStatus>(`/studio/structured-learning/${documentId}/modules/add`, {
+    chapterTitle,
+    engrams,
+    languageCode,
+    insertAfterChapterTitle,
+    insertAtBeginning,
+    illustrationMode,
+    usePerplexitySearch,
+    chapterImageStyleDescription,
+    chapterLogoImageBase64,
+  });
+}
+
+export function getStructuredLearningModuleAdditionStatus(runId: string): Promise<StructuredLearningModuleAdditionRunStatus> {
+  return apiGet<StructuredLearningModuleAdditionRunStatus>(`/studio/structured-learning/modules/${runId}/status`);
+}
+
 export interface StructuredLearningSectionDetail {
   StructuredLearningDocumentSectionId: string;
   SortOrder: number;
@@ -834,6 +965,22 @@ export interface StructuredLearningSectionDetail {
   WebSearchSources?: string[] | null;
   HasApiData?: boolean;
   EstimatedMinutesToComplete?: number;
+  /** PedagogyVersion/PedagogyGeneratedAt — how many times and when this Engram's
+   * content was last (re)generated (2026-11-04 fields, now also surfaced here). */
+  PedagogyVersion?: number;
+  PedagogyGeneratedAt?: string | null;
+  /** The EngramsIQ Evolution business process's own Version label (e.g. "2.0")
+   * active when this Engram was last generated/regenerated — null for Engrams
+   * not sourced from a process document (2026-11-18). */
+  SourceProcessVersionApplied?: string | null;
+  /** True when this Engram was the one actually touched by the latest process
+   * update while sibling Engrams in the same course are still on an older
+   * version label — shows a "NEW" badge on it specifically (2026-11-18). */
+  IsNewSinceLastProcessVersion?: boolean;
+  /** This Engram's source text as of the PREVIOUS process update, and the version label it
+   * was generated under — only the last two text snapshots are ever kept (2026-11-18). */
+  PreviousText?: string | null;
+  PreviousProcessVersionApplied?: string | null;
   Steps: StructuredLearningStepDetail[];
   /** Real images extracted from the section's source material (e.g.
    * synchronized video frames, Purpose=SourceDocument) — shown separately
@@ -845,6 +992,19 @@ export interface StructuredLearningSourceIllustration {
   StructuredLearningIllustrationId: string;
   Caption?: string | null;
   VideoTimestampSeconds?: number | null;
+  /** True once a reviewer explicitly triggered "Explain with AI" (2026-11-12)
+   * for this attached image — hides the trigger and counts toward the
+   * 3-explained-images-per-Engram cap. */
+  IsExplainedByAi?: boolean;
+  /** This image's OWN standalone explanation text (2026-11-12, revised) — never
+   * appended to the Teaching step's narration. Null/undefined until explained. */
+  AiExplanationText?: string | null;
+  /** Whether this image has its own standalone synthesized audio clip, served at
+   * GET /studio/structured-learning/source-frames/{id}/explanation-audio. */
+  HasExplanationAudio?: boolean;
+  /** Source URLs used to enrich the explanation with live web research findings
+   * beyond what's literally visible in the image (2026-11-12). */
+  AiExplanationCitations?: string[];
 }
 
 export interface StructuredLearningDocumentDetail {
@@ -889,6 +1049,13 @@ export interface StructuredLearningDocumentDetail {
   ConfigSnapshotJson?: string | null;
   MaxDeepDiveCardsPerNode: number | null;
   UseScenedLecture?: boolean;
+  /** Blob storage path of this document's own uploaded course logo
+   * (2026-11-12) — presence (not path content) is what the frontend cares
+   * about, to show "logo already set". */
+  BrandLogoStoragePath?: string | null;
+  /** Free-text desired setting/style for Learn-step illustrations
+   * (2026-11-12) — see backend doc comment. */
+  ImageStyleDescription?: string | null;
   IncludeProductionStep: boolean;
   IncludeRecallStep: boolean;
   RecallItemsRequired: number | null;
@@ -914,6 +1081,62 @@ export interface StructuredLearningDocumentDetail {
    * matching recommendation was found. */
   FamilyOrigin?: StructuredLearningFamilyOrigin | null;
   Sections: StructuredLearningSectionDetail[];
+  /** Per-chapter/module logo + image-style overrides (2026-11-12) — one
+   * entry per chapter title that has at least one override set; a chapter
+   * absent from this list simply inherits BrandLogoStoragePath/
+   * ImageStyleDescription above. */
+  ChapterDesigns: StructuredLearningChapterDesign[];
+  /** Set only when this course was generated FROM an EngramsIQ Evolution business
+   * process document — lets the UI show "Proceso: {title} · Departamento: {dept} ·
+   * v{version}" prominently (2026-11-18). */
+  ProcessOrigin?: StructuredLearningProcessCourseOrigin | null;
+}
+
+/** See backend ProcessCourseOriginDto's own doc comment (2026-11-18). */
+export interface StructuredLearningProcessCourseOrigin {
+  ProcessDocumentId: string;
+  ProcessTitle: string;
+  CurrentVersion?: string | null;
+  DepartmentId?: string | null;
+  DepartmentName?: string | null;
+}
+
+/** See backend StructuredLearningChapterDesign's own doc comment
+ * (2026-11-12). */
+export interface StructuredLearningChapterDesign {
+  ChapterTitle: string;
+  BrandLogoStoragePath?: string | null;
+  ImageStyleDescription?: string | null;
+}
+
+/** Saves (or clears, passing null/empty) a single chapter/module's own
+ * ImageStyleDescription override — overrides the course-level
+ * ImageStyleDescription for Engrams in this chapter only. See backend
+ * UpdateStructuredLearningChapterDesignFunction. */
+export function updateStructuredLearningChapterDesign(
+  documentId: string,
+  chapterTitle: string,
+  imageStyleDescription: string | null
+): Promise<{ ok: boolean }> {
+  return apiPost<{ ok: boolean }>(`/studio/structured-learning/${documentId}/chapters/design`, {
+    chapterTitle,
+    imageStyleDescription,
+  });
+}
+
+/** Uploads/replaces a single chapter/module's own logo — overrides the
+ * course-level logo for Engrams in this chapter only. `logoImageBase64`
+ * must be a base64-encoded PNG (no data: URL prefix). See backend
+ * UploadStructuredLearningChapterLogoFunction. */
+export function uploadStructuredLearningChapterLogo(
+  documentId: string,
+  chapterTitle: string,
+  logoImageBase64: string
+): Promise<{ ok: boolean; storagePath: string }> {
+  return apiPost<{ ok: boolean; storagePath: string }>(`/studio/structured-learning/${documentId}/chapters/design/logo`, {
+    chapterTitle,
+    logoImageBase64,
+  });
 }
 
 export interface StructuredLearningFamilyOrigin {

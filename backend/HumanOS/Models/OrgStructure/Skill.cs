@@ -72,6 +72,12 @@ public sealed class Skill
     /// skills (individual gaps, HR-authored catalog entries, etc.).</summary>
     public Guid? SourceProcessDocumentId { get; set; }
 
+    /// <summary>Set to true when the linked <see cref="SourceProcessDocumentId"/> process document has
+    /// had a new version applied (the "mega reto" PDF re-upload/diff/merge feature) after this Skill's
+    /// course content was generated in Studio. Flags that the course/Engrams built from this process may
+    /// now be outdated and worth a human review — the system never auto-regenerates course content.</summary>
+    public bool NeedsCourseRefresh { get; set; }
+
     public DateTime CreatedDate { get; set; }
 
     public DateTime UpdatedDate { get; set; }

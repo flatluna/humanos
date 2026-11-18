@@ -452,6 +452,14 @@ export function requestVoiceTutorSession(
          * student's spoken answer itself. */
         recallCorrectAnswer?: string | null;
       }
+    | {
+        /** "Ask about this image" voice path (2026-11-14) — a single
+         * StructuredLearningIllustration id. See
+         * VoiceTutorSessionFunction.RunImageQaAsync. */
+        illustrationId: string;
+        personName?: string;
+        personId?: string;
+      }
 ): Promise<VoiceTutorSessionDto> {
   return apiPost<VoiceTutorSessionDto>('/instructor-runtime/tutor/voice-session', {
     LearningSessionStepId: 'learningSessionStepId' in target ? target.learningSessionStepId : undefined,
@@ -465,6 +473,7 @@ export function requestVoiceTutorSession(
     StepType: 'capabilityGraphNodeId' in target ? target.stepType : undefined,
     TraditionalCourseLessonId: 'traditionalCourseLessonId' in target ? target.traditionalCourseLessonId : undefined,
     StructuredLearningSectionStepId: 'structuredLearningSectionStepId' in target ? target.structuredLearningSectionStepId : undefined,
+    IllustrationId: 'illustrationId' in target ? target.illustrationId : undefined,
     PersonId: 'personId' in target ? target.personId : undefined,
     PersonName: target.personName,
     ExampleCardIndex: 'exampleCardIndex' in target ? target.exampleCardIndex : undefined,

@@ -87,6 +87,48 @@ public sealed class StructuredLearningDocumentSection
 
     public DateTime CreatedDate { get; set; }
 
+    /// <summary>When this Engram was generated directly from an EngramsIQ Evolution business
+    /// process (Enterprise Evolution's "Generar curso en Studio" button) instead of a standalone
+    /// PDF/video upload, these three fields trace it back to the exact process/chapter/step it
+    /// came from — enabling selective re-generation when only some chapters change in a new
+    /// process version (2026-11-14). Null for every other document-origin Engram.</summary>
+    public Guid? SourceProcessDocumentId { get; set; }
+
+    public string? SourceProcessChapterId { get; set; }
+
+    public string? SourceProcessStepId { get; set; }
+
+    /// <summary>True when the source process chapter/step this Engram was generated from has
+    /// since been modified or superseded by a newer process version (see
+    /// ApplyProcessDocumentNewVersion) and this Engram's content has not yet been regenerated to
+    /// match. Only ever set for process-sourced Engrams (2026-11-14).</summary>
+    public bool IsStaleAfterProcessUpdate { get; set; }
+
+    /// <summary>The EngramsIQ Evolution process document's own <c>Version</c> label (e.g.
+    /// "2.0") that was active the last time THIS section's content was generated or
+    /// regenerated — set at initial chapter creation, at the stale-chapter refresh
+    /// (RegenerateStaleSectionsAsync), and at the Fase 1 selective-update apply. Only ever set
+    /// for process-sourced Engrams (2026-11-18) — lets Studio show "v2.0" per Engram and flag
+    /// the ones that are AHEAD of their siblings (i.e. were the ones actually changed in the
+    /// latest process version) as "NEW", instead of every Engram looking identically versioned
+    /// even when only one of them was really touched.</summary>
+    public string? SourceProcessVersionApplied { get; set; }
+
+    /// <summary>The Engram's source text as of the PREVIOUS process update (the version just
+    /// before the current one in <see cref="Text"/>) — only the last two text snapshots are ever
+    /// kept (this one, and the current <see cref="Text"/>), never a full history, by design
+    /// (2026-11-18). Captured automatically, straight from the real process-update pipeline
+    /// (<c>RegenerateStaleSectionsAsync</c>/<c>ApplyFase1SectionUpdatesAsync</c>), right before
+    /// <see cref="Text"/> is overwritten — never fabricated/backfilled after the fact, since this
+    /// is only trustworthy when captured at the moment a real update happens. Null until this
+    /// Engram has been updated by a process change at least once.</summary>
+    public string? PreviousText { get; set; }
+
+    /// <summary>The <see cref="SourceProcessVersionApplied"/> label that was active for
+    /// <see cref="PreviousText"/> (e.g. "1.0" when <see cref="SourceProcessVersionApplied"/> is
+    /// now "2.0") — lets the UI label the before/after comparison correctly.</summary>
+    public string? PreviousProcessVersionApplied { get; set; }
+
     /// <summary>How many times this section's pedagogy content has been
     /// (re)generated — starts at 0 (never generated), becomes 1 on the
     /// first successful generation, and increments by 1 every time it's

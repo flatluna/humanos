@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Azure.AI.OpenAI;
 using Azure.Identity;
 using HumanOS.Contracts.ProcessDocuments;
+using HumanOS.Storage;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
@@ -26,15 +27,18 @@ namespace HumanOS.Services.ProcessDocuments;
 public sealed partial class ProcessDocumentExtractionService : IProcessDocumentExtractionService
 {
     /// <summary>
-    /// PHASE A — FAST INDEX EXTRACTION ONLY. Mirrors the "DirectExtraction" chunking pattern already used by
-    /// <see cref="HumanOS.Agents.Studio.TocExtractionAgent"/> in Studio: identify the document's own chapter/step
-    /// boundaries and hand back each step's own verbatim content, WITHOUT doing any role/rule/activity analysis.
-    /// That heavier analysis is deferred to <see cref="IStepBusinessRequirementsAnalyzer"/>, run lazily one step
-    /// at a time (see AnalyzeStepBusinessRequirements endpoint), which keeps this single bulk call fast regardless
-    /// of how many steps/pages the source document has.
+    /// PHASE A — DOCUMENT INDEX ONLY. Reads the whole document's text once and returns process-level
+    /// metadata plus the ordered list of Chapters (title, description, and approximate page range) —
+    /// NO steps are produced here. Per-chapter step extraction (with verbatim sourceContent and image
+    /// vision) is a separate call per chapter via <see cref="ChapterStepsExtractionInstructions"/>, so
+    /// each chapter gets the model's full attention instead of competing for output budget in one giant
+    /// call. The regex/heuristic path in <see cref="TransformToProcessStructure"/> is kept ONLY as a
+    /// fallback for when no AI deployment is configured — it was found to be unreliable at extracting
+    /// each step's own verbatim text, since real documents rarely use the exact "Objective:/Activities:/
+    /// Skills:/..." headers it looks for.
     /// </summary>
-    private const string AiExtractionInstructions = """
-        You are a document structure extraction agent. Your ONLY job in this call is to build a fast, lightweight INDEX of a business process document — you do NOT analyze roles, systems, business rules, or activities here.
+    private const string IndexExtractionInstructions = """
+        You are a document structure extraction agent. Your ONLY job in this call is to read the ENTIRE business process/policy document and return its process-level metadata plus its Chapter index — you do NOT extract individual steps here, that happens in a separate call per chapter.
 
         ==================================================
         1. PROCESS-LEVEL METADATA (extract once, from the document's intro/header section)
@@ -47,44 +51,85 @@ public sealed partial class ProcessDocumentExtractionService : IProcessDocumentE
         ==================================================
         2. CHAPTER IDENTIFICATION
         ==================================================
-        - Do NOT mistake introductory metadata labels ("Purpose:", "Objetivo:", "Scope:", "Document ID:") for a chapter or step.
-        - Group steps into coherent Chapters/Phases following the document's OWN section/chapter numbering if it has one. If the document has no explicit chapters, create 1 to 3 logical chapters that group the steps coherently.
+        - Do NOT mistake introductory metadata labels ("Purpose:", "Objetivo:", "Scope:", "Document ID:") for a chapter.
+        - Group the document into coherent Chapters/Phases following the document's OWN section/chapter numbering ONLY if it genuinely has one (e.g. "3.1", "Phase 2", "Chapter II"). NEVER invent a grouping, title, or multi-chapter split that the document doesn't already have — you are extracting, not reorganizing.
+        - If the document has NO explicit chapter/phase structure of its own (e.g. it's a flat list of "Step 1, Step 2, ... Step N" with no section headers above them), return EXACTLY ONE chapter (chapterNumber 1) whose page range is the ENTIRE document (page 1 to the last page). Do not split a flat step list into multiple invented chapters just to create structure — that forces an artificial classification decision per step/section that risks dropping content that doesn't fit any invented bucket.
+        - For each chapter return: chapterNumber, title, description (one sentence), startPage, and endPage — the inclusive 1-based page range (from the "[Page N]" markers in the content below) that this chapter's own content spans. Page ranges must be contiguous and in increasing order across chapters, covering the whole document with no gaps.
 
         ==================================================
-        3. STEP IDENTIFICATION — CRITICAL, READ CAREFULLY
+        3. QUALITY CHECK
+        ==================================================
+        Every chapter the document itself contains is represented, in reading order, with an accurate page range; no steps, activities, or other step-level detail are produced in this call.
+        """;
+
+    /// <summary>
+    /// PHASE A2 — PER-CHAPTER STEP EXTRACTION, with vision. Called once per chapter identified by the
+    /// index call above. Receives that one chapter's own verbatim text PLUS any real embedded images
+    /// from its page range (flow diagrams, screenshots, forms) so the model can actually look at them
+    /// and fold a description into the relevant step's sourceContent — never silently skip a diagram
+    /// because it's "just an image". Deep analytical fields (roles, systems, business rules, etc.) are
+    /// NOT requested here; those are produced later, per step, by <see cref="IStepBusinessRequirementsAnalyzer"/>.
+    /// </summary>
+    private const string ChapterStepsExtractionInstructions = """
+        You are a document structure extraction agent. You will be given the verbatim text of ONE chapter of a business process/policy document, and possibly one or more images extracted from that chapter's own pages (diagrams, screenshots, flowcharts, forms). Your ONLY job is to extract this chapter's own ordered list of Steps — do NOT analyze roles, systems, business rules, or activities here.
+
+        ==================================================
+        1. STEP IDENTIFICATION — CRITICAL, READ CAREFULLY
         ==================================================
         - A "Step" is ONLY a top-level, explicitly numbered work step in the document's OWN numbering scheme (e.g. "3.1 Receive Complaint", "3.2 Register and Classify", "3.4 Route Case"). Use the document's own step numbers as "stepNumber" — do NOT invent new numbering.
         - DO NOT create a separate Step for: sub-actions/instructions inside a step (e.g. numbered work-instruction items like "3.4-3"), controls/business rules inside a step (e.g. "Routing control: ..."), exceptions, or checklist bullets. ALL of that content belongs INSIDE the parent step's own "sourceContent" as part of its verbatim text — never as its own Step entry.
-        - If you are unsure whether something is a real step or a sub-item of a step, treat it as a sub-item (keep it inside the parent step's sourceContent). The number of Steps you output must be close to the number of top-level numbered steps a human would list in a table of contents for this process — NOT the number of individual instructions/rules/bullets.
+        - If you are unsure whether something is a real step or a sub-item of a step, treat it as a sub-item (keep it inside the parent step's sourceContent). The number of Steps you output must be close to the number of top-level numbered steps a human would list in a table of contents for this chapter — NOT the number of individual instructions/rules/bullets.
         - Assign each step a "stepCode" using the pattern [ChapterNumber]-[StepNumberWithinChapter] zero-padded to two digits (e.g. "03-04"), matching the document's own step order.
         - For each step return: stepNumber, stepName (short title), sourceContent, and sourcePage.
         - "sourceContent" must be the step's OWN full supporting text (instructions, sub-actions, controls, exceptions — everything that belongs to that one step) copied as closely as possible from the source, verbatim or near-verbatim. Target roughly 800-1200 tokens per step. If a single real step's own content is genuinely longer than that, split ONLY that step into consecutive ordered parts (same stepNumber and stepName, stepCode suffixed "-p1", "-p2", ...) — never split by sub-item/control, only by size when one real step is unusually long.
-        - Do NOT produce roles, systems, triggers, inputs, business rules, exceptions, evidence, completion conditions, or activities as separate structured fields in this call — that level of detail is analyzed later, per step, from sourceContent.
 
         ==================================================
-        4. QUALITY CHECK
+        2. IMAGES — LOOK AT THEM, DON'T SKIP THEM
         ==================================================
-        Every real numbered step appears in reading order with no omissions and no fragmentation into sub-items; sourceContent is taken from the document itself, not invented; output stays limited to the index + metadata fields above.
+        - If one or more images are attached, actually look at each one. If it is a flowchart/diagram/screenshot that illustrates a step's process flow or a form/system screen referenced by a step, WRITE a short plain-language description of what it shows (e.g. "[Diagram: shows the approval decision flow — if amount > $500, routes to manager; else auto-approved.]") and APPEND that description as its own paragraph inside the sourceContent of whichever step it belongs to (match by the page it came from / the step whose text surrounds it).
+        - If an image is purely decorative (a logo, a divider line, a background pattern) with no process content, ignore it — do not describe it or attach any text for it.
+
+        ==================================================
+        3. QUALITY CHECK
+        ==================================================
+        Every real numbered step in THIS chapter appears in reading order with no omissions and no fragmentation into sub-items; sourceContent is taken from the document itself (plus any genuine image descriptions), not invented; output stays limited to the step list for this one chapter.
         """;
 
-    private readonly AIAgent? _agent;
+    private readonly AIAgent? _indexAgent;
+    private readonly AIAgent? _chapterAgent;
     private readonly ILogger<ProcessDocumentExtractionService>? _logger;
+    private readonly IProcessDocumentStorageService? _storageService;
 
     public ProcessDocumentExtractionService(
         IConfiguration? configuration = null,
-        ILogger<ProcessDocumentExtractionService>? logger = null)
+        ILogger<ProcessDocumentExtractionService>? logger = null,
+        IProcessDocumentStorageService? storageService = null)
     {
         _logger = logger;
+        _storageService = storageService;
 
         if (configuration is null) return;
 
-        var endpoint = configuration["AzureOpenAIEndpoint"];
-        var deploymentName = configuration["AzureOpenAIEconomyDeploymentName"] ?? configuration["AzureOpenAIDeploymentName"];
-        var apiKey = configuration["AzureOpenAIApiKey"];
+        // Dedicated settings for gpt-6.1-sol — same deployment already proven reliable for other
+        // document-structuring agents (see HumanOS.Agents.Family.ProfesorExpertAgent), falling back to
+        // the general-purpose Azure OpenAI settings only if the Gpt61Sol-specific ones aren't configured.
+        var endpoint = configuration["Gpt61SolEndpoint"]
+            ?? configuration["Gpt61Sol__Endpoint"]
+            ?? configuration["AzureOpenAIEndpoint"];
+
+        var deploymentName = configuration["Gpt61SolDeploymentName"]
+            ?? configuration["Gpt61Sol__DeploymentName"]
+            ?? configuration["AzureOpenAIEconomyDeploymentName"]
+            ?? configuration["AzureOpenAIDeploymentName"];
+
+        var apiKey = configuration["Gpt61SolApiKey"]
+            ?? configuration["Gpt61Sol__ApiKey"]
+            ?? configuration["AzureOpenAIApiKey"];
 
         if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(deploymentName))
         {
-            _agent = null;
+            _indexAgent = null;
+            _chapterAgent = null;
             return;
         }
 
@@ -92,12 +137,19 @@ public sealed partial class ProcessDocumentExtractionService : IProcessDocumentE
             ? new AzureOpenAIClient(new Uri(endpoint), new DefaultAzureCredential())
             : new AzureOpenAIClient(new Uri(endpoint), new System.ClientModel.ApiKeyCredential(apiKey));
 
-        _agent = client
+        // Two separate AIAgent instances over the same underlying client/deployment — each AIAgent binds
+        // its own fixed system instructions at construction, so a single shared agent can't serve both the
+        // whole-document index call and the per-chapter, vision-enabled step call with different rules.
+        _indexAgent = client
             .GetChatClient(deploymentName)
-            .AsAIAgent(instructions: AiExtractionInstructions, name: "ProcessDocumentExtractionAgent");
+            .AsAIAgent(instructions: IndexExtractionInstructions, name: "ProcessDocumentIndexAgent");
+
+        _chapterAgent = client
+            .GetChatClient(deploymentName)
+            .AsAIAgent(instructions: ChapterStepsExtractionInstructions, name: "ProcessDocumentChapterStepsAgent");
     }
 
-    public bool IsAiConfigured => _agent is not null;
+    public bool IsAiConfigured => _indexAgent is not null && _chapterAgent is not null;
 
     private enum StepSubSectionState
     {
@@ -162,7 +214,8 @@ public sealed partial class ProcessDocumentExtractionService : IProcessDocumentE
         string? providedProcessName,
         string? processDescription,
         string sourceStoragePath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? organizationId = null)
     {
         if (pdfBytes == null || pdfBytes.Length == 0)
         {
@@ -173,6 +226,47 @@ public sealed partial class ProcessDocumentExtractionService : IProcessDocumentE
         using var pdfDocument = PdfDocument.Open(memoryStream);
 
         var rawResult = ExtractRawDocument(pdfDocument, documentId);
+
+        // The AI (index + per-chapter vision) pipeline is now the PRIMARY extraction path whenever a
+        // model is configured — the regex/heuristic path below is unreliable at pulling each step's own
+        // verbatim text (it only recognizes a handful of hard-coded "Objective:/Activities:/..." headers),
+        // so it is kept ONLY as a fallback for when no AI deployment is configured, or the AI call fails.
+        if (_indexAgent is not null && _chapterAgent is not null)
+        {
+            try
+            {
+                var aiStructured = await ExtractStructureWithAiTwoPhaseAsync(
+                    pdfBytes,
+                    rawResult,
+                    documentId,
+                    providedProcessName,
+                    processDescription,
+                    fileName,
+                    sourceStoragePath,
+                    cancellationToken,
+                    organizationId);
+
+                if (aiStructured != null && aiStructured.Chapters.Sum(c => c.Steps.Count) > 0)
+                {
+                    // Tables are simple/reliable enough from the deterministic PdfPig pass — reuse it
+                    // rather than asking the LLM to re-transcribe tabular data.
+                    var deterministicTablesOnly = TransformToProcessStructure(
+                        rawResult, pdfDocument, fileName, documentId, providedProcessName, processDescription, sourceStoragePath);
+                    aiStructured.Tables = deterministicTablesOnly.Tables;
+                    aiStructured.Appendices = deterministicTablesOnly.Appendices;
+                    return (rawResult, aiStructured);
+                }
+
+                _logger?.LogWarning(
+                    "AI two-phase extraction produced no steps for document {DocumentId}; falling back to regex extraction.",
+                    documentId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger?.LogError(ex, "AI two-phase extraction failed for document {DocumentId}; falling back to regex extraction.", documentId);
+            }
+        }
+
         var structured = TransformToProcessStructure(
             rawResult,
             pdfDocument,
@@ -182,166 +276,325 @@ public sealed partial class ProcessDocumentExtractionService : IProcessDocumentE
             processDescription,
             sourceStoragePath);
 
-        // If deterministic regex found fewer than 2 steps and AI extraction agent is available,
-        // use the AI model to intelligently extract the full process/policy/manual structure!
-        var totalSteps = structured.Chapters.Sum(c => c.Steps.Count);
-        if (totalSteps < 2 && _agent is not null)
-        {
-            _logger?.LogInformation(
-                "Document {DocumentId} produced only {Steps} steps with regex; running AI Process Structure Extractor...",
-                documentId,
-                totalSteps);
-
-            var aiStructured = await ExtractStructureWithAiAsync(
-                rawResult,
-                documentId,
-                providedProcessName,
-                processDescription,
-                fileName,
-                sourceStoragePath,
-                cancellationToken);
-
-            if (aiStructured != null && aiStructured.Chapters.Sum(c => c.Steps.Count) > 0)
-            {
-                // Preserve tables and appendices extracted from the PDF
-                aiStructured.Tables = structured.Tables;
-                aiStructured.Appendices = structured.Appendices;
-                return (rawResult, aiStructured);
-            }
-        }
-
         return (rawResult, structured);
     }
 
-    private async Task<ProcessDocumentStructure?> ExtractStructureWithAiAsync(
+    /// <summary>
+    /// Two-phase AI extraction: (1) one call over the whole document's text to get process metadata +
+    /// the chapter index with page ranges, then (2) one call PER chapter — that chapter's own text plus
+    /// any real images from its page range, with vision — to get that chapter's ordered steps with
+    /// verbatim sourceContent (image descriptions folded in where relevant).
+    /// </summary>
+    private async Task<ProcessDocumentStructure?> ExtractStructureWithAiTwoPhaseAsync(
+        byte[] pdfBytes,
         RawDocumentExtractionResult rawResult,
         string documentId,
         string? providedProcessName,
         string? processDescription,
         string fileName,
         string sourceStoragePath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? organizationId = null)
     {
-        if (_agent is null) return null;
+        if (_indexAgent is null || _chapterAgent is null) return null;
 
-        var sb = new StringBuilder();
-        sb.AppendLine("Build a fast structural INDEX of the following business process/policy document following the Chapter -> Step hierarchy described in your instructions (chapters, and each step's own stepName/sourceContent/sourcePage only — no roles, rules, or activities in this call):");
-        sb.AppendLine($"File Name: {fileName}");
-        if (!string.IsNullOrWhiteSpace(providedProcessName)) sb.AppendLine($"Suggested Process Name: {providedProcessName}");
-        if (!string.IsNullOrWhiteSpace(processDescription)) sb.AppendLine($"Suggested Description: {processDescription}");
-        sb.AppendLine("\n=== EXTRACTED DOCUMENT CONTENT (PAGE BY PAGE) ===");
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
+        // ---- Phase A: whole-document index (metadata + chapters + page ranges) ----
+        var indexSb = new StringBuilder();
+        indexSb.AppendLine("Read the ENTIRE document below and return its process-level metadata plus its Chapter index, following your instructions (no steps in this call):");
+        indexSb.AppendLine($"File Name: {fileName}");
+        if (!string.IsNullOrWhiteSpace(providedProcessName)) indexSb.AppendLine($"Suggested Process Name: {providedProcessName}");
+        if (!string.IsNullOrWhiteSpace(processDescription)) indexSb.AppendLine($"Suggested Description: {processDescription}");
+        indexSb.AppendLine("\n=== EXTRACTED DOCUMENT CONTENT (PAGE BY PAGE) ===");
         foreach (var p in rawResult.Paragraphs)
         {
             if (!string.IsNullOrWhiteSpace(p.Content))
             {
-                sb.AppendLine($"[Page {p.PageNumber}] {p.Content}");
+                indexSb.AppendLine($"[Page {p.PageNumber}] {p.Content}");
             }
         }
-        sb.AppendLine("=== END OF CONTENT ===");
+        indexSb.AppendLine("=== END OF CONTENT ===");
+
+        ProcessStructureAiResponse? indexResult;
+        try
+        {
+            var indexResponse = await _indexAgent.RunAsync<ProcessStructureAiResponse>(indexSb.ToString(), cancellationToken: cancellationToken);
+            indexResult = indexResponse.Result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogError(ex, "AI document index extraction failed for document {DocumentId}", documentId);
+            return null;
+        }
+
+        if (indexResult == null || indexResult.Chapters.Count == 0) return null;
+
+        var procName = !string.IsNullOrWhiteSpace(providedProcessName) ? providedProcessName
+                     : (!string.IsNullOrWhiteSpace(indexResult.ProcessName) ? indexResult.ProcessName : Path.GetFileNameWithoutExtension(fileName));
+        var processCode = !string.IsNullOrWhiteSpace(indexResult.ProcessCode) ? indexResult.ProcessCode.Trim().ToUpperInvariant() : DeriveProcessCode(procName);
+
+        // Real embedded images per page (diagrams/screenshots/forms), reused for vision context in each
+        // chapter's step-extraction call. Best-effort only — a failure here must never block text extraction.
+        List<PdfTextExtractor.PageExtractionResult> pageImages = [];
+        try
+        {
+            using var imgStream = new MemoryStream(pdfBytes);
+            pageImages = PdfTextExtractor.ExtractPagesWithImages(imgStream);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex, "Best-effort image extraction for chapter vision context failed for document {DocumentId}.", documentId);
+        }
+
+        var lastPage = rawResult.PageCount > 0 ? rawResult.PageCount : rawResult.Paragraphs.Count > 0 ? rawResult.Paragraphs.Max(p => p.PageNumber) : 1;
+        var chapters = new List<ProcessChapter>();
+        int stepCounter = 1;
+        int previousChapterEndPage = 0;
+
+        // ---- Phase A2: one call per chapter (text + vision) ----
+        foreach (var chAi in indexResult.Chapters)
+        {
+            var chapterNumber = string.IsNullOrWhiteSpace(chAi.ChapterNumber) ? (chapters.Count + 1).ToString() : chAi.ChapterNumber;
+            var ch = new ProcessChapter
+            {
+                ChapterId = $"ch-{chapters.Count + 1}",
+                ChapterNumber = chapterNumber,
+                Title = !string.IsNullOrWhiteSpace(chAi.Title) ? chAi.Title : $"Fase {chapters.Count + 1}",
+                Description = chAi.Description ?? string.Empty,
+                Steps = []
+            };
+
+            var startPage = chAi.StartPage > 0 ? chAi.StartPage : 1;
+            var endPage = chAi.EndPage >= startPage ? chAi.EndPage : lastPage;
+
+            // The whole-document index call occasionally produces chapters whose page ranges overlap a
+            // prior chapter's range by more than the intentional 1-page continuation overlap (e.g. it
+            // re-detects the same section under a slightly different title). If left unclamped, the later
+            // chapter's own call would re-read pages already fully owned by an earlier chapter and emit
+            // duplicate steps for content that chapter already extracted. Chapters must own strictly
+            // increasing, non-overlapping page ranges; only the ±1 page continuation overlap added inside
+            // ExtractChapterStepsAsync is allowed to see a neighboring chapter's edge page.
+            if (startPage <= previousChapterEndPage)
+            {
+                startPage = previousChapterEndPage + 1;
+            }
+            if (endPage < startPage)
+            {
+                endPage = startPage;
+            }
+            previousChapterEndPage = endPage;
+
+            var chapterStepDtos = await ExtractChapterStepsAsync(
+                rawResult, pageImages, ch, startPage, endPage, documentId, cancellationToken);
+
+            int stepIndexInChapter = 1;
+            foreach (var stAi in chapterStepDtos)
+            {
+                var stepCode = !string.IsNullOrWhiteSpace(stAi.StepCode)
+                    ? stAi.StepCode
+                    : $"{chapterNumber.PadLeft(2, '0')}-{stepIndexInChapter:D2}";
+
+                var step = new ProcessStep
+                {
+                    StepId = $"step-{stepCounter}",
+                    StepCode = stepCode,
+                    StepNumber = !string.IsNullOrWhiteSpace(stAi.StepNumber) ? stAi.StepNumber : stepCounter.ToString(),
+                    StepName = stAi.StepName,
+                    SourceContent = stAi.SourceContent ?? string.Empty,
+                    SourcePages = stAi.SourcePage > 0 ? [stAi.SourcePage] : [startPage]
+                };
+                // Deep analytical fields (roles, systems, trigger, business rules, exceptions, activities, etc.)
+                // are intentionally left at their default/empty values here. They are populated later, one
+                // step at a time, by IStepBusinessRequirementsAnalyzer using step.SourceContent as input.
+
+                // Real embedded images from this step's own page(s) — same raster bytes already sent to
+                // the chapter agent as vision context above, now kept on the step itself (never AI-generated,
+                // capped per step) so the Review screen, the version-diff comparison, and later Studio Engram
+                // generation can all show/reuse the actual source-document image (2026-11-16). Persisted to
+                // the process's own Data Lake folder (same simple pattern as every other process-document
+                // asset) via IProcessDocumentStorageService.UploadStepImageAsync — best-effort: a storage
+                // failure keeps the embedded DataUrl working, just without a StoragePath.
+                // The step's own reported page sometimes has no genuinely-embedded image while a
+                // neighboring page within the SAME chapter does (e.g. the AI step-splitter
+                // attributes "Create a New Lead" to page 2's instructions but the actual
+                // SalesRep form screenshot is embedded on page 3) — search the whole chapter's
+                // page range, not just the step's own page. The whole-page vector-drawing
+                // rasterization fallback (IsFullPageRasterFallback — a screenshot of the whole
+                // page mixing in surrounding body text) is NEVER shown to the user; only
+                // genuinely-embedded images are used here (2026-11-16).
+                const int MaxImagesPerStep = 3;
+                var stepImageCandidates = pageImages
+                    .Where(pg => pg.PageNumber >= startPage && pg.PageNumber <= endPage)
+                    .SelectMany(pg => pg.Images.Select(img => (pg.PageNumber, img)))
+                    .Where(x => !x.img.IsFullPageRasterFallback)
+                    .Take(MaxImagesPerStep)
+                    .ToList();
+
+                step.StepImages = [];
+                var stepImageIndex = 0;
+                foreach (var (pageNumber, img) in stepImageCandidates)
+                {
+                    var extension = img.ContentType == "image/jpeg" ? "jpg" : "png";
+                    var stepImage = new ProcessStepImage
+                    {
+                        SourcePage = pageNumber,
+                        ContentType = img.ContentType,
+                        DataUrl = $"data:{img.ContentType};base64,{Convert.ToBase64String(img.Bytes)}"
+                    };
+
+                    if (_storageService is not null && !string.IsNullOrWhiteSpace(organizationId))
+                    {
+                        try
+                        {
+                            await using var imgStream = new MemoryStream(img.Bytes);
+                            stepImage.StoragePath = await _storageService.UploadStepImageAsync(
+                                organizationId,
+                                documentId,
+                                $"step-{stepCounter}-{stepImageIndex}.{extension}",
+                                imgStream,
+                                img.ContentType,
+                                cancellationToken);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            _logger?.LogWarning(ex, "Failed to upload step image to Data Lake for document {DocumentId}, step {StepId}", documentId, step.StepId);
+                        }
+                    }
+
+                    step.StepImages.Add(stepImage);
+                    stepImageIndex++;
+                }
+
+                stepCounter++;
+                stepIndexInChapter++;
+                ch.Steps.Add(step);
+            }
+
+            chapters.Add(ch);
+        }
+
+        stopwatch.Stop();
+        _logger?.LogInformation(
+            "AI two-phase extraction derived {Chapters} chapters and {Steps} steps for document {DocumentId} in {Ms}ms",
+            chapters.Count,
+            stepCounter - 1,
+            documentId,
+            stopwatch.ElapsedMilliseconds);
+
+        return new ProcessDocumentStructure
+        {
+            DocumentId = documentId,
+            ProcessName = procName,
+            ProcessCode = processCode,
+            DocumentTitle = procName,
+            ExecutiveSummary = indexResult.ExecutiveSummary ?? string.Empty,
+            Purpose = indexResult.Purpose ?? (!string.IsNullOrWhiteSpace(indexResult.Description) ? indexResult.Description : string.Empty),
+            ProcessOwner = indexResult.ProcessOwner ?? string.Empty,
+            Trigger = indexResult.Trigger ?? string.Empty,
+            Scope = indexResult.Scope ?? string.Empty,
+            Inputs = indexResult.Inputs ?? [],
+            FinalOutput = indexResult.FinalOutput ?? string.Empty,
+            ParticipatingRoles = indexResult.ParticipatingRoles ?? [],
+            SystemsUsed = indexResult.SystemsUsed ?? [],
+            ApplicablePolicies = indexResult.ApplicablePolicies ?? [],
+            Metrics = indexResult.Metrics ?? [],
+            Version = string.IsNullOrWhiteSpace(indexResult.Version) ? "1.0" : indexResult.Version,
+            Status = string.IsNullOrWhiteSpace(indexResult.Status) ? "Draft" : indexResult.Status,
+            PageCount = rawResult.PageCount,
+            EstimatedTokenCount = rawResult.Content.Length / 4,
+            UploadedAtUtc = DateTime.UtcNow,
+            SourceFile = new SourceFileInfo
+            {
+                FileName = fileName,
+                StoragePath = sourceStoragePath,
+                ContentType = "application/pdf"
+            },
+            Chapters = chapters,
+            Tables = [],
+            Appendices = [],
+            Warnings = [],
+            ProcessingStatus = "completed"
+        };
+    }
+
+    /// <summary>Extracts one chapter's own ordered steps: its verbatim text (sliced from the whole
+    /// document by the chapter's page range) plus any real embedded images from that same page range,
+    /// sent together to <see cref="_chapterAgent"/> so it can describe diagrams/screenshots it sees and
+    /// fold that description into the right step's sourceContent. Caps images per call (matching the
+    /// project's existing "best-effort, capped" image-to-LLM convention) to keep token/cost bounded.</summary>
+    private async Task<List<ProcessStepAiDto>> ExtractChapterStepsAsync(
+        RawDocumentExtractionResult rawResult,
+        List<PdfTextExtractor.PageExtractionResult> pageImages,
+        ProcessChapter chapter,
+        int startPage,
+        int endPage,
+        string documentId,
+        CancellationToken cancellationToken)
+    {
+        const int MaxImagesPerChapterCall = 6;
+
+        var chapterText = new StringBuilder();
+        chapterText.AppendLine($"Chapter {chapter.ChapterNumber}: {chapter.Title}");
+        if (!string.IsNullOrWhiteSpace(chapter.Description)) chapterText.AppendLine(chapter.Description);
+        // Pull in a 1-page overlap on each side of the chapter's own page range. The whole-document index
+        // call estimates chapter page boundaries from a quick read and sometimes mis-places the boundary
+        // right in the middle of a step whose content continues onto the next/previous page (e.g. a step
+        // header near a page's bottom with its body on the next page) — without the overlap, this call
+        // would never see that continuation and would emit a truncated step. The instructions below tell
+        // the model to use the extra pages only to complete straddling steps, not to claim the neighboring
+        // chapter's own steps as its own.
+        var contentStartPage = Math.Max(1, startPage - 1);
+        var contentEndPage = endPage + 1;
+        chapterText.AppendLine("\n=== CHAPTER CONTENT (PAGE BY PAGE) ===");
+        chapterText.AppendLine($"This chapter's OWN page range is {startPage}-{endPage}. Pages outside that range (if shown below) are OVERLAP pages, included for ONE purpose only: to let you recover the rest of a step whose heading already appears on this chapter's own last page but whose body text got cut off by the page boundary. Hard rules: (1) A step belongs to this chapter ONLY if its heading (e.g. \"Step N. ...\") appears on a page within {startPage}-{endPage}. (2) If an overlap page contains its own new step heading, that heading belongs to a different chapter's own extraction call — do NOT output it, do NOT output any step whose heading starts on an overlap page, even if it looks related to this chapter's topic. (3) Use overlap-page text only to append to the body of a step already opened within {startPage}-{endPage}; never to create a new step entry.");
+        foreach (var p in rawResult.Paragraphs.Where(p => p.PageNumber >= contentStartPage && p.PageNumber <= contentEndPage))
+        {
+            if (!string.IsNullOrWhiteSpace(p.Content))
+            {
+                chapterText.AppendLine($"[Page {p.PageNumber}] {p.Content}");
+            }
+        }
+        chapterText.AppendLine("=== END OF CHAPTER CONTENT ===");
+        chapterText.AppendLine("\nExtract this chapter's ordered list of steps now, following your instructions.");
+
+        var contentParts = new List<AIContent> { new TextContent(chapterText.ToString()) };
+        var imagesAttached = 0;
+        foreach (var page in pageImages.Where(pg => pg.PageNumber >= contentStartPage && pg.PageNumber <= contentEndPage))
+        {
+            foreach (var img in page.Images)
+            {
+                if (imagesAttached >= MaxImagesPerChapterCall) break;
+                contentParts.Add(new DataContent(img.Bytes, img.ContentType) { AdditionalProperties = new() { ["detail"] = "low" } });
+                imagesAttached++;
+            }
+            if (imagesAttached >= MaxImagesPerChapterCall) break;
+        }
 
         try
         {
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            var response = await _agent.RunAsync<ProcessStructureAiResponse>(
-                sb.ToString(),
-                cancellationToken: cancellationToken);
-
-            stopwatch.Stop();
-            var aiResult = response.Result;
-            if (aiResult == null || aiResult.Chapters.Count == 0) return null;
-
-            var procName = !string.IsNullOrWhiteSpace(providedProcessName) ? providedProcessName
-                         : (!string.IsNullOrWhiteSpace(aiResult.ProcessName) ? aiResult.ProcessName : Path.GetFileNameWithoutExtension(fileName));
-            var processCode = !string.IsNullOrWhiteSpace(aiResult.ProcessCode) ? aiResult.ProcessCode.Trim().ToUpperInvariant() : DeriveProcessCode(procName);
-
-            var chapters = new List<ProcessChapter>();
-            int stepCounter = 1;
-
-            foreach (var chAi in aiResult.Chapters)
-            {
-                var chapterNumber = string.IsNullOrWhiteSpace(chAi.ChapterNumber) ? (chapters.Count + 1).ToString() : chAi.ChapterNumber;
-                var ch = new ProcessChapter
-                {
-                    ChapterId = $"ch-{chapters.Count + 1}",
-                    ChapterNumber = chapterNumber,
-                    Title = !string.IsNullOrWhiteSpace(chAi.Title) ? chAi.Title : $"Fase {chapters.Count + 1}",
-                    Description = chAi.Description ?? string.Empty,
-                    Steps = []
-                };
-
-                int stepIndexInChapter = 1;
-                foreach (var stAi in chAi.Steps)
-                {
-                    var stepCode = !string.IsNullOrWhiteSpace(stAi.StepCode)
-                        ? stAi.StepCode
-                        : $"{chapterNumber.PadLeft(2, '0')}-{stepIndexInChapter:D2}";
-
-                    var step = new ProcessStep
-                    {
-                        StepId = $"step-{stepCounter}",
-                        StepCode = stepCode,
-                        StepNumber = !string.IsNullOrWhiteSpace(stAi.StepNumber) ? stAi.StepNumber : stepCounter.ToString(),
-                        StepName = stAi.StepName,
-                        SourceContent = stAi.SourceContent ?? string.Empty,
-                        SourcePages = stAi.SourcePage > 0 ? [stAi.SourcePage] : [1]
-                    };
-                    // Deep analytical fields (roles, systems, trigger, business rules, exceptions, activities, etc.)
-                    // are intentionally left at their default/empty values here. They are populated later, one
-                    // step at a time, by IStepBusinessRequirementsAnalyzer using step.SourceContent as input.
-
-                    stepCounter++;
-                    stepIndexInChapter++;
-                    ch.Steps.Add(step);
-                }
-
-                chapters.Add(ch);
-            }
-
-            _logger?.LogInformation(
-                "AI Process Index Extractor successfully derived {Chapters} chapters and {Steps} steps for document {DocumentId} in {Ms}ms",
-                chapters.Count,
-                stepCounter - 1,
-                documentId,
-                stopwatch.ElapsedMilliseconds);
-
-            return new ProcessDocumentStructure
-            {
-                DocumentId = documentId,
-                ProcessName = procName,
-                ProcessCode = processCode,
-                DocumentTitle = procName,
-                ExecutiveSummary = aiResult.ExecutiveSummary ?? string.Empty,
-                Purpose = aiResult.Purpose ?? (!string.IsNullOrWhiteSpace(aiResult.Description) ? aiResult.Description : string.Empty),
-                ProcessOwner = aiResult.ProcessOwner ?? string.Empty,
-                Trigger = aiResult.Trigger ?? string.Empty,
-                Scope = aiResult.Scope ?? string.Empty,
-                Inputs = aiResult.Inputs ?? [],
-                FinalOutput = aiResult.FinalOutput ?? string.Empty,
-                ParticipatingRoles = aiResult.ParticipatingRoles ?? [],
-                SystemsUsed = aiResult.SystemsUsed ?? [],
-                ApplicablePolicies = aiResult.ApplicablePolicies ?? [],
-                Metrics = aiResult.Metrics ?? [],
-                Version = string.IsNullOrWhiteSpace(aiResult.Version) ? "1.0" : aiResult.Version,
-                Status = string.IsNullOrWhiteSpace(aiResult.Status) ? "Draft" : aiResult.Status,
-                SourceFile = new SourceFileInfo
-                {
-                    FileName = fileName,
-                    StoragePath = sourceStoragePath,
-                    ContentType = "application/pdf"
-                },
-                Chapters = chapters,
-                Tables = [],
-                Appendices = [],
-                Warnings = [],
-                ProcessingStatus = "completed"
-            };
+            var message = new Microsoft.Extensions.AI.ChatMessage(ChatRole.User, contentParts);
+            var response = await _chapterAgent!.RunAsync<ProcessChapterStepsAiResponse>(message, cancellationToken: cancellationToken);
+            return response.Result?.Steps ?? [];
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger?.LogError(ex, "Failed to extract process structure with AI agent for document {DocumentId}", documentId);
-            return null;
+            _logger?.LogError(ex, "AI chapter step extraction failed for document {DocumentId}, chapter {ChapterNumber}", documentId, chapter.ChapterNumber);
+            return [];
         }
+    }
+
+    /// <inheritdoc />
+    public string ExtractFullDocumentText(byte[] pdfBytes, string documentId)
+    {
+        if (pdfBytes == null || pdfBytes.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        using var memoryStream = new MemoryStream(pdfBytes);
+        using var pdfDocument = PdfDocument.Open(memoryStream);
+        return ExtractRawDocument(pdfDocument, documentId).Content;
     }
 
     private static RawDocumentExtractionResult ExtractRawDocument(PdfDocument pdfDocument, string documentId)
@@ -841,6 +1094,14 @@ public sealed partial class ProcessDocumentExtractionService : IProcessDocumentE
             // If we are inside an active step, extract its substeps, objectives, activities, skills, deliverables, completion conditions, checklists
             if (currentStep != null)
             {
+                // Always capture the step's own verbatim text here, regardless of which (if any) of the
+                // specific sub-section parsers below also recognizes this line — otherwise documents that
+                // don't use the exact "Objective:/Activities:/Skills:/..." headers this heuristic looks for
+                // end up with an empty SourceContent and the Review Process Steps screen shows no text at all.
+                currentStep.SourceContent = currentStep.SourceContent.Length == 0
+                    ? cleanLine
+                    : currentStep.SourceContent + "\n" + cleanLine;
+
                 if (!currentStep.SourcePages.Contains(pageNum))
                 {
                     currentStep.SourcePages.Add(pageNum);
@@ -1495,6 +1756,22 @@ public sealed class ProcessChapterAiDto
     [JsonPropertyName("description")]
     public string Description { get; set; } = string.Empty;
 
+    /// <summary>Only populated by the Phase A index call; unused in the per-chapter steps call.</summary>
+    [JsonPropertyName("startPage")]
+    public int StartPage { get; set; }
+
+    /// <summary>Only populated by the Phase A index call; unused in the per-chapter steps call.</summary>
+    [JsonPropertyName("endPage")]
+    public int EndPage { get; set; }
+
+    [JsonPropertyName("steps")]
+    public List<ProcessStepAiDto> Steps { get; set; } = [];
+}
+
+/// <summary>Response shape for the Phase A2 per-chapter steps call (<see cref="ProcessDocumentExtractionService.ExtractChapterStepsAsync"/>) —
+/// just the ordered list of this one chapter's steps.</summary>
+public sealed class ProcessChapterStepsAiResponse
+{
     [JsonPropertyName("steps")]
     public List<ProcessStepAiDto> Steps { get; set; } = [];
 }

@@ -653,7 +653,7 @@ export default function NewStructuredLearningPage() {
         ownerDepartment: courseType === 'enterprise' ? (ownerDepartment.trim() || null) : null,
         pedagogicalAudience,
         courseLevel,
-        maxDeepDiveCardsPerNode: Math.max(1, Math.min(10, maxDeepDiveCardsPerNode)),
+        maxDeepDiveCardsPerNode: Math.max(1, Math.min(3, maxDeepDiveCardsPerNode)),
         useScenedLecture,
         includeProductionStep,
         includeHypothesisStep,
@@ -1195,12 +1195,12 @@ export default function NewStructuredLearningPage() {
                 <input
                   type="number"
                   min={1}
-                  max={10}
+                  max={3}
                   step={1}
                   value={maxDeepDiveCardsPerNode}
                   onChange={(e) => {
                     const parsed = Number.parseInt(e.target.value, 10);
-                    setMaxDeepDiveCardsPerNode(Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(10, parsed)));
+                    setMaxDeepDiveCardsPerNode(Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(3, parsed)));
                   }}
                   className="input"
                 />

@@ -32,6 +32,12 @@ public sealed class ProcessWideLearningRecommendationResult
     /// whole-process analysis is actually re-run.</summary>
     [JsonPropertyName("analyzedAt")]
     public DateTime? AnalyzedAt { get; set; }
+
+    /// <summary>Process version label (e.g. "1.0", "2.0") that was current when this recommendation was
+    /// last produced by the LLM. Lets the UI warn when a newer version has since been applied and the
+    /// skills shown may be stale/out of date.</summary>
+    [JsonPropertyName("analyzedAtVersion")]
+    public string? AnalyzedAtVersion { get; set; }
 }
 
 public sealed class ProcessSkillGapItem

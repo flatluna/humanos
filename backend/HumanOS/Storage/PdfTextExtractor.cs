@@ -68,6 +68,15 @@ public static class PdfTextExtractor
         /// "image/jpeg", suitable for sending directly to a vision-capable
         /// chat model.</summary>
         public string ContentType { get; set; } = "image/png";
+
+        /// <summary>True only for the whole-page rasterization fallback produced by
+        /// <see cref="TryRasterizePage"/> for pages with significant vector-drawn content
+        /// and no genuinely-embedded raster image. This is purely a best-effort aid for the
+        /// vision-model description pass — it mixes in surrounding body text, so callers that
+        /// show the image directly to end users (e.g. the process-version comparison UI) should
+        /// prefer genuinely-embedded images and only fall back to this when nothing else exists
+        /// (2026-11-16).</summary>
+        public bool IsFullPageRasterFallback { get; set; }
     }
 
     /// <summary>One page's extracted text plus any embedded images worth
@@ -251,6 +260,7 @@ public static class PdfTextExtractor
                     var rasterized = TryRasterizePage(pdfBytes, page.Number - 1);
                     if (rasterized is not null)
                     {
+                        rasterized.IsFullPageRasterFallback = true;
                         pageResult.Images.Add(rasterized);
                     }
                 }

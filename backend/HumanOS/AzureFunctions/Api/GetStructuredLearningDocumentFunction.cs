@@ -111,6 +111,27 @@ public sealed class StructuredLearningSectionDetailDto
     /// pedagogy (re)generation (2026-11-04).</summary>
     public DateTime? PedagogyGeneratedAt { get; set; }
 
+    /// <summary>The EngramsIQ Evolution business process's own Version label (e.g. "2.0")
+    /// active when this Engram's content was last generated/regenerated — null for Engrams
+    /// not sourced from a process document. See
+    /// StructuredLearningDocumentSection.SourceProcessVersionApplied's own doc comment
+    /// (2026-11-18).</summary>
+    public string? SourceProcessVersionApplied { get; set; }
+
+    /// <summary>True when this Engram's <see cref="SourceProcessVersionApplied"/> is newer
+    /// than at least one sibling Engram's in the same course — i.e. this is the Engram that
+    /// was actually touched by the latest process update while its siblings are still on an
+    /// older version label, so Studio/the employee app can show a "NEW" badge on it
+    /// specifically instead of on every Engram in the course (2026-11-18).</summary>
+    public bool IsNewSinceLastProcessVersion { get; set; }
+
+    /// <summary>This Engram's source text as of the PREVIOUS process update, and the version
+    /// label it was generated under — only present when this Engram has been updated by a real
+    /// process change at least once; only the last two snapshots are ever kept (2026-11-18).</summary>
+    public string? PreviousText { get; set; }
+
+    public string? PreviousProcessVersionApplied { get; set; }
+
     public List<StructuredLearningStepDetailDto> Steps { get; set; } = [];
 
     /// <summary>Real images extracted from the section's source material
@@ -127,6 +148,20 @@ public sealed class StructuredLearningSourceIllustrationDto
     public string? Caption { get; set; }
 
     public double? VideoTimestampSeconds { get; set; }
+
+    public bool IsExplainedByAi { get; set; }
+
+    /// <summary>This attached image's OWN standalone explanation text (2026-11-12, revised) —
+    /// never appended to the Teaching step's narration. Null until explained.</summary>
+    public string? AiExplanationText { get; set; }
+
+    /// <summary>Whether this image has its own standalone synthesized audio clip available
+    /// at GET /studio/structured-learning/source-frames/{id}/explanation-audio.</summary>
+    public bool HasExplanationAudio { get; set; }
+
+    /// <summary>Source URLs used to enrich the explanation with live web research findings
+    /// beyond what's literally visible in the image (2026-11-12). Empty if none.</summary>
+    public List<string> AiExplanationCitations { get; set; } = [];
 }
 
 public sealed class StructuredLearningDocumentDetailResponse
@@ -211,6 +246,12 @@ public sealed class StructuredLearningDocumentDetailResponse
 
     public bool UseScenedLecture { get; set; }
 
+    /// <summary>See StructuredLearningDocument.BrandLogoStoragePath's own doc comment (2026-11-12).</summary>
+    public string? BrandLogoStoragePath { get; set; }
+
+    /// <summary>See StructuredLearningDocument.ImageStyleDescription's own doc comment (2026-11-12).</summary>
+    public string? ImageStyleDescription { get; set; }
+
     public bool IncludeProductionStep { get; set; }
 
     public bool IncludeRecallStep { get; set; }
@@ -261,6 +302,48 @@ public sealed class StructuredLearningDocumentDetailResponse
     public FamilyCapabilityOriginResponse? FamilyOrigin { get; set; }
 
     public List<StructuredLearningSectionDetailDto> Sections { get; set; } = [];
+
+    /// <summary>Per-chapter/module logo + image-style overrides (2026-11-12) —
+    /// see StructuredLearningChapterDesign's own doc comment. One entry per
+    /// chapter title that has at least one override set; a chapter absent
+    /// from this list simply inherits the document-level
+    /// BrandLogoStoragePath/ImageStyleDescription above.</summary>
+    public List<StructuredLearningChapterDesignDto> ChapterDesigns { get; set; } = [];
+
+    /// <summary>Set only when this course was generated FROM an EngramsIQ Evolution business
+    /// process document (<c>ProcessDocumentRecord.StudioDocumentId</c> points back here) — lets
+    /// Studio/the employee app show "Proceso: {title} · Departamento: {dept} · v{version}"
+    /// prominently so it's obvious this is a process-based course and which department owns it
+    /// (2026-11-18).</summary>
+    public ProcessCourseOriginDto? ProcessOrigin { get; set; }
+}
+
+/// <summary>See <see cref="StructuredLearningDocumentDetailResponse.ProcessOrigin"/>'s own doc
+/// comment.</summary>
+public sealed class ProcessCourseOriginDto
+{
+    public Guid ProcessDocumentId { get; set; }
+
+    public string ProcessTitle { get; set; } = string.Empty;
+
+    /// <summary>The process document's current Version label (e.g. "2.0") — the "ground truth"
+    /// every Engram's own <see cref="StructuredLearningSectionDetailDto.SourceProcessVersionApplied"/>
+    /// is compared against.</summary>
+    public string? CurrentVersion { get; set; }
+
+    public Guid? DepartmentId { get; set; }
+
+    public string? DepartmentName { get; set; }
+}
+
+/// <summary>See StructuredLearningChapterDesign's own doc comment (2026-11-12).</summary>
+public sealed class StructuredLearningChapterDesignDto
+{
+    public string ChapterTitle { get; set; } = string.Empty;
+
+    public string? BrandLogoStoragePath { get; set; }
+
+    public string? ImageStyleDescription { get; set; }
 }
 
 /// <summary>Full detail of a Structured Learning Document — its pedagogical
@@ -299,7 +382,7 @@ public sealed class GetStructuredLearningDocumentFunction
         var sourceIllustrationsBySectionId = (await _dbContext.StructuredLearningIllustrations
             .Where(i => sectionIds.Contains(i.StructuredLearningDocumentSectionId) && i.Purpose == StructuredLearningIllustrationPurpose.SourceDocument && !i.IsExcludedFromGeneration)
             .OrderBy(i => i.CreatedDate)
-            .Select(i => new { i.StructuredLearningDocumentSectionId, i.StructuredLearningIllustrationId, i.Caption, i.VideoTimestampSeconds })
+            .Select(i => new { i.StructuredLearningDocumentSectionId, i.StructuredLearningIllustrationId, i.Caption, i.VideoTimestampSeconds, i.IsExplainedByAi, i.AiExplanationText, i.AiExplanationAudioStoragePath, i.AiExplanationCitationsJson })
             .ToListAsync(cancellationToken))
             .GroupBy(i => i.StructuredLearningDocumentSectionId)
             .ToDictionary(
@@ -309,6 +392,12 @@ public sealed class GetStructuredLearningDocumentFunction
                     StructuredLearningIllustrationId = i.StructuredLearningIllustrationId,
                     Caption = i.Caption,
                     VideoTimestampSeconds = i.VideoTimestampSeconds,
+                    IsExplainedByAi = i.IsExplainedByAi,
+                    AiExplanationText = i.AiExplanationText,
+                    HasExplanationAudio = !string.IsNullOrWhiteSpace(i.AiExplanationAudioStoragePath),
+                    AiExplanationCitations = string.IsNullOrWhiteSpace(i.AiExplanationCitationsJson)
+                        ? []
+                        : (System.Text.Json.JsonSerializer.Deserialize<List<string>>(i.AiExplanationCitationsJson) ?? []),
                 }).ToList());
 
         var firstSectionId = document.Sections.OrderBy(s => s.SortOrder).Select(s => s.StructuredLearningDocumentSectionId).FirstOrDefault();
@@ -319,6 +408,33 @@ public sealed class GetStructuredLearningDocumentFunction
                 .OrderBy(i => i.CreatedDate)
                 .Select(i => (Guid?)i.StructuredLearningIllustrationId)
                 .FirstOrDefaultAsync(cancellationToken);
+
+        var sectionVersions = document.Sections
+            .Select(s => s.SourceProcessVersionApplied)
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Distinct()
+            .ToList();
+        var latestProcessSectionVersion = sectionVersions.Count > 0
+            ? sectionVersions.OrderByDescending(v => v, ProcessVersionComparer.Instance).First()
+            : null;
+        // Only worth flagging "NEW" when the sections actually disagree on version — a course
+        // whose every Engram shares the same version (fresh full generation, or everything synced
+        // after a "Regenerate all stale") has nothing to contrast against.
+        var hasMixedVersions = sectionVersions.Count > 1;
+
+        // The formal process-document Version label doesn't always change between a full course
+        // generation and a later selective (Fase 1) update to a handful of Engrams — the business
+        // process can stay "v2.0" while only a few steps get regenerated under it. PedagogyVersion
+        // (the per-section generation counter) still tells them apart: sections touched by a
+        // selective update end up with a higher count than their never-touched siblings. Only
+        // worth flagging when the counts actually disagree for the same reason as above.
+        var minPedagogyVersion = document.Sections.Count > 0
+            ? document.Sections.Min(s => s.PedagogyVersion)
+            : 0;
+        var hasMixedPedagogyVersions = document.Sections
+            .Select(s => s.PedagogyVersion)
+            .Distinct()
+            .Count() > 1;
 
         var response = new StructuredLearningDocumentDetailResponse
         {
@@ -353,6 +469,8 @@ public sealed class GetStructuredLearningDocumentFunction
             ConfigSnapshotJson = document.ConfigSnapshotJson,
             MaxDeepDiveCardsPerNode = document.MaxDeepDiveCardsPerNode,
             UseScenedLecture = document.UseScenedLecture,
+            BrandLogoStoragePath = document.BrandLogoStoragePath,
+            ImageStyleDescription = document.ImageStyleDescription,
             IncludeProductionStep = document.IncludeProductionStep,
             IncludeRecallStep = document.IncludeRecallStep,
             RecallItemsRequired = document.RecallItemsRequired,
@@ -393,6 +511,13 @@ public sealed class GetStructuredLearningDocumentFunction
                     PedagogyErrorMessage = s.PedagogyErrorMessage,
                     PedagogyVersion = s.PedagogyVersion,
                     PedagogyGeneratedAt = s.PedagogyGeneratedAt,
+                    SourceProcessVersionApplied = s.SourceProcessVersionApplied,
+                    IsNewSinceLastProcessVersion = (hasMixedVersions
+                            && !string.IsNullOrWhiteSpace(s.SourceProcessVersionApplied)
+                            && string.Equals(s.SourceProcessVersionApplied, latestProcessSectionVersion, StringComparison.Ordinal))
+                        || (hasMixedPedagogyVersions && s.PedagogyVersion > minPedagogyVersion),
+                    PreviousText = s.PreviousText,
+                    PreviousProcessVersionApplied = s.PreviousProcessVersionApplied,
                     KnowledgeGraphRootEntityName = s.KnowledgeGraphRootEntityName,
                     VideoStartSeconds = s.VideoStartSeconds,
                     VideoEndSeconds = s.VideoEndSeconds,
@@ -427,7 +552,68 @@ public sealed class GetStructuredLearningDocumentFunction
                 .ToList()
         };
 
+        response.ChapterDesigns = await _dbContext.StructuredLearningChapterDesigns
+            .AsNoTracking()
+            .Where(c => c.StructuredLearningDocumentId == documentId)
+            .Select(c => new StructuredLearningChapterDesignDto
+            {
+                ChapterTitle = c.ChapterTitle,
+                BrandLogoStoragePath = c.BrandLogoStoragePath,
+                ImageStyleDescription = c.ImageStyleDescription,
+            })
+            .ToListAsync(cancellationToken);
+
+        var processRecord = await _dbContext.ProcessDocuments
+            .AsNoTracking()
+            .Where(p => p.StudioDocumentId == documentId)
+            .Select(p => new { p.ProcessDocumentId, p.Title, p.Version, p.DepartmentId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (processRecord != null)
+        {
+            string? departmentName = processRecord.DepartmentId.HasValue
+                ? await _dbContext.Departments
+                    .AsNoTracking()
+                    .Where(d => d.DepartmentId == processRecord.DepartmentId.Value)
+                    .Select(d => d.Name)
+                    .FirstOrDefaultAsync(cancellationToken)
+                : null;
+            response.ProcessOrigin = new ProcessCourseOriginDto
+            {
+                ProcessDocumentId = processRecord.ProcessDocumentId,
+                ProcessTitle = processRecord.Title,
+                CurrentVersion = processRecord.Version,
+                DepartmentId = processRecord.DepartmentId,
+                DepartmentName = departmentName,
+            };
+        }
+
         return await FunctionResponseFactory.SuccessResponseAsync(request, response, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Version-aware comparer for process document "Version" labels (e.g. "1.0",
+    /// "2.0", "2.10") — compares numerically segment-by-segment when possible so "2.10" sorts
+    /// after "2.2", falling back to a plain ordinal string comparison for anything that doesn't
+    /// parse as a dotted numeric version (2026-11-18).</summary>
+    private sealed class ProcessVersionComparer : IComparer<string?>
+    {
+        public static readonly ProcessVersionComparer Instance = new();
+
+        public int Compare(string? x, string? y)
+        {
+            if (Version.TryParse(NormalizeForParse(x), out var vx) && Version.TryParse(NormalizeForParse(y), out var vy))
+            {
+                return vx.CompareTo(vy);
+            }
+            return string.CompareOrdinal(x, y);
+        }
+
+        private static string NormalizeForParse(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "0.0";
+            var trimmed = value.Trim();
+            // .NET's Version requires at least two numeric segments ("2" alone fails to parse).
+            return trimmed.Contains('.') ? trimmed : $"{trimmed}.0";
+        }
     }
 
     /// <summary>Estimates learner completion time (minutes) for one Engram

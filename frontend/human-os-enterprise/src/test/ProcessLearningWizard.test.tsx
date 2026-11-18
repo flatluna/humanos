@@ -105,6 +105,10 @@ const mockStructure: ProcessDocumentStructureDto = {
   metrics: [],
   version: '1.0',
   status: 'Draft',
+  page_count: 5,
+  estimated_token_count: 1200,
+  uploaded_at_utc: null,
+  uploaded_by: null,
 };
 
 const mockRequirements: WorkStepRequirementsAnalysisResultDto = {

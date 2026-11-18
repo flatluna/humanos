@@ -2,6 +2,7 @@ using Microsoft.Data.SqlTypes;
 using HumanOS.Agents.Studio;
 using HumanOS.Data;
 using HumanOS.Models.Capabilities.Studio;
+using HumanOS.Storage;
 using Microsoft.EntityFrameworkCore;
 using SharpToken;
 
@@ -28,6 +29,8 @@ public sealed class StructuredLearningSectionAdditionService
     private readonly StructuredLearningEntityExtractionService _entityExtraction;
     private readonly StructuredLearningConnectionExtractionService _connectionExtraction;
     private readonly PerplexitySearchService _perplexityService;
+    private readonly PdfImageDescriptionAgent _pdfImageDescription;
+    private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
     private readonly GptEncoding _tokenEncoding = GptEncoding.GetEncoding("cl100k_base");
 
@@ -38,7 +41,9 @@ public sealed class StructuredLearningSectionAdditionService
         StructuredLearningEntityExtractionService entityExtraction,
         StructuredLearningConnectionExtractionService connectionExtraction,
         PerplexitySearchService perplexityService,
-        IDbContextFactory<HumanOsDbContext> dbContextFactory)
+        PdfImageDescriptionAgent pdfImageDescription,
+        IDbContextFactory<HumanOsDbContext> dbContextFactory,
+        Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
         _agent = agent;
         _embeddingService = embeddingService;
@@ -46,7 +51,9 @@ public sealed class StructuredLearningSectionAdditionService
         _entityExtraction = entityExtraction;
         _connectionExtraction = connectionExtraction;
         _perplexityService = perplexityService;
+        _pdfImageDescription = pdfImageDescription;
         _dbContextFactory = dbContextFactory;
+        _illustrationStorage = new CapabilityGraphIllustrationStorageService(configuration);
     }
 
     /// <summary>Same JSON-lookup logic as StructuredLearningPedagogyService's own
@@ -69,6 +76,16 @@ public sealed class StructuredLearningSectionAdditionService
     }
 
     public bool IsConfigured => _agent.IsConfigured && _embeddingService.IsConfigured;
+
+    /// <summary>A real chart/data image (e.g. a histogram) a professor
+    /// attaches to an Engram being added (2026-11-12) — shown to the
+    /// learner VERBATIM as a SourceDocument illustration (never
+    /// AI-regenerated, since an AI redraw would invent/distort the real
+    /// data), while its vision description is folded into the Engram's
+    /// own instruction so the academic-content agent can actually explain
+    /// it. Mirrors StructuredLearningExtractionService's own
+    /// nodeRealImages handling for PDF-embedded figures.</summary>
+    public sealed record ChartImageInput(byte[] Bytes, string ContentType);
 
     /// <summary>Creates the new section, generates its 6 steps, and
     /// returns its id. The caller re-fetches the full section (with
@@ -107,7 +124,9 @@ public sealed class StructuredLearningSectionAdditionService
         string? uploadedImageContentType,
         string? referenceImageUsageInstruction,
         CancellationToken cancellationToken,
-        bool? usePerplexitySearch = null)
+        bool? usePerplexitySearch = null,
+        int? explicitSortOrderForNewChapter = null,
+        IReadOnlyList<ChartImageInput>? chartImages = null)
     {
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -119,7 +138,11 @@ public sealed class StructuredLearningSectionAdditionService
             .OrderBy(s => s.SortOrder)
             .ToListAsync(cancellationToken);
 
-        if (chapterSections.Count == 0)
+        // (2026-11-12) "Add AI module" feature: a brand-new chapter has no
+        // sections yet — the caller (StructuredLearningModuleAdditionOrchestrator)
+        // passes the exact SortOrder this first engram should land at instead
+        // of relying on an existing chapter's own sections for positioning.
+        if (chapterSections.Count == 0 && !explicitSortOrderForNewChapter.HasValue)
         {
             throw new InvalidOperationException($"No se encontraron secciones para el capítulo '{chapterTitle}'.");
         }
@@ -148,6 +171,28 @@ public sealed class StructuredLearningSectionAdditionService
             }
         }
 
+        // Real chart/data images attached to this Engram (2026-11-12):
+        // described via vision and folded into the instruction BEFORE
+        // generation, so the academic-content agent actually explains
+        // them (e.g. "the histogram above shows...") instead of writing
+        // around an image it never saw.
+        if (chartImages is { Count: > 0 } && _pdfImageDescription.IsConfigured)
+        {
+            foreach (var chartImage in chartImages)
+            {
+                try
+                {
+                    var described = await _pdfImageDescription.DescribeAsync(
+                        chartImage.Bytes, chartImage.ContentType, instruction, cancellationToken);
+                    instruction += $"\n\n[Imagen real adjunta a este Engram — descripción visual]:\n{described.Description}";
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Best-effort: a failed/unconfigured vision call should never block Engram creation.
+                }
+            }
+        }
+
         var response = await _agent.GenerateAsync(
             document.DocumentName, chapterTitle, chapterSections.Select(s => s.SubchapterTitle).ToList(),
             instruction, document.PedagogicalAudience, cancellationToken, webSearchFindings);
@@ -163,7 +208,13 @@ public sealed class StructuredLearningSectionAdditionService
         var requiredBySections = chapterSections.Where(s => requiredBySectionIds.Contains(s.StructuredLearningDocumentSectionId)).ToList();
 
         int newSortOrder;
-        if (requiredBySections.Count > 0)
+        if (chapterSections.Count == 0)
+        {
+            // Brand-new chapter (explicitSortOrderForNewChapter already
+            // validated non-null above).
+            newSortOrder = explicitSortOrderForNewChapter!.Value;
+        }
+        else if (requiredBySections.Count > 0)
         {
             newSortOrder = requiredBySections.Min(s => s.SortOrder);
             if (requiresSections.Count > 0 && requiresSections.Max(s => s.SortOrder) >= newSortOrder)
@@ -210,6 +261,42 @@ public sealed class StructuredLearningSectionAdditionService
         };
         dbContext.StructuredLearningDocumentSections.Add(newSection);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Persists each attached chart image as its own real (never
+        // AI-regenerated) StructuredLearningIllustration row, exactly like
+        // StructuredLearningExtractionService does for PDF-embedded
+        // figures found during full-document extraction — so a histogram
+        // the professor attaches here shows up to the learner unaltered.
+        if (chartImages is { Count: > 0 } && _illustrationStorage.IsConfigured)
+        {
+            for (var chartIndex = 0; chartIndex < chartImages.Count; chartIndex++)
+            {
+                try
+                {
+                    var chartImage = chartImages[chartIndex];
+                    await using var chartStream = new MemoryStream(chartImage.Bytes);
+                    var storagePath = await _illustrationStorage.UploadIllustrationAsync(
+                        document.TenantId, newSection.StructuredLearningDocumentSectionId, newSection.StructuredLearningDocumentSectionId,
+                        100 + chartIndex, chartStream, chartImage.ContentType, cancellationToken);
+
+                    dbContext.StructuredLearningIllustrations.Add(new StructuredLearningIllustration
+                    {
+                        StructuredLearningDocumentSectionId = newSection.StructuredLearningDocumentSectionId,
+                        StoragePath = storagePath,
+                        Prompt = "Real chart/data image uploaded by the professor",
+                        Caption = newSection.SubchapterTitle,
+                        Purpose = StructuredLearningIllustrationPurpose.SourceDocument,
+                        ImageModel = "source-document",
+                        CreatedDate = DateTime.UtcNow
+                    });
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Best-effort: a failed image upload must never block Engram creation.
+                }
+            }
+        }
 
         // Knowledge Graph (2026-08-14, reordered 2026-09-26): MUST run
         // BEFORE pedagogy generation below — pedagogy's own Knowledge

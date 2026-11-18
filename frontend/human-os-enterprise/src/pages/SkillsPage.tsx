@@ -26,6 +26,7 @@ import {
   syncSkillsFromJobRoles,
   type SkillDto,
 } from '@/api/skillsApi';
+import { getProcessStudioCourseStatus } from '@/api/processDocumentsApi';
 
 const CATEGORY_TABS = [
   {
@@ -106,6 +107,55 @@ function buildCapabilityStudioDetailUrl(
 
 function isCategoryTabId(value: string | undefined): value is CategoryTabId {
   return CATEGORY_TABS.some((tab) => tab.id === value);
+}
+
+/** "¿El curso en Studio ya terminó de generar todos los engrams, y con qué versión del proceso
+ * se generó?" — only rendered for skills sourced from a process document (department-processes /
+ * hr-processes) that already have a Studio course linked (2026-11-17). */
+function StudioCourseStatusBadge({ processDocumentId }: { processDocumentId: string }) {
+  const { t } = useTranslation();
+  const { data: status } = useQuery({
+    queryKey: ['process-studio-course-status', processDocumentId],
+    queryFn: () => getProcessStudioCourseStatus(processDocumentId),
+    enabled: !!processDocumentId,
+    // Pending/in-progress generation can change quickly right after "Generar curso" is
+    // triggered — refetch periodically so the badge flips to "completo" without a manual refresh.
+    refetchInterval: (query) => (query.state.data?.pendingCount ? 15000 : false),
+  });
+
+  if (!status || !status.studioDocumentId) return null;
+
+  if (status.pendingCount > 0) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
+        {t('skills.studioCourseGenerating', '{{pending}} de {{total}} engrams pendientes', {
+          pending: status.pendingCount,
+          total: status.totalEngrams,
+        })}
+      </span>
+    );
+  }
+
+  if (status.isOutdated) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+        {t('skills.studioCourseOutdated', 'Desactualizado (curso v{{generated}}, proceso v{{current}})', {
+          generated: status.generatedFromVersion ?? '?',
+          current: status.currentVersion ?? '?',
+        })}
+      </span>
+    );
+  }
+
+  if (status.isComplete) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
+        {t('skills.studioCourseComplete', 'Curso completo (v{{version}})', { version: status.currentVersion ?? '?' })}
+      </span>
+    );
+  }
+
+  return null;
 }
 
 const COLOR_STYLES: Record<(typeof CATEGORY_TABS)[number]['color'], { chip: string; button: string; border: string }> = {
@@ -558,6 +608,12 @@ export function SkillsPage() {
                         </a>
                       )}
                     </div>
+
+                    {skill.sourceProcessDocumentId && (
+                      <div className="mt-1.5">
+                        <StudioCourseStatusBadge processDocumentId={skill.sourceProcessDocumentId} />
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100">

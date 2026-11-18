@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Heart, Plus, Pencil, Trash2, Search, Globe2, Building2 } from 'lucide-react';
+import { ArrowLeft, Heart, Plus, Pencil, Trash2, Search, Globe2, Building2, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useAuth } from '@/auth/AuthContext';
 import {
@@ -164,29 +164,45 @@ export function CulturePrinciplesPage() {
                   <Heart className="h-5 w-5" />
                 </span>
                 <div className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(`/enterprise-evolution/foundations/culture-principles/${p.culturePrincipleId}/edit`);
-                    }}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-                    title={t('common.edit')}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(p);
-                    }}
-                    disabled={deleteMutation.isPending}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
-                    title={t('common.delete')}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {p.tenantId === null ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/enterprise-evolution/foundations/culture-principles/nuevo?adoptFrom=${p.culturePrincipleId}`);
+                      }}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300"
+                      title={t('enterpriseEvolution.culturePrinciples.adoptAction')}
+                    >
+                      <Sparkles className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/enterprise-evolution/foundations/culture-principles/${p.culturePrincipleId}/edit`);
+                        }}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                        title={t('common.edit')}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDelete(p);
+                        }}
+                        disabled={deleteMutation.isPending}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
+                        title={t('common.delete')}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 

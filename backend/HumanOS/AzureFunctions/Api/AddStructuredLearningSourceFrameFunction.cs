@@ -6,6 +6,7 @@ using HumanOS.Storage;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HumanOS.AzureFunctions.Api;
 
@@ -36,13 +37,16 @@ public sealed class AddStructuredLearningSourceFrameFunction
 {
     private readonly HumanOsDbContext _dbContext;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly ILogger<AddStructuredLearningSourceFrameFunction> _logger;
 
     public AddStructuredLearningSourceFrameFunction(
         HumanOsDbContext dbContext,
-        CapabilityGraphIllustrationStorageService illustrationStorage)
+        CapabilityGraphIllustrationStorageService illustrationStorage,
+        ILogger<AddStructuredLearningSourceFrameFunction> logger)
     {
         _dbContext = dbContext;
         _illustrationStorage = illustrationStorage;
+        _logger = logger;
     }
 
     [Function("AddStructuredLearningSourceFrame")]
@@ -127,6 +131,12 @@ public sealed class AddStructuredLearningSourceFrameFunction
         _dbContext.StructuredLearningIllustrations.Add(illustration);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        // Explaining an attached image with AI is now an explicit, opt-in,
+        // one-at-a-time reviewer action (2026-11-12, see
+        // ExplainStructuredLearningSourceFrameFunction) — it is never
+        // triggered automatically on upload anymore, to avoid an unwanted
+        // full lecture audio re-synthesis (and LLM cost) every time an image
+        // is attached, and to let the reviewer cap it at the 3-per-Engram limit.
         return await FunctionResponseFactory.SuccessResponseAsync(request, new AddStructuredLearningSourceFrameResponseDto
         {
             IllustrationId = illustration.StructuredLearningIllustrationId

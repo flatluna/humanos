@@ -150,6 +150,7 @@ public sealed class ProcessWideLearningRecommendationAnalyzer : IProcessWideLear
         string processName,
         List<ProcessChapter> chapters,
         string? webFindings,
+        string? fullDocumentText,
         CancellationToken cancellationToken = default)
     {
         if (_agent is null)
@@ -164,7 +165,7 @@ public sealed class ProcessWideLearningRecommendationAnalyzer : IProcessWideLear
         }
 
         var stopwatch = Stopwatch.StartNew();
-        var prompt = BuildPrompt(documentId, processName, chapters, webFindings);
+        var prompt = BuildPrompt(documentId, processName, chapters, webFindings, fullDocumentText);
 
         try
         {
@@ -355,7 +356,8 @@ public sealed class ProcessWideLearningRecommendationAnalyzer : IProcessWideLear
         string documentId,
         string processName,
         List<ProcessChapter> chapters,
-        string? webFindings)
+        string? webFindings,
+        string? fullDocumentText)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Analyze the FULL following process document (all chapters and steps together):");
@@ -392,6 +394,16 @@ public sealed class ProcessWideLearningRecommendationAnalyzer : IProcessWideLear
                 }
             }
 
+            sb.AppendLine();
+        }
+
+        if (!string.IsNullOrWhiteSpace(fullDocumentText))
+        {
+            sb.AppendLine("=== COMPLETE SOURCE DOCUMENT TEXT (verbatim, every page — use this to catch any " +
+                "skill-relevant content not reflected above in the chapter/step summary, e.g. intro context, " +
+                "worked examples, completion criteria, or operating rules) ===");
+            sb.AppendLine(fullDocumentText);
+            sb.AppendLine("=== END OF COMPLETE SOURCE DOCUMENT TEXT ===");
             sb.AppendLine();
         }
 

@@ -21,8 +21,13 @@ public sealed class StructuredLearningProfessorLectureService
     private readonly StructuredLearningProfessorLectureAgent _agent;
     private readonly AzureSpeechService _speechService;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly StructuredLearningChapterDesignService _chapterDesignService;
     private readonly GraphIllustrationImageService _imageService;
     private readonly StructuredLearningLessonNarrationSyncAgent _narrationSyncAgent;
+    private readonly AttachedImageExplanationAgent _attachedImageExplanationAgent;
+    private readonly ImageExplanationEnrichmentAgent _imageExplanationEnrichmentAgent;
+    private readonly PerplexitySearchService _perplexityService;
+    private readonly HumanOS.Agents.Studio.WebGroundingService _webGroundingService;
     private readonly HumanOS.Storage.IProcessDocumentStorageService _processDocumentStorage;
     private readonly ILogger<StructuredLearningProfessorLectureService> _logger;
 
@@ -46,8 +51,13 @@ public sealed class StructuredLearningProfessorLectureService
         StructuredLearningProfessorLectureAgent agent,
         AzureSpeechService speechService,
         CapabilityGraphIllustrationStorageService illustrationStorage,
+        StructuredLearningChapterDesignService chapterDesignService,
         GraphIllustrationImageService imageService,
         StructuredLearningLessonNarrationSyncAgent narrationSyncAgent,
+        AttachedImageExplanationAgent attachedImageExplanationAgent,
+        ImageExplanationEnrichmentAgent imageExplanationEnrichmentAgent,
+        PerplexitySearchService perplexityService,
+        HumanOS.Agents.Studio.WebGroundingService webGroundingService,
         HumanOS.Storage.IProcessDocumentStorageService processDocumentStorage,
         ILogger<StructuredLearningProfessorLectureService> logger)
     {
@@ -56,8 +66,13 @@ public sealed class StructuredLearningProfessorLectureService
         _agent = agent;
         _speechService = speechService;
         _illustrationStorage = illustrationStorage;
+        _chapterDesignService = chapterDesignService;
         _imageService = imageService;
         _narrationSyncAgent = narrationSyncAgent;
+        _attachedImageExplanationAgent = attachedImageExplanationAgent;
+        _imageExplanationEnrichmentAgent = imageExplanationEnrichmentAgent;
+        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
         _processDocumentStorage = processDocumentStorage;
         _logger = logger;
     }
@@ -265,6 +280,14 @@ public sealed class StructuredLearningProfessorLectureService
                     var styleGuidance = section.Document?.PedagogicalAudience == "YoungLearner"
                         ? KidsSceneIllustrationStyle
                         : StandardSceneIllustrationStyle;
+                    var effectiveImageStyle = await _chapterDesignService.GetEffectiveImageStyleDescriptionAsync(
+                        _dbContext, section.StructuredLearningDocumentId, section.ChapterTitle, section.Document?.ImageStyleDescription, cancellationToken);
+                    if (!string.IsNullOrWhiteSpace(effectiveImageStyle))
+                    {
+                        styleGuidance = $"{styleGuidance} Setting/style guidance from the course designer: {effectiveImageStyle.Trim()}";
+                    }
+                    var sceneLogoBytes = await _chapterDesignService.TryGetEffectiveLogoBytesAsync(
+                        _dbContext, section.StructuredLearningDocumentId, section.ChapterTitle, cancellationToken);
 
                     for (var i = 0; i < lectureResult.Scenes.Count; i++)
                     {
@@ -295,7 +318,7 @@ public sealed class StructuredLearningProfessorLectureService
                             try
                             {
                                 var fullPrompt = $"{styleGuidance} Scene: {scene.ImagePrompt}. No text, no letters, no numbers, no words in the image.";
-                                var generated = await _imageService.GenerateAsync(fullPrompt, null, cancellationToken);
+                                var generated = await _imageService.GenerateAsync(fullPrompt, sceneLogoBytes, cancellationToken);
                                 using var imageStream = generated.ImageBytes.ToStream();
                                 var imagePath = await _illustrationStorage.UploadIllustrationAsync(
                                     section.TenantId,
@@ -526,6 +549,12 @@ public sealed class StructuredLearningProfessorLectureService
             var styleGuidance = section.Document?.PedagogicalAudience == "YoungLearner"
                 ? KidsSceneIllustrationStyle
                 : StandardSceneIllustrationStyle;
+            var effectiveImageStyleForRegen = await _chapterDesignService.GetEffectiveImageStyleDescriptionAsync(
+                _dbContext, section.StructuredLearningDocumentId, section.ChapterTitle, section.Document?.ImageStyleDescription, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(effectiveImageStyleForRegen))
+            {
+                styleGuidance = $"{styleGuidance} Setting/style guidance from the course designer: {effectiveImageStyleForRegen.Trim()}";
+            }
             // Scenes WITH a real stored ImagePrompt keep the original "no text/labels"
             // restriction (a purely visual illustration); the diagram fallback above
             // explicitly needs labels/data, so it skips that restriction (2026-11-07).
@@ -547,9 +576,12 @@ public sealed class StructuredLearningProfessorLectureService
                 : string.Empty;
             var fullPrompt = $"{styleGuidance} Scene: {effectiveImagePrompt}.{noTextRestriction}{keepProfessorInstruction}";
 
+            var sceneLogoBytes = referenceImageBytes is null
+                ? await _chapterDesignService.TryGetEffectiveLogoBytesAsync(_dbContext, section.StructuredLearningDocumentId, section.ChapterTitle, cancellationToken)
+                : null;
             var generated = referenceImageBytes is not null
                 ? await _imageService.GenerateFromReferenceAsync(fullPrompt, referenceImageBytes, cancellationToken)
-                : await _imageService.GenerateAsync(fullPrompt, null, cancellationToken);
+                : await _imageService.GenerateAsync(fullPrompt, sceneLogoBytes, cancellationToken);
             using var imageStream = generated.ImageBytes.ToStream();
             var imagePath = await _illustrationStorage.UploadIllustrationAsync(
                 section.TenantId,
@@ -790,8 +822,14 @@ public sealed class StructuredLearningProfessorLectureService
             ? originalPrompt
             : $"Create a clear educational illustration for this lesson, based entirely on its full text below — every concept mentioned must be represented, nothing invented and nothing omitted.\n\nFull lesson text:\n{lessonText}";
 
+        var effectiveImageStyleForReview = await _chapterDesignService.GetEffectiveImageStyleDescriptionAsync(
+            _dbContext, section.StructuredLearningDocumentId, section.ChapterTitle, section.Document?.ImageStyleDescription, cancellationToken);
+        var styleSuffix = !string.IsNullOrWhiteSpace(effectiveImageStyleForReview)
+            ? $"\n\nSetting/style guidance from the course designer: {effectiveImageStyleForReview.Trim()}"
+            : string.Empty;
+
         var fullPrompt =
-            $"{basePrompt}\n\n" +
+            $"{basePrompt}{styleSuffix}\n\n" +
             $"Full lesson text (for grounding/context — the image must stay faithful to this):\n{lessonText}\n\n" +
             $"Additional instructions from the reviewer (apply these on top of everything above, without contradicting the lesson's own content):\n{instructions.Trim()}";
 
@@ -817,7 +855,7 @@ public sealed class StructuredLearningProfessorLectureService
 
         var generated = referenceImageBytes is not null
             ? await _imageService.GenerateFromReferenceAsync(fullPrompt, referenceImageBytes, cancellationToken)
-            : await _imageService.GenerateAsync(fullPrompt, logoImageBytes, cancellationToken);
+            : await _imageService.GenerateAsync(fullPrompt, logoImageBytes ?? await _chapterDesignService.TryGetEffectiveLogoBytesAsync(_dbContext, section.StructuredLearningDocumentId, section.ChapterTitle, cancellationToken), cancellationToken);
         using var imageStream = generated.ImageBytes.ToStream();
         var imagePath = await _illustrationStorage.UploadIllustrationAsync(
             section.TenantId,
@@ -885,6 +923,166 @@ public sealed class StructuredLearningProfessorLectureService
         }
 
         return (illustrationEntity.StructuredLearningIllustrationId, teachingStep.Content ?? string.Empty);
+    }
+
+    /// <summary>Result of explaining one manually-attached image: its own standalone
+    /// spoken-style text, the blob path of its own synthesized audio clip (null if
+    /// speech wasn't configured/failed — text-only in that case), and any web source
+    /// URLs used to enrich the text beyond what's literally visible in the image.</summary>
+    public sealed record AttachedImageExplanationOutcome(string Text, string? AudioStoragePath, IReadOnlyList<string> Citations);
+
+    /// <summary>
+    /// Explains a reviewer-manually-attached image (2026-11-12, see
+    /// <see cref="HumanOS.AzureFunctions.Api.AddStructuredLearningSourceFrameFunction"/>) with
+    /// <see cref="AttachedImageExplanationAgent"/> and produces its OWN standalone explanation
+    /// text + audio clip, stored on the <see cref="HumanOS.Models.Capabilities.Studio.StructuredLearningIllustration"/>
+    /// row itself (<c>AiExplanationText</c>/<c>AiExplanationAudioStoragePath</c>) — revised
+    /// 2026-11-12 per reviewer feedback: the Engram's main lesson image and Teaching step
+    /// narration/audio are NEVER touched by this; each attached image gets its own separate
+    /// text + voice instead of anything being appended to the main lecture. The lesson's
+    /// existing narration is only used as read-only grounding context for the vision prompt.
+    /// Returns null if the Teaching step could not be found (so the caller knows there's no
+    /// section/lesson context to ground the explanation in) or if the agent produced nothing.
+    /// </summary>
+    public async Task<AttachedImageExplanationOutcome?> ExplainAttachedImageAsync(
+        Guid sectionId,
+        Guid illustrationId,
+        byte[] imageBytes,
+        string contentType,
+        int imageNumber,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_attachedImageExplanationAgent.IsConfigured)
+        {
+            return null;
+        }
+
+        var section = await _dbContext.StructuredLearningDocumentSections
+            .Include(s => s.Document)
+            .Include(s => s.Steps)
+            .FirstOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == sectionId, cancellationToken);
+
+        var teachingStep = section?.Steps.FirstOrDefault(s => s.StepType == StructuredLearningStepType.Teaching);
+        if (section is null || teachingStep is null)
+        {
+            return null;
+        }
+
+        var currentNarration = teachingStep.Content ?? string.Empty;
+        var languageCode = ResolveLanguageCode(section.Document?.ConfigSnapshotJson, currentNarration);
+
+        var result = await _attachedImageExplanationAgent.ExplainAsync(
+            imageBytes, contentType, currentNarration, languageCode, cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(result.Description))
+        {
+            return null;
+        }
+
+        var title = string.IsNullOrWhiteSpace(result.Title) ? $"Image {imageNumber}" : result.Title.Trim();
+        var description = result.Description.Trim();
+        List<string> citations = [];
+
+        // Enrich with live web research (2026-11-12) so the explanation doesn't just restate
+        // what's literally visible — it adds real external facts/context, citing its sources.
+        // Prefers PerplexitySearchService, falls back to WebGroundingService (real Bing Search
+        // via Azure AI Foundry) if Perplexity isn't configured or its call fails — same fallback
+        // order as ProcessDocumentFunction.SearchCoursesForSkillAsync. Non-fatal either way: if
+        // both are unavailable/fail, we silently keep the purely-visual description instead of
+        // blocking the whole feature.
+        var searchQuery = $"{section.ChapterTitle}: {section.SubchapterTitle}. {title}";
+        string? webFindings = null;
+        if (_perplexityService.IsConfigured)
+        {
+            try
+            {
+                var searchResult = await _perplexityService.SearchAsync(searchQuery, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(searchResult.Answer))
+                {
+                    webFindings = searchResult.Answer;
+                    citations = searchResult.Citations;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Perplexity search failed while enriching the attached-image explanation for section {SectionId}; trying web grounding fallback.", sectionId);
+            }
+        }
+
+        if (webFindings is null && _webGroundingService.IsConfigured)
+        {
+            try
+            {
+                var groundingResult = await _webGroundingService.SearchAsync(title, searchQuery, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(groundingResult.Text))
+                {
+                    webFindings = groundingResult.Text;
+                    citations = [.. groundingResult.Citations.Select(c => c.Url).Where(url => !string.IsNullOrWhiteSpace(url))];
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Web grounding search failed while enriching the attached-image explanation for section {SectionId}; keeping the purely-visual description.", sectionId);
+            }
+        }
+
+        if (webFindings is not null && _imageExplanationEnrichmentAgent.IsConfigured)
+        {
+            try
+            {
+                var enriched = await _imageExplanationEnrichmentAgent.EnrichAsync(
+                    title, description, languageCode, webFindings, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(enriched.Description))
+                {
+                    description = enriched.Description.Trim();
+                }
+                else
+                {
+                    citations = [];
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Enrichment rewrite failed for the attached-image explanation in section {SectionId}; keeping the purely-visual description.", sectionId);
+                citations = [];
+            }
+        }
+        else if (webFindings is null)
+        {
+            citations = [];
+        }
+
+        var isSpanish = languageCode.StartsWith("es", StringComparison.OrdinalIgnoreCase);
+
+        // Natural SPOKEN text, not a literal "Title:"/"Description:" label pair — this is the
+        // attached image's OWN standalone audio clip (never mixed into the main lecture), so
+        // it still reads like a short spoken intro + the full didactic explanation.
+        var imageLabel = isSpanish ? "Imagen" : "Image";
+        var text = $"{imageLabel} {imageNumber}: {title}.\n\n{description}";
+
+        string? audioStoragePath = null;
+        if (_speechService.IsConfigured && _illustrationStorage.IsConfigured)
+        {
+            try
+            {
+                var voiceName = languageCode == "en" ? "en-US-AndrewNeural" : "es-MX-JorgeNeural";
+                var audioBytes = await _speechService.SynthesizeAsync(text, voiceName, cancellationToken);
+                using var audioStream = new MemoryStream(audioBytes);
+                audioStoragePath = await _illustrationStorage.UploadIllustrationExplanationAudioAsync(
+                    section.TenantId,
+                    section.StructuredLearningDocumentId,
+                    sectionId,
+                    illustrationId,
+                    audioStream,
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to synthesize the standalone explanation audio for an attached image in section {SectionId}; keeping text-only.", sectionId);
+            }
+        }
+
+        return new AttachedImageExplanationOutcome(text, audioStoragePath, citations);
     }
 
     /// <summary>

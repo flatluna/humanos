@@ -18,9 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
+import { getTenantPeople } from '@/api/orgStructureApi';
 import {
   getProcessDocuments,
   deleteProcessDocument,
+  updateProcessDocumentOwner,
   type ProcessDocumentListItemDto,
 } from '@/api/processDocumentsApi';
 
@@ -59,6 +61,23 @@ export function ProcessDocumentsListView({
     },
     onError: (err: any) => {
       alert(t('processLearning.list.deleteError', { message: err?.response?.data?.message || err?.message }));
+    },
+  });
+
+  const peopleQuery = useQuery({
+    queryKey: ['tenant-people', tenantId],
+    queryFn: () => getTenantPeople(tenantId ?? ''),
+    enabled: !!tenantId,
+  });
+
+  const ownerMutation = useMutation({
+    mutationFn: ({ docId, ownerPersonId }: { docId: string; ownerPersonId: string | null }) =>
+      updateProcessDocumentOwner(docId, ownerPersonId, tenantId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['process-documents', tenantId] });
+    },
+    onError: (err: any) => {
+      alert(t('processLearning.list.ownerUpdateError', { message: err?.response?.data?.message || err?.message }));
     },
   });
 
@@ -294,6 +313,31 @@ export function ProcessDocumentsListView({
                         <p className="text-[10px] text-slate-400">{t('processLearning.list.skillsMatrix')}</p>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Owner selector */}
+                  <div
+                    className="mt-3 flex items-center gap-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 shrink-0">
+                      {t('processLearning.list.ownerLabel')}
+                    </span>
+                    <select
+                      value={proc.ownerPersonId ?? ''}
+                      onChange={(e) =>
+                        ownerMutation.mutate({ docId: proc.processDocumentId, ownerPersonId: e.target.value || null })
+                      }
+                      disabled={ownerMutation.isPending}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                    >
+                      <option value="">{t('processLearning.list.ownerPlaceholder')}</option>
+                      {(peopleQuery.data ?? []).map((p) => (
+                        <option key={p.personId} value={p.personId}>
+                          {p.displayName ?? p.email}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 

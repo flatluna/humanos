@@ -59,6 +59,11 @@ public sealed class UpdateStructuredLearningPedagogyConfigFunction
         public StructuredLearningGenerationMode RecallGenerationMode { get; set; } = StructuredLearningGenerationMode.Dynamic;
 
         public StructuredLearningGenerationMode AssessmentGenerationMode { get; set; } = StructuredLearningGenerationMode.Dynamic;
+
+        /// <summary>Free-text desired setting/style for Learn-step
+        /// illustrations (2026-11-12) — see
+        /// <see cref="StructuredLearningDocument.ImageStyleDescription"/>.</summary>
+        public string? ImageStyleDescription { get; set; }
     }
 
     [Function("UpdateStructuredLearningPedagogyConfig")]
@@ -107,6 +112,12 @@ public sealed class UpdateStructuredLearningPedagogyConfigFunction
                 request, HttpStatusCode.BadRequest, "InvalidRequest", "'assessmentQuestionsPerRound' must be 3 or fewer when 'assessmentGenerationMode' is 'Static'.", cancellationToken);
         }
 
+        if (body.ImageStyleDescription is { Length: > 2000 })
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidRequest", "'imageStyleDescription' must be 2000 characters or fewer.", cancellationToken);
+        }
+
         var document = await _dbContext.StructuredLearningDocuments
             .FirstOrDefaultAsync(d => d.StructuredLearningDocumentId == documentId, cancellationToken);
 
@@ -133,6 +144,7 @@ public sealed class UpdateStructuredLearningPedagogyConfigFunction
         document.IncludeHypothesisStep = body.IncludeHypothesisStep;
         document.RecallGenerationMode = body.RecallGenerationMode;
         document.AssessmentGenerationMode = body.AssessmentGenerationMode;
+        document.ImageStyleDescription = string.IsNullOrWhiteSpace(body.ImageStyleDescription) ? null : body.ImageStyleDescription.Trim();
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 

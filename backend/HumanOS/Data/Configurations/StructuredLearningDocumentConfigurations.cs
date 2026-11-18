@@ -63,6 +63,12 @@ public sealed class StructuredLearningDocumentConfiguration
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(x => x.BrandLogoStoragePath)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.ImageStyleDescription)
+            .HasMaxLength(2000);
+
         builder.Property(x => x.PromptVersion)
             .HasMaxLength(200);
 
@@ -251,6 +257,16 @@ public sealed class StructuredLearningDocumentSectionConfiguration
             .HasDefaultValueSql("SYSUTCDATETIME()")
             .IsRequired();
 
+        builder.Property(x => x.IsStaleAfterProcessUpdate)
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(x => x.SourceProcessChapterId)
+            .HasMaxLength(100);
+
+        builder.Property(x => x.SourceProcessStepId)
+            .HasMaxLength(100);
+
         builder.HasOne(x => x.Document)
             .WithMany(d => d.Sections)
             .HasForeignKey(x => x.StructuredLearningDocumentId)
@@ -262,6 +278,9 @@ public sealed class StructuredLearningDocumentSectionConfiguration
 
         builder.HasIndex(x => x.TenantId)
             .HasDatabaseName("IX_StructuredLearningDocumentSection_TenantId");
+
+        builder.HasIndex(x => x.SourceProcessChapterId)
+            .HasDatabaseName("IX_StructuredLearningDocumentSection_SourceProcessChapterId");
     }
 }
 
@@ -1165,5 +1184,49 @@ public sealed class StructuredLearningHypothesisResponseConfiguration
 
         builder.HasIndex(x => new { x.PersonId, x.StructuredLearningDocumentSectionId })
             .HasDatabaseName("IX_StructuredLearningHypothesisResponse_Person_SectionId");
+    }
+}
+
+/// <summary>Per-chapter/module logo + image-style overrides (2026-11-12) — see
+/// <see cref="StructuredLearningChapterDesign"/>.</summary>
+public sealed class StructuredLearningChapterDesignConfiguration
+    : IEntityTypeConfiguration<StructuredLearningChapterDesign>
+{
+    public void Configure(EntityTypeBuilder<StructuredLearningChapterDesign> builder)
+    {
+        builder.ToTable("StructuredLearningChapterDesign", "dbo");
+
+        builder.HasKey(x => x.StructuredLearningChapterDesignId)
+            .HasName("PK_StructuredLearningChapterDesign");
+
+        builder.Property(x => x.StructuredLearningChapterDesignId)
+            .HasDefaultValueSql("NEWID()");
+
+        builder.Property(x => x.StructuredLearningDocumentId)
+            .IsRequired();
+
+        builder.Property(x => x.ChapterTitle)
+            .HasMaxLength(500)
+            .IsRequired();
+
+        builder.Property(x => x.BrandLogoStoragePath)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.ImageStyleDescription)
+            .HasMaxLength(2000);
+
+        builder.Property(x => x.CreatedAtUtc)
+            .HasColumnType("datetime2")
+            .HasDefaultValueSql("SYSUTCDATETIME()")
+            .IsRequired();
+
+        builder.Property(x => x.UpdatedAtUtc)
+            .HasColumnType("datetime2")
+            .HasDefaultValueSql("SYSUTCDATETIME()")
+            .IsRequired();
+
+        builder.HasIndex(x => new { x.StructuredLearningDocumentId, x.ChapterTitle })
+            .IsUnique()
+            .HasDatabaseName("UX_StructuredLearningChapterDesign_Document_Chapter");
     }
 }

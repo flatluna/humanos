@@ -63,7 +63,8 @@ export default function StructuredLearningCostSection({ documentId }: { document
       {!detail && <p className="mt-3 text-xs text-slate-500">{t('structuredLearningRunProgress.costLoading')}</p>}
 
       {detail && (
-        <table className="mt-3 w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-xs">
           <thead>
             <tr className="text-[10px] uppercase tracking-wide text-slate-500">
               <th className="pb-1.5 pr-3 font-medium">{t('structuredLearningRunProgress.costColumnStep')}</th>
@@ -91,6 +92,7 @@ export default function StructuredLearningCostSection({ documentId }: { document
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {detail && (
@@ -110,6 +112,7 @@ export default function StructuredLearningCostSection({ documentId }: { document
               {!perEngram && !perEngramError && <p className="mt-2 text-xs text-slate-500">{t('structuredLearningRunProgress.costLoading')}</p>}
               {perEngram && perEngram.length === 0 && <p className="mt-2 text-xs text-slate-500">{t('structuredLearningRunProgress.costPerEngramEmpty')}</p>}
               {perEngram && perEngram.length > 0 && (
+                <div className="overflow-x-auto">
                 <table className="mt-2 w-full text-left text-xs">
                   <thead>
                     <tr className="text-[10px] uppercase tracking-wide text-slate-500">
@@ -139,6 +142,7 @@ export default function StructuredLearningCostSection({ documentId }: { document
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </>
           )}

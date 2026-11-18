@@ -141,13 +141,17 @@ public sealed class ProcessDocumentPipelineService
                 processName,
                 processDescription,
                 sourceStoragePath,
-                cancellationToken);
+                cancellationToken,
+                normalizedOrgId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.LogError(ex, "Document processing failure during extraction for document {DocumentId}", documentId);
             throw new InvalidOperationException($"Document-processing failure: {ex.Message}", ex);
         }
+
+        // Uploader identity comes from the authenticated request context (normalizedUserId), never the form.
+        structuredResult.UploadedBy = normalizedUserId;
 
         // 7.5. Extract real embedded images (screenshots/diagrams/figures) per page and attach them
         // to whichever step(s) cover that page — best-effort only: a failure here must never block

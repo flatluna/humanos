@@ -151,12 +151,58 @@ export function deleteVideoStructuredLearningSourceFrame(
  * replacing them), so it is used the next time "Restart engrams" runs. */
 export function addVideoStructuredLearningSourceFrame(
   sectionId: string,
-  options: { contentBase64: string; contentType?: string; caption?: string | null; videoTimestampSeconds?: number | null }
+  options: {
+    contentBase64: string;
+    contentType?: string;
+    caption?: string | null;
+    videoTimestampSeconds?: number | null;
+  }
 ): Promise<{ IllustrationId: string }> {
-  return apiPost<{ IllustrationId: string }>(`/studio/structured-learning/sections/${sectionId}/source-frames`, {
-    ContentBase64: options.contentBase64,
-    ContentType: options.contentType ?? 'image/png',
-    Caption: options.caption ?? null,
-    VideoTimestampSeconds: options.videoTimestampSeconds ?? null,
-  });
+  return apiPost<{ IllustrationId: string }>(
+    `/studio/structured-learning/sections/${sectionId}/source-frames`,
+    {
+      ContentBase64: options.contentBase64,
+      ContentType: options.contentType ?? 'image/png',
+      Caption: options.caption ?? null,
+      VideoTimestampSeconds: options.videoTimestampSeconds ?? null,
+    }
+  );
+}
+
+/** Counterpart to addVideoStructuredLearningSourceFrame that creates a brand
+ * new AI-generated image instead of uploading one (2026-11-14) — lets a
+ * designer type a prompt (optionally with a reference/logo image to steer
+ * the result) and have the backend call GraphIllustrationImageService to
+ * generate and persist a new source-document illustration. */
+export function generateVideoStructuredLearningSourceFrame(
+  sectionId: string,
+  options: {
+    prompt: string;
+    referenceImageBase64?: string | null;
+    caption?: string | null;
+  }
+): Promise<{ IllustrationId: string }> {
+  return apiPost<{ IllustrationId: string }>(
+    `/studio/structured-learning/sections/${sectionId}/source-frames/generate`,
+    {
+      Prompt: options.prompt,
+      ReferenceImageBase64: options.referenceImageBase64 ?? null,
+      Caption: options.caption ?? null,
+    }
+  );
+}
+
+/** Explicit, opt-in "Explain with AI" reviewer action (2026-11-12) — sends ONE
+ * already-attached image to the vision LLM and appends its didactic explanation
+ * to the Teaching step's narration (text + re-synthesized audio). One image at a
+ * time; the backend caps this at 3 explained images per Engram and rejects the
+ * 4th+ call with MaxExplainedImagesReached, and rejects re-explaining the same
+ * image with AlreadyExplained. */
+export function explainVideoStructuredLearningSourceFrame(
+  illustrationId: string
+): Promise<{ ExplanationText: string; HasAudio: boolean; Citations: string[] }> {
+  return apiPost<{ ExplanationText: string; HasAudio: boolean; Citations: string[] }>(
+    `/studio/structured-learning/source-frames/${illustrationId}/explain`,
+    {}
+  );
 }

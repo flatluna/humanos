@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Lock, PlayCircle, Star, Menu, X, ListChecks, Search, Plus, Trash2, Settings2, ArrowRight, Check, Clock, Sparkles, Layers, Info } from 'lucide-react';
+import { ArrowLeft, Lock, PlayCircle, Star, Menu, X, ListChecks, Search, Plus, Trash2, Settings2, ArrowRight, Check, Clock, Sparkles, Layers, Info, Building2, GitBranch } from 'lucide-react';
 import {
   getStructuredLearningDocument,
   getActiveStructuredLearningAssessmentRound,
   deleteStructuredLearningSection,
   updateStructuredLearningPedagogyConfig,
+  uploadStructuredLearningDocumentLogo,
+  updateStructuredLearningChapterDesign,
+  uploadStructuredLearningChapterLogo,
   type StructuredLearningDocumentDetail,
   type StructuredLearningSectionDetail,
+  type StructuredLearningChapterDesign,
 } from '../lib/api/structuredLearningApi';
+import { readFileAsBase64 } from '../lib/api/pdfPipelineApi';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PreviewModeSwitcher from '../components/PreviewModeSwitcher';
 import AddStructuredLearningSectionModal from '../components/AddStructuredLearningSectionModal';
+import AddStructuredLearningModuleModal from '../components/AddStructuredLearningModuleModal';
 import DeleteStructuredLearningSectionModal from '../components/DeleteStructuredLearningSectionModal';
 import KnowledgeGraphSection from '../components/KnowledgeGraphSection';
 import StructuredLearningCostSection from '../components/StructuredLearningCostSection';
@@ -85,6 +91,13 @@ export default function StructuredLearningCoursePage() {
   // "Edit mode" add-section feature (2026-08-11) — the chapter currently
   // being added to (null when the modal is closed).
   const [addSectionChapter, setAddSectionChapter] = useState<string | null>(null);
+  // Chapter selected in the top "Add Engram" bar (2026-11-12) — lets the
+  // user pick which chapter the new Engram goes into before opening the
+  // same AddStructuredLearningSectionModal used by the per-chapter button.
+  const [topAddSectionChapter, setTopAddSectionChapter] = useState<string | null>(null);
+  // "Add AI module" feature (2026-11-12) — whole-new-chapter wizard
+  // trigger (true = modal open).
+  const [showAddModuleModal, setShowAddModuleModal] = useState(false);
   // "Edit mode" delete-section feature (2026-08-11) — the section pending
   // type-to-confirm deletion (null when the modal is closed).
   const [deletingSection, setDeletingSection] = useState<StructuredLearningSectionDetail | null>(null);
@@ -241,6 +254,27 @@ export default function StructuredLearningCoursePage() {
         <p className="text-xs font-medium uppercase tracking-wide text-brand-400">{t('structuredLearningMap.studentPreviewLabel')}</p>
         <h1 className="mt-1 text-2xl font-bold text-white">{document.DocumentName}</h1>
         <p className="mt-1 text-xs text-slate-500">{t('structuredLearningMap.climbHint')}</p>
+
+        {document.ProcessOrigin && (
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              Clase de proceso: {document.ProcessOrigin.ProcessTitle}
+            </span>
+            {document.ProcessOrigin.DepartmentName && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-3 py-1 text-xs font-semibold text-violet-300">
+                <Building2 className="h-3.5 w-3.5" />
+                {document.ProcessOrigin.DepartmentName}
+              </span>
+            )}
+            {document.ProcessOrigin.CurrentVersion && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+                <GitBranch className="h-3.5 w-3.5" />
+                v{document.ProcessOrigin.CurrentVersion}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Total Course Duration & Stats with 10% Overhead */}
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
@@ -417,6 +451,44 @@ export default function StructuredLearningCoursePage() {
 
         <div className="flex flex-1 flex-col rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-8">
           <div className="mx-auto w-full max-w-4xl space-y-10">
+            {mode === 'edit' && levels.length > 0 && (
+              <div className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-brand-400/40 bg-brand-500/[0.06] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2 text-sm font-semibold text-brand-200">
+                  <Plus className="h-5 w-5 text-brand-300" />
+                  Adicionar nuevo Engram
+                </div>
+                <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                  <select
+                    value={topAddSectionChapter ?? levels[0][0]}
+                    onChange={(e) => setTopAddSectionChapter(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2.5 text-sm text-white focus:border-brand-400/60 focus:outline-none sm:w-auto"
+                  >
+                    {levels.map(([chapterTitle]) => (
+                      <option key={chapterTitle} value={chapterTitle} className="bg-slate-900">
+                        {chapterTitle}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setAddSectionChapter(topAddSectionChapter ?? levels[0][0])}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-brand-500 to-accent-500 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-500/30 transition hover:brightness-110"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('structuredLearningMap.addSectionButton')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModuleModal(true)}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-brand-400/40 bg-white/[0.03] px-5 py-2.5 text-sm font-bold text-brand-200 shadow-lg transition hover:bg-white/[0.08]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {t('structuredLearningMap.addModuleButton')}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {levels.map(([chapterTitle, list], levelIndex) => (
               <div
                 key={chapterTitle}
@@ -424,7 +496,7 @@ export default function StructuredLearningCoursePage() {
                 className="scroll-mt-6"
               >
                 {/* Chapter Header */}
-                <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-500/15 text-xs font-bold text-brand-300">
                       {levelIndex + 1}
@@ -437,6 +509,22 @@ export default function StructuredLearningCoursePage() {
                     {list.length} {list.length === 1 ? 'Engram' : 'Engrams'}
                   </span>
                 </div>
+
+                {mode === 'edit' && document && (
+                  <ChapterDesignEditor
+                    documentId={document.StructuredLearningDocumentId}
+                    chapterTitle={chapterTitle}
+                    design={document.ChapterDesigns?.find((c) => c.ChapterTitle === chapterTitle) ?? null}
+                    onSaved={(updated) =>
+                      setDocument((prev) => {
+                        if (!prev) return prev;
+                        const existing = prev.ChapterDesigns ?? [];
+                        const others = existing.filter((c) => c.ChapterTitle !== chapterTitle);
+                        return { ...prev, ChapterDesigns: [...others, { ChapterTitle: chapterTitle, ...updated }] };
+                      })
+                    }
+                  />
+                )}
 
                 {/* Engram Stepper List */}
                 <div className="space-y-4">
@@ -512,6 +600,20 @@ export default function StructuredLearningCoursePage() {
                               <span className="inline-flex items-center gap-1 rounded-md bg-white/5 border border-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
                                 Engram {index + 1}
                               </span>
+                              {section.SourceProcessVersionApplied && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-500/30 bg-slate-500/10 px-2 py-0.5 text-[11px] font-semibold text-slate-300"
+                                  title="Versión del proceso de origen de este Engram"
+                                >
+                                  <GitBranch className="h-3 w-3" />
+                                  v{section.SourceProcessVersionApplied}
+                                </span>
+                              )}
+                              {section.IsNewSinceLastProcessVersion && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
+                                  Nuevo
+                                </span>
+                              )}
                               {isNextUp && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-brand-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
                                   {t('structuredLearningMap.startHere')}
@@ -633,6 +735,19 @@ export default function StructuredLearningCoursePage() {
           onConfirm={async () => {
             await deleteStructuredLearningSection(documentId, deletingSection.StructuredLearningDocumentSectionId);
             setDeletingSection(null);
+            loadDocument();
+          }}
+        />
+      )}
+
+      {showAddModuleModal && documentId && (
+        <AddStructuredLearningModuleModal
+          documentId={documentId}
+          chapterTitles={levels.map(([title]) => title)}
+          languageCode="en"
+          onClose={() => setShowAddModuleModal(false)}
+          onCompleted={() => {
+            setShowAddModuleModal(false);
             loadDocument();
           }}
         />
@@ -765,6 +880,146 @@ function CourseOriginPanel({ document }: { document: StructuredLearningDocumentD
   );
 }
 
+/** Per-chapter/module logo + image-style override editor (2026-11-12) —
+ * see backend StructuredLearningChapterDesign's own doc comment. Collapsed
+ * by default; shows "falls back to the course's own setting" when the
+ * chapter has no override of its own. */
+function ChapterDesignEditor({
+  documentId,
+  chapterTitle,
+  design,
+  onSaved,
+}: {
+  documentId: string;
+  chapterTitle: string;
+  design: StructuredLearningChapterDesign | null;
+  onSaved: (updated: { BrandLogoStoragePath?: string | null; ImageStyleDescription?: string | null }) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [imageStyleDescription, setImageStyleDescription] = useState(design?.ImageStyleDescription ?? '');
+  const [hasLogo, setHasLogo] = useState(!!design?.BrandLogoStoragePath);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  const hasOverride = hasLogo || !!imageStyleDescription.trim();
+
+  const handleLogoFileSelected = async (file: File) => {
+    setError(null);
+    if (file.type !== 'image/png') {
+      setError('El logo del módulo debe ser un archivo PNG.');
+      return;
+    }
+    setLogoPreviewUrl(URL.createObjectURL(file));
+    setLogoUploading(true);
+    try {
+      const base64 = await readFileAsBase64(file);
+      const result = await uploadStructuredLearningChapterLogo(documentId, chapterTitle, base64);
+      setHasLogo(true);
+      onSaved({ BrandLogoStoragePath: result.storagePath });
+      setSavedAt(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const trimmed = imageStyleDescription.trim() || null;
+      await updateStructuredLearningChapterDesign(documentId, chapterTitle, trimmed);
+      onSaved({ ImageStyleDescription: trimmed });
+      setSavedAt(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mb-6 rounded-xl border border-white/10 bg-white/[0.015]">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-300 hover:text-white"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Settings2 className="h-3.5 w-3.5 text-brand-400" />
+          Logo y estilo de imagen propios de este módulo
+          {hasOverride && <span className="rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] text-brand-300">Personalizado</span>}
+        </span>
+        <span className="text-slate-500">{expanded ? '−' : '+'}</span>
+      </button>
+
+      {expanded && (
+        <div className="grid grid-cols-1 gap-3 border-t border-white/10 p-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-2 block text-xs font-medium text-slate-200">Logo de este módulo</label>
+            <div className="flex items-center gap-3">
+              {(logoPreviewUrl || hasLogo) && (
+                <div className="flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-white/5">
+                  {logoPreviewUrl ? (
+                    <img src={logoPreviewUrl} alt={`${chapterTitle} logo preview`} className="h-full w-full object-contain" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-slate-500" />
+                  )}
+                </div>
+              )}
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]">
+                {logoUploading ? 'Subiendo…' : hasLogo || logoPreviewUrl ? 'Reemplazar logo (PNG)' : 'Subir logo (PNG)'}
+                <input
+                  type="file"
+                  accept="image/png"
+                  className="hidden"
+                  disabled={logoUploading}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleLogoFileSelected(file);
+                  }}
+                />
+              </label>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">
+              Si no subes un logo aquí, este módulo usará el logo del curso.
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-2 block text-xs font-medium text-slate-200">Estilo de las imágenes de este módulo</label>
+            <textarea
+              value={imageStyleDescription}
+              onChange={(e) => setImageStyleDescription(e.target.value)}
+              rows={3}
+              maxLength={2000}
+              placeholder="Déjalo vacío para usar el estilo del curso. Ej.: 'Este módulo se explica en un laboratorio con pizarras llenas de fórmulas.'"
+              className="input w-full text-xs"
+            />
+            <div className="mt-2 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-brand-500 to-accent-500 px-3 py-1.5 text-xs font-semibold text-white shadow disabled:opacity-50"
+              >
+                {saving ? 'Guardando…' : 'Guardar estilo'}
+              </button>
+              {savedAt && !saving && <span className="text-xs text-emerald-400">Guardado ✓</span>}
+            </div>
+          </div>
+
+          {error && <p className="col-span-full text-[11px] text-red-400">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CourseDesignSummaryPanel({
   document,
   onSaved,
@@ -779,9 +1034,35 @@ function CourseDesignSummaryPanel({
   const [includeWorkplaceApplicationStep, setIncludeWorkplaceApplicationStep] = useState(document.IncludeWorkplaceApplicationStep);
   const [includeHypothesisStep, setIncludeHypothesisStep] = useState(document.IncludeHypothesisStep);
   const [useScenedLecture, setUseScenedLecture] = useState(document.UseScenedLecture ?? true);
+  const [imageStyleDescription, setImageStyleDescription] = useState(document.ImageStyleDescription ?? '');
+  const [hasLogo, setHasLogo] = useState(!!document.BrandLogoStoragePath);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  const handleLogoFileSelected = async (file: File) => {
+    setLogoError(null);
+    if (file.type !== 'image/png') {
+      setLogoError('The course logo must be a PNG file.');
+      return;
+    }
+    setLogoFile(file);
+    setLogoPreviewUrl(URL.createObjectURL(file));
+    setLogoUploading(true);
+    try {
+      const base64 = await readFileAsBase64(file);
+      await uploadStructuredLearningDocumentLogo(document.StructuredLearningDocumentId, base64);
+      setHasLogo(true);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLogoUploading(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -807,6 +1088,7 @@ function CourseDesignSummaryPanel({
         includeWorkplaceApplicationStep,
         includeHypothesisStep,
         useScenedLecture,
+        imageStyleDescription: imageStyleDescription.trim() || null,
       });
       onSaved({
         ShowQaProfessorStep: showQaProfessorStep,
@@ -816,6 +1098,7 @@ function CourseDesignSummaryPanel({
         IncludeWorkplaceApplicationStep: includeWorkplaceApplicationStep,
         IncludeHypothesisStep: includeHypothesisStep,
         UseScenedLecture: useScenedLecture,
+        ImageStyleDescription: imageStyleDescription.trim() || null,
       });
       setSavedAt(Date.now());
     } catch (err) {
@@ -916,6 +1199,55 @@ function CourseDesignSummaryPanel({
           </label>
           <p className="mt-1 pl-5 text-[11px] text-slate-500">
             Imagen+audio por escena (más rico, hasta 6x más lento). Apágalo para 1 sola ilustración + audio completo (más rápido).
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+          <label className="mb-2 block text-xs font-medium text-slate-200">Logo del curso</label>
+          <div className="flex items-center gap-3">
+            {(logoPreviewUrl || hasLogo) && (
+              <div className="flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-white/5">
+                {logoPreviewUrl ? (
+                  <img src={logoPreviewUrl} alt="Course logo preview" className="h-full w-full object-contain" />
+                ) : (
+                  <Sparkles className="h-4 w-4 text-slate-500" />
+                )}
+              </div>
+            )}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]">
+              {logoUploading ? 'Subiendo…' : hasLogo || logoFile ? 'Reemplazar logo (PNG)' : 'Subir logo (PNG)'}
+              <input
+                type="file"
+                accept="image/png"
+                className="hidden"
+                disabled={logoUploading}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleLogoFileSelected(file);
+                }}
+              />
+            </label>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Se usa como referencia visual en las ilustraciones generadas para Learn, para mantener el logo de la marca.
+          </p>
+          {logoError && <p className="mt-1 text-[11px] text-red-400">{logoError}</p>}
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+          <label className="mb-2 block text-xs font-medium text-slate-200">Estilo de las imágenes en Learn</label>
+          <textarea
+            value={imageStyleDescription}
+            onChange={(e) => setImageStyleDescription(e.target.value)}
+            rows={3}
+            maxLength={2000}
+            placeholder='Ej.: "El curso se da en un salón de clases corporativo en las oficinas centrales, elegante y moderno."'
+            className="input w-full text-xs"
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            Describe el escenario/estilo que quieres que tengan las ilustraciones generadas por IA en el paso Learn. Se aplica a las nuevas imágenes generadas (no regenera las existentes automáticamente).
           </p>
         </div>
       </div>

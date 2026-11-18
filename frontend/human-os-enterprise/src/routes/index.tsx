@@ -52,6 +52,20 @@ export const router = createBrowserRouter([
           })),
       },
       {
+        path: 'enterprise-evolution/initiatives/nuevo',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/InitiativeWizardPage').then((m) => ({
+            Component: m.InitiativeWizardPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/wizard',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/InitiativeWizardPage').then((m) => ({
+            Component: m.InitiativeWizardPage,
+          })),
+      },
+      {
         path: 'enterprise-evolution/human-evolution',
         lazy: () =>
           import('@/pages/enterprise-evolution/HumanEvolutionPage').then((m) => ({

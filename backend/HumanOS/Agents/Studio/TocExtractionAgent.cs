@@ -520,6 +520,53 @@ public sealed class TocExtractionAgent
         - Return engrams in reading order.
         """;
 
+    /// <summary>2026-11-14 — a narrow, mechanical companion to
+    /// <see cref="DirectExtractionInstructions"/>: given raw user-pasted
+    /// text (not a real uploaded document), ONLY detects whether the
+    /// AUTHOR already wrote their own explicit section headings (with or
+    /// without "#"/markdown — a short standalone title line like "Learning
+    /// Objectives" or "What an LLM Learns" immediately followed by its own
+    /// paragraph/bullet list counts just as much as a "# Heading" line
+    /// does) and echoes each one back VERBATIM. This task is deliberately
+    /// kept separate from (and runs BEFORE) the full chapter/engram
+    /// extraction below, because asking one model call to both detect
+    /// structure AND simultaneously rewrite/expand content is what causes
+    /// it to silently invent its own headings instead of reusing the
+    /// author's (reported 2026-11-14: "no respeto las subsecciones invento
+    /// todo") — a single-purpose "just copy back what's already there"
+    /// call is far less prone to that failure mode.</summary>
+    private const string HeadingDetectionInstructions = """
+        You are given a piece of user-written text. Your ONLY job is to
+        determine whether the AUTHOR of this text already organized it
+        under their own explicit section headings, and if so, echo each
+        heading back to me EXACTLY as it appears in the text — character
+        for character, same spelling/capitalization/punctuation. You never
+        write, invent, rename, reorder, merge, or paraphrase a heading.
+
+        A line counts as one of the author's own headings when it is a
+        short (roughly 1-8 words) standalone line that clearly functions
+        as a title for the content right after it — e.g. it sits alone,
+        it is not itself a full sentence, and it is immediately followed
+        by that section's own paragraph or bullet list. This is true
+        whether or not the line uses "#"/markdown syntax — a bare line
+        like "Learning Objectives" or "What an LLM Learns" sitting on its
+        own before its own paragraph is exactly as real a heading as "##
+        Learning Objectives" would be.
+
+        Return the headings in the exact order they appear in the text.
+
+        If the text has fewer than two such headings (e.g. it is a single
+        idea/topic description, a single paragraph, or just prose with no
+        structure of its own), return an empty list — do NOT invent
+        headings that aren't really there just to have something to
+        return.
+
+        Never alter the heading text in any way (no trimming meaningful
+        words, no fixing perceived typos, no translating) — if you are not
+        certain a candidate string appears byte-for-byte in the input,
+        leave it out rather than guess.
+        """;
+
     private const string DirectExtractionInstructions = """
         You split a source document (e.g. a textbook chapter, an online
         article, a course/tutorial page) into a Chapter -> Engram
@@ -599,6 +646,40 @@ public sealed class TocExtractionAgent
         "References", "Module Agenda" may be omitted if it adds nothing
         pedagogically).
 
+        IF THE AUTHOR ALREADY WROTE THEIR OWN SUBSECTION HEADINGS INSIDE
+        THE CHAPTER, THOSE HEADINGS ARE THE ENGRAM BOUNDARIES — FULL STOP.
+        This applies whether or not the heading uses "#"/markdown syntax:
+        a short (roughly 2-8 word) standalone line that clearly functions
+        as a section title — e.g. because it sits on its own line, is not
+        a full sentence, and is immediately followed by that section's own
+        body paragraph or bullet list (things like "Learning Objectives",
+        "What an LLM Learns", "Why Hallucinations Happen") — is just as
+        much a real, deliberate heading as one written with "#". When you
+        find such author-written headings:
+        - Use EACH ONE as its own engram, in the same order they appear.
+        - Copy the heading text VERBATIM into Title (character-for-
+          character, including its exact capitalization/wording) — do NOT
+          paraphrase it, shorten it, merge two headings' wording together,
+          or replace it with a title of your own invention. The usual
+          "short 2-6 word title, never a literal copy" rule for Title
+          does NOT apply when the source already gives you the heading —
+          use the author's own words every time one exists.
+        - Content for that engram is that heading's own body text
+          (everything until the next heading or the chapter's end),
+          verbatim, same as any other engram.
+        - Never skip an explicit heading, never fold two different
+          explicit headings into one engram, and never invent an extra
+          heading/engram boundary inside a single explicitly-headed
+          section unless that one section is itself far too large (see
+          the engram-size guidance above) — splitting a too-large headed
+          section further is fine, inventing a wholly separate boundary
+          where the author didn't put one, or discarding their heading
+          text, is not.
+        - This is the MOST reliable signal you have for where engram
+          boundaries belong — when the author already marked their own
+          structure, trust it over your own judgment about ideal engram
+          size or topic grouping.
+
         IMAGE-DESCRIPTION CHAPTERS: when a chapter's own content is a
         single block marked "[Descripción de imagen — página N]" (i.e.
         this chapter IS one described image), split it into engrams by
@@ -673,10 +754,12 @@ public sealed class TocExtractionAgent
     private readonly AIAgent? _inferOutlineAgent;
     private readonly AIAgent? _directExtractionAgent;
     private readonly AIAgent? _engramSplitAgent;
+    private readonly AIAgent? _headingDetectionAgent;
     private readonly ChatClientAgentRunOptions? _extractRunOptions;
     private readonly ChatClientAgentRunOptions? _inferOutlineRunOptions;
     private readonly ChatClientAgentRunOptions? _directExtractionRunOptions;
     private readonly ChatClientAgentRunOptions? _engramSplitRunOptions;
+    private readonly ChatClientAgentRunOptions? _headingDetectionRunOptions;
 
     public TocExtractionAgent(IConfiguration configuration)
     {
@@ -726,6 +809,14 @@ public sealed class TocExtractionAgent
             ? null
             : client.GetChatClient(inferDeploymentName).AsAIAgent(instructions: EngramSplitInstructions, name: "TocEngramSplitAgent");
         _engramSplitRunOptions = string.IsNullOrWhiteSpace(inferDeploymentName) ? null : BuildDeterministicRunOptions(inferDeploymentName);
+
+        // Economy tier again: this is a narrow "copy back what's already
+        // there" task, not a creative one, same reasoning as the main
+        // boundary-detection agent above.
+        _headingDetectionAgent = client
+            .GetChatClient(deploymentName)
+            .AsAIAgent(instructions: HeadingDetectionInstructions, name: "TocHeadingDetectionAgent");
+        _headingDetectionRunOptions = BuildDeterministicRunOptions(deploymentName);
     }
 
     // Boundary detection is a reading-comprehension/pattern-matching task with
@@ -763,6 +854,9 @@ public sealed class TocExtractionAgent
 
     /// <summary>Whether <see cref="SplitModuleIntoEngramsAsync"/> can be called.</summary>
     public bool IsEngramSplitConfigured => _engramSplitAgent is not null;
+
+    /// <summary>Whether <see cref="DetectAuthorHeadingsAsync"/> can be called.</summary>
+    public bool IsHeadingDetectionConfigured => _headingDetectionAgent is not null;
 
     /// <summary>
     /// "Modo B" / Tier 2 (2026-08-04): proposes a full two-level chapter/
@@ -821,6 +915,35 @@ public sealed class TocExtractionAgent
         var prompt = "Split this module's text into engrams:\n\n" + moduleText;
         var response = await _engramSplitAgent.RunAsync<ModuleEngramSplit>(prompt, options: _engramSplitRunOptions, cancellationToken: cancellationToken);
         return response.Result.Engrams;
+    }
+
+    /// <summary>Result wrapper for <see cref="DetectAuthorHeadingsAsync"/>
+    /// — structured-output schemas need an object, not a bare array.</summary>
+    public sealed class AuthorHeadingDetection
+    {
+        public List<string> Headings { get; set; } = [];
+    }
+
+    /// <summary>2026-11-14 — see <see cref="HeadingDetectionInstructions"/>.
+    /// Returns only headings the model echoed that genuinely occur
+    /// verbatim in <paramref name="documentText"/> (an LLM is still asked
+    /// for judgment here, never trusted blindly for the actual text it
+    /// returns) — any hallucinated/altered heading is dropped rather than
+    /// used to build a boundary that wouldn't actually locate in the
+    /// source.</summary>
+    public async Task<List<string>> DetectAuthorHeadingsAsync(string documentText, CancellationToken cancellationToken = default)
+    {
+        if (_headingDetectionAgent is null)
+        {
+            return [];
+        }
+
+        var prompt = "Does this text already have its own section headings? If so, list them verbatim:\n\n" + documentText;
+        var response = await _headingDetectionAgent.RunAsync<AuthorHeadingDetection>(prompt, options: _headingDetectionRunOptions, cancellationToken: cancellationToken);
+
+        return response.Result.Headings
+            .Where(h => !string.IsNullOrWhiteSpace(h) && documentText.Contains(h.Trim(), StringComparison.Ordinal))
+            .ToList();
     }
 
     public async Task<TableOfContents> ExtractAsync(

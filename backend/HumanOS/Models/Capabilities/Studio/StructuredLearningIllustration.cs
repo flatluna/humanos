@@ -80,5 +80,38 @@ public sealed class StructuredLearningIllustration
     /// Null for any non-video-frame illustration.</summary>
     public double? VideoTimestampSeconds { get; set; }
 
+    /// <summary>True once a reviewer explicitly triggered the opt-in "Explain
+    /// with AI" action for this attached image — <see cref="AiExplanationText"/>
+    /// and <see cref="AiExplanationAudioStoragePath"/> are populated. The
+    /// Engram's main Teaching step narration/audio is NEVER touched by this
+    /// (2026-11-12, revised) — each attached image gets its own standalone
+    /// text + audio instead. Used both to hide the trigger for this image
+    /// afterwards and to cap at most 3 explained images per Engram (see
+    /// ExplainStructuredLearningSourceFrameFunction). Only meaningful for
+    /// manually-attached images (Purpose=SourceDocument, ImageModel="manual-upload").</summary>
+    public bool IsExplainedByAi { get; set; }
+
+    /// <summary>The LLM vision explanation's own spoken-style text (2026-11-12,
+    /// revised) — set together with <see cref="IsExplainedByAi"/>. Completely
+    /// SEPARATE from the Engram's main Teaching step narration/audio, which is
+    /// never touched by this feature: the main lesson image + lecture stay
+    /// exactly as they were, and this is the attached image's OWN standalone
+    /// text, shown next to its thumbnail. Null until explained.</summary>
+    public string? AiExplanationText { get; set; }
+
+    /// <summary>Blob path for this attached image's OWN short synthesized audio
+    /// clip of <see cref="AiExplanationText"/> (2026-11-12) — a separate file
+    /// from the Teaching step's lecture.mp3, served by
+    /// GetStructuredLearningIllustrationExplanationAudioFunction. Null until
+    /// explained, or if speech synthesis wasn't configured/failed (text-only).</summary>
+    public string? AiExplanationAudioStoragePath { get; set; }
+
+    /// <summary>JSON-serialized list of source URLs (e.g. <c>["https://...", ...]</c>) used to
+    /// enrich <see cref="AiExplanationText"/> with live web research findings beyond what's
+    /// literally visible in the image (2026-11-12), via PerplexitySearchService +
+    /// ImageExplanationEnrichmentAgent. Null/empty if web search wasn't configured or found
+    /// nothing — the explanation is then purely visual, as before.</summary>
+    public string? AiExplanationCitationsJson { get; set; }
+
     public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
 }

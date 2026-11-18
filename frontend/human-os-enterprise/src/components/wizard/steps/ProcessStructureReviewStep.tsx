@@ -168,13 +168,13 @@ export function ProcessStructureReviewStep({
         <div className="flex items-center gap-2">
           {structure.document_id && (
             <a
-              href={`/api/process-documents/${structure.document_id}/enriched-pdf?organizationId=${encodeURIComponent(tenantId ?? '')}`}
+              href={`/api/process-documents/${structure.document_id}/source-pdf?organizationId=${encodeURIComponent(tenantId ?? '')}`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white/80 dark:hover:bg-white/10 transition"
             >
               <FileText className="h-4 w-4" />
-              <span>Ver PDF enriquecido</span>
+              <span>Ver PDF</span>
             </a>
           )}
           <button

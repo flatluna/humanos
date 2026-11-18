@@ -1,5 +1,6 @@
 using HumanOS.Models.Tenancy;
 using HumanOS.Models.OrgStructure;
+using HumanOS.Models.People;
 
 namespace HumanOS.Models.Processes;
 
@@ -22,6 +23,12 @@ public sealed class ProcessDocumentRecord
     public Guid? JobRoleId { get; set; }
 
     public JobRole? JobRole { get; set; }
+
+    /// <summary>Person accountable for this process as a business asset (e.g. the process
+    /// owner who keeps it current). Independent from who uploaded/analyzed the document.</summary>
+    public Guid? OwnerPersonId { get; set; }
+
+    public Person? OwnerPerson { get; set; }
 
     public string Title { get; set; } = null!;
 
@@ -90,4 +97,15 @@ public sealed class ProcessDocumentRecord
     /// (see ProcessDocumentFunction.SaveProcessAsCapability) as a "department-processes"
     /// Skill — lets re-saving update the same catalog entry instead of duplicating it.</summary>
     public Guid? CapabilitySkillId { get; set; }
+
+    /// <summary>Set once "Generar curso en Studio" has created a Structured Learning course
+    /// directly from this process's chapters/steps — lets re-generation add/update sections on
+    /// this same course instead of creating a duplicate course every time (2026-11-14).</summary>
+    public Guid? StudioDocumentId { get; set; }
+
+    /// <summary>Snapshot of <see cref="Version"/> at the moment the Studio course was last
+    /// generated/updated (initial generation or "Actualizar estos engrams") — lets the Enterprise
+    /// UI show "course built from v1.0, process is now v2.0" even when nothing is currently
+    /// flagged stale (2026-11-17).</summary>
+    public string? StudioCourseGeneratedFromVersion { get; set; }
 }

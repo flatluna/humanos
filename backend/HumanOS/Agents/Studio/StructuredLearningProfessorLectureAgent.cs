@@ -697,6 +697,7 @@ public sealed class StructuredLearningProfessorLectureAgent
             sb.AppendLine("2. Ground all teaching strictly in the engram teaching content and capability statement. Connect concepts to general real-world industry practice and practical relevance in this field.");
             sb.AppendLine("3. PURE SPOKEN PROSE FOR TEXT-TO-SPEECH (TTS): no markdown formatting of any kind, no bullet points, no numbered lists, no headers, spoken cadence with breathing pauses, complete academic teaching of the source content, and a warm professorial closing.");
             sb.AppendLine("4. PRESERVE NAMED ENTITIES EXACTLY: keep every role name (e.g. 'employees'), company/organization name, product name, date, and named domain concept from the Authoritative Engram Teaching Content verbatim in your lecture — never paraphrase, generalize, or drop them, so the knowledge graph extracted from your lecture matches the source content.");
+            sb.AppendLine("5. PRESERVE NUMBERS AND QUOTED VALUES EXACTLY: every monetary amount, currency code, percentage, date, ID, or quoted literal field value (e.g. '$25,000.00 USD') must be spoken in full and unmodified — never truncate, abbreviate, or drop the leading digits/symbols of a number, and never leave a dangling quote or unit with no value before it.");
         }
 
         return sb.ToString();

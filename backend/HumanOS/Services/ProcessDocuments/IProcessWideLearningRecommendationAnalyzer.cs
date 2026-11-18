@@ -12,6 +12,21 @@ public interface IProcessWideLearningRecommendationAnalyzer
         string processName,
         List<ProcessChapter> chapters,
         string? webFindings,
+        CancellationToken cancellationToken = default)
+        => AnalyzeProcessAsync(documentId, processName, chapters, webFindings, fullDocumentText: null, cancellationToken);
+
+    /// <summary>
+    /// Same as the overload above, but also accepts the COMPLETE verbatim source-document text (every page,
+    /// no chapter/step interpretation) so the model sees content even if the chapter/step extraction pass
+    /// missed it (e.g. trailing narrative/examples/rules not shaped as "Step N."). When provided, this text
+    /// is included in the prompt IN ADDITION TO the structured chapters/steps, never replacing them.
+    /// </summary>
+    Task<ProcessWideLearningRecommendationResult> AnalyzeProcessAsync(
+        string documentId,
+        string processName,
+        List<ProcessChapter> chapters,
+        string? webFindings,
+        string? fullDocumentText,
         CancellationToken cancellationToken = default);
 
     /// <summary>

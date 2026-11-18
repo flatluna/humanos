@@ -46,6 +46,29 @@ public sealed class SaveProcessAnalysisRequest
     public Dictionary<string, WorkStepRequirementsAnalysisResult>? StepRequirements { get; set; }
 }
 
+/// <summary>Request body for setting/clearing the business owner of a process document,
+/// independent from the save-analysis flow (same pattern as CulturePrinciple.OwnerPersonId).</summary>
+public sealed class SetProcessDocumentOwnerRequest
+{
+    [JsonPropertyName("ownerPersonId")]
+    public string? OwnerPersonId { get; set; }
+}
+
+/// <summary>Request body for persisting who must follow a process ("Who must follow this process?"),
+/// independent from the heavy save-analysis flow so Step 2 can save this immediately on toggle
+/// instead of requiring the user to reach the final "Finalizar y guardar" step.</summary>
+public sealed class SetProcessDocumentScopeRequest
+{
+    [JsonPropertyName("appliesToAllDepartments")]
+    public bool AppliesToAllDepartments { get; set; }
+
+    [JsonPropertyName("departmentIds")]
+    public List<Guid> DepartmentIds { get; set; } = [];
+
+    [JsonPropertyName("jobRoleIds")]
+    public List<Guid> JobRoleIds { get; set; } = [];
+}
+
 public sealed class SaveProcessAnalysisResponse
 {
     [JsonPropertyName("success")]

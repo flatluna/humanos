@@ -153,6 +153,44 @@ public sealed class CapabilityGraphIllustrationStorageService
     }
 
     /// <summary>Same as <see cref="UploadLectureAudioAsync(Guid,Guid,Guid,Stream,string,CancellationToken)"/>
+    /// but for ONE manually-attached image's OWN standalone "Explain with AI" audio clip
+    /// (2026-11-12, revised) — completely separate from the Engram's lecture.mp3, keyed by
+    /// illustrationId so each of up to 3 explained images per Engram has its own coexisting
+    /// file under {tenantId}/{capabilityId}/{nodeId}/speech/explanation-{illustrationId}.mp3.</summary>
+    public async Task<string> UploadIllustrationExplanationAudioAsync(
+        Guid tenantId,
+        Guid capabilityId,
+        Guid nodeId,
+        Guid illustrationId,
+        Stream audioContent,
+        string contentType = "audio/mpeg",
+        CancellationToken cancellationToken = default)
+    {
+        if (_blobServiceClient is null)
+        {
+            throw new InvalidOperationException(
+                "Data Lake storage is not configured. Set the 'DataLakeStorage' " +
+                "connection string application setting.");
+        }
+
+        var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
+        await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
+
+        var blobPath = $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/speech/explanation-{illustrationId:D}.mp3";
+        var blobClient = containerClient.GetBlobClient(blobPath);
+
+        await blobClient.UploadAsync(
+            audioContent,
+            new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = contentType },
+            },
+            cancellationToken);
+
+        return blobPath;
+    }
+
+    /// <summary>Same as <see cref="UploadLectureAudioAsync(Guid,Guid,Guid,Stream,string,CancellationToken)"/>
     /// but for ONE scene's own short audio clip (2026-10-08 — synced image+audio Teaching
     /// player): path is keyed by sceneIndex so every scene's clip coexists side by side
     /// under {tenantId}/{capabilityId}/{nodeId}/speech/scene-{sceneIndex:D2}.mp3, instead of
@@ -710,5 +748,87 @@ public sealed class CapabilityGraphIllustrationStorageService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Same as <see cref="TryGetBrandLogoBytesAsync"/> but for a
+    /// StructuredLearning document's OWN logo (2026-11-12) — StructuredLearning
+    /// documents aren't backed by a CapabilityGraph row, so their brand logo
+    /// is looked up via StructuredLearningDocument.BrandLogoStoragePath
+    /// instead. Same blob container/path shape (uploaded via
+    /// <see cref="UploadBrandLogoAsync"/> keyed by the document's own id).
+    /// Best-effort: returns null on any failure.
+    /// </summary>
+    public async Task<byte[]?> TryGetStructuredLearningDocumentLogoBytesAsync(
+        HumanOsDbContext dbContext,
+        Guid structuredLearningDocumentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_blobServiceClient is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var storagePath = await dbContext.StructuredLearningDocuments
+                .AsNoTracking()
+                .Where(d => d.StructuredLearningDocumentId == structuredLearningDocumentId)
+                .Select(d => d.BrandLogoStoragePath)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (string.IsNullOrWhiteSpace(storagePath))
+            {
+                return null;
+            }
+
+            await using var stream = await DownloadBrandLogoAsync(storagePath, cancellationToken);
+            using var memoryStream = new MemoryStream();
+            await stream.CopyToAsync(memoryStream, cancellationToken);
+            return memoryStream.ToArray();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Uploads a per-chapter/module logo (2026-11-12, see
+    /// <see cref="Models.Capabilities.Studio.StructuredLearningChapterDesign"/>)
+    /// — same blob container/PNG requirement as <see cref="UploadBrandLogoAsync"/>,
+    /// but keyed by chapter (via <paramref name="chapterSlug"/>) so each module
+    /// in the same document can have its own distinct logo without colliding
+    /// with the document's own course-level logo or another chapter's.
+    /// </summary>
+    public async Task<string> UploadStructuredLearningChapterLogoAsync(
+        Guid tenantId,
+        Guid structuredLearningDocumentId,
+        string chapterSlug,
+        Stream imageContent,
+        CancellationToken cancellationToken = default)
+    {
+        if (_blobServiceClient is null)
+        {
+            throw new InvalidOperationException(
+                "Data Lake storage is not configured. Set the 'DataLakeStorage' " +
+                "connection string application setting.");
+        }
+
+        var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
+        await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
+
+        var blobPath = $"{tenantId:D}/{structuredLearningDocumentId:D}/chapter-logos/{chapterSlug}.png";
+        var blobClient = containerClient.GetBlobClient(blobPath);
+
+        await blobClient.UploadAsync(
+            imageContent,
+            new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = "image/png" },
+            },
+            cancellationToken);
+
+        return blobPath;
     }
 }

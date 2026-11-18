@@ -33,6 +33,11 @@ public sealed class ProcessDocumentRecordConfiguration : IEntityTypeConfiguratio
             .HasForeignKey(x => x.JobRoleId)
             .OnDelete(DeleteBehavior.SetNull);
 
+        builder.HasOne(x => x.OwnerPerson)
+            .WithMany()
+            .HasForeignKey(x => x.OwnerPersonId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         builder.HasMany(x => x.Chapters)
             .WithOne(c => c.ProcessDocument)
             .HasForeignKey(c => c.ProcessDocumentId)

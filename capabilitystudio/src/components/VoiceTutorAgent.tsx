@@ -67,6 +67,7 @@ export default function VoiceTutorAgent({
   currentPromptText,
   recallCorrectAnswer,
   isQaMode = false,
+  illustrationId,
   startLabel,
   autoConnect = true,
   compact = false,
@@ -167,6 +168,12 @@ export default function VoiceTutorAgent({
   recallCorrectAnswer?: string | null;
   /** When true, runs in Q&A-only mode to answer questions about the lecture. */
   isQaMode?: boolean;
+  /** "Ask about this image" voice path (2026-11-14) — a single
+   * StructuredLearningIllustration id. Provide this ALONE instead of every
+   * other target prop; the voice Agent greets once then waits silently for
+   * spoken questions about THAT image, grounded server-side the same way
+   * as the text version (see StructuredLearningImageQaChatService). */
+  illustrationId?: string;
   /** Overrides the default idle-button label (e.g. "Talk to the agent")
    * with custom already-localized text — used by the review flow to say
    * something like "Listen to this lesson" instead. */
@@ -201,6 +208,7 @@ export default function VoiceTutorAgent({
   const targetKey =
     (traditionalCourseLessonId ??
       structuredLearningSectionStepId ??
+      illustrationId ??
       learningSessionStepId ??
       `${capabilityGraphNodeId}:${stepType}`) +
     (exampleCardIndex !== undefined ? `:${exampleCardIndex}` : '');
@@ -338,6 +346,8 @@ export default function VoiceTutorAgent({
     try {
       const session = traditionalCourseLessonId
         ? await requestVoiceTutorSession({ traditionalCourseLessonId, personName, personId })
+        : illustrationId
+        ? await requestVoiceTutorSession({ illustrationId, personName, personId })
         : structuredLearningSectionStepId
         ? await requestVoiceTutorSession({
             structuredLearningSectionStepId,
@@ -755,6 +765,7 @@ export default function VoiceTutorAgent({
     recallCorrectAnswer,
     exampleCardIndex,
     isQaMode,
+    illustrationId,
   ]);
 
   const isActive = state === 'connected' || state === 'listening' || state === 'speaking';

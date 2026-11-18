@@ -123,6 +123,18 @@ public sealed class VoiceTutorSessionRequest
     /// top-3), so voice never re-runs retrieval or risks disagreeing with
     /// the text answer already on screen.</summary>
     public AiAgentQuestionContext? AiAgentQuestion { get; set; }
+
+    /// <summary>"Ask about this image" voice path (2026-11-14) — provide
+    /// this ALONE, instead of every other target field; takes priority over
+    /// all of them except <see cref="AiAgentQuestion"/>. A single
+    /// StructuredLearningIllustration id — the voice Agent is grounded in
+    /// that image's own AI explanation/citations (IMAGE INFO) plus its
+    /// parent section's full text (secondary context), the exact same
+    /// grounding used by the text version
+    /// (StructuredLearningImageQaChatService), and greets once then waits
+    /// silently for the student's spoken question — never a full narrated
+    /// lecture, same "Q&amp;A only" convention as <see cref="IsQaMode"/>.</summary>
+    public Guid? IllustrationId { get; set; }
 }
 
 /// <summary>See <see cref="VoiceTutorSessionRequest.AiAgentQuestion"/>.</summary>

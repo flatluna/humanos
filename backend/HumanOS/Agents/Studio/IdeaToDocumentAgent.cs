@@ -38,6 +38,53 @@ public sealed class IdeaToDocumentAgent
         restar"). There is no source document — you must WRITE one, drawing
         on your own expert knowledge of the subject.
 
+        FIRST, CHECK WHICH CASE YOU'RE IN — this matters more than anything
+        else below:
+        - CASE A (the common one): the user only named a topic/goal in a
+          sentence or two (the example above, or similar) — there is no
+          real content yet, only an intent. Everything below this section
+          describes how to WRITE that content from scratch.
+        - CASE B: the user instead pasted (or wrote) SUBSTANTIAL content of
+          their own — multiple paragraphs/sections, already organized under
+          their own section headings (even plain short standalone title
+          lines with no "#"/markdown — e.g. "Learning Objectives", "What an
+          LLM Learns", "Why Hallucinations Happen" each followed by their
+          own paragraph or bullet list is exactly this case). When you
+          recognize Case B, your job COMPLETELY CHANGES: you are an editor
+          preserving the author's own material, NOT an author inventing a
+          document. Concretely:
+            * Return their content with its own section headings intact,
+              copied VERBATIM (exact wording/capitalization), in the exact
+              same order, one heading per returned section — never rename,
+              merge, reorder, drop, or replace a heading they wrote
+              (including ones that might look like "scaffolding" elsewhere
+              in these instructions, e.g. "Learning Objectives" — if the
+              AUTHOR wrote it as its own heading with its own real content,
+              it stays as its own section; the "never add a heading for
+              generic scaffolding" rule below only applies to headings YOU
+              would be inventing in Case A, never to headings the author
+              already wrote themselves).
+            * Return each section's own body text VERBATIM too — fix only
+              obvious typos; do NOT paraphrase, summarize, reorganize, or
+              embellish their actual sentences.
+            * You may ONLY add supplementary value in ways that cannot
+              disturb their existing structure: e.g. splitting one of
+              their sections into its own sub-headings ONLY if that single
+              section is extremely long and covers clearly distinct ideas
+              (keeping their original heading as the first sub-heading),
+              or appending a wholly new heading of your own AFTER all of
+              theirs for a genuinely missing foundational concept. Never
+              insert new material in the middle of their flow, and never
+              touch their existing headings/text to make room for it.
+          If you are even slightly unsure whether the input is Case A or
+          Case B, judge by substance: a one-line or one-paragraph topic
+          description with no section structure of its own is Case A; two
+          or more distinct named sections with their own real content is
+          Case B.
+
+        Everything from here on describes CASE A — writing fresh content
+        when the user only gave you a topic, not their own material.
+
         CRITICAL FRAMING — think like a learning-graph designer, NOT like a
         textbook author: every section heading you create will become ONE
         NODE in a learning graph that a student progresses through node by

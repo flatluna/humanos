@@ -111,6 +111,13 @@ public sealed class VoiceTutorSessionFunction
             return await RunAiAgentQuestionAsync(request, body.AiAgentQuestion, body.PersonName, body.PersonId, cancellationToken);
         }
 
+        // "Ask about this image" voice path (2026-11-14) — checked next,
+        // takes priority over every other target below.
+        if (body.IllustrationId.HasValue)
+        {
+            return await RunImageQaAsync(request, body.IllustrationId.Value, body.PersonName, body.PersonId, cancellationToken);
+        }
+
         // Traditional Course path (2026-08-09) — a single CapabilityLesson
         // (subchapter), no graph/blueprint/session at all. Scoped to ONE
         // lesson, not its whole parent chapter, to match Graph mode's
@@ -480,6 +487,173 @@ public sealed class VoiceTutorSessionFunction
 
             EXTRACTOS DE ENGRAMAS (tu única fuente de verdad además de la respuesta de arriba):
             {engramsBlock}
+            """;
+    }
+
+    /// <summary>"Ask about this image" voice path (2026-11-14) — see
+    /// <see cref="VoiceTutorSessionRequest.IllustrationId"/>. Mirrors
+    /// StructuredLearningImageQaChatService's own grounding (IMAGE INFO +
+    /// FULL ENGRAM TEXT) exactly, just turned into Realtime `instructions`
+    /// instead of a plain-chat prompt.</summary>
+    private async Task<HttpResponseData> RunImageQaAsync(
+        HttpRequestData request, Guid illustrationId, string? personName, Guid? explicitPersonId, CancellationToken cancellationToken)
+    {
+        var illustration = await _dbContext.StructuredLearningIllustrations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.StructuredLearningIllustrationId == illustrationId, cancellationToken);
+
+        if (illustration is null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.NotFound, "IllustrationNotFound", "No image was found with that id.", cancellationToken);
+        }
+
+        if (!illustration.IsExplainedByAi || string.IsNullOrWhiteSpace(illustration.AiExplanationText))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "ImageNotExplained",
+                "This image hasn't been explained by AI yet — use 'Explain with AI' first so there's grounding for questions about it.",
+                cancellationToken);
+        }
+
+        var section = await _dbContext.StructuredLearningDocumentSections
+            .AsNoTracking()
+            .Include(s => s.Document)
+            .FirstOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == illustration.StructuredLearningDocumentSectionId, cancellationToken);
+
+        if (section is null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.NotFound, "SectionNotFound", "No Engram section was found for this image.", cancellationToken);
+        }
+
+        List<string> citations = [];
+        if (!string.IsNullOrWhiteSpace(illustration.AiExplanationCitationsJson))
+        {
+            try
+            {
+                citations = JsonSerializer.Deserialize<List<string>>(illustration.AiExplanationCitationsJson) ?? [];
+            }
+            catch (JsonException)
+            {
+                citations = [];
+            }
+        }
+
+        var languageCode = DetectLanguageCode(illustration.AiExplanationText! + " " + section.Text);
+        var instructions = BuildImageQaInstructions(illustration.AiExplanationText!, citations, section, personName, languageCode);
+
+        try
+        {
+            var session = await _voiceSessionService.CreateEphemeralSessionAsync(instructions, cancellationToken);
+
+            return await FunctionResponseFactory.SuccessResponseAsync(request, new VoiceTutorSessionResponseDto
+            {
+                ClientSecret = session.ClientSecret,
+                RealtimeCallsUrl = session.RealtimeCallsUrl,
+                Model = session.Model,
+                Voice = session.Voice,
+                ExpiresAtUnixSeconds = session.ExpiresAtUnixSeconds
+            }, cancellationToken: cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadGateway, "VoiceSessionMintFailed", ex.Message, cancellationToken);
+        }
+    }
+
+    private static string BuildImageQaInstructions(
+        string imageExplanationText,
+        IReadOnlyList<string> citations,
+        Models.Capabilities.Studio.StructuredLearningDocumentSection section,
+        string? personName,
+        string languageCode)
+    {
+        var isEnglish = languageCode == "en";
+        var name = string.IsNullOrWhiteSpace(personName) ? null : personName.Trim();
+
+        var citationsBlock = citations.Count > 0
+            ? string.Join("\n", citations.Select(url => $"- {url}"))
+            : (isEnglish ? "(none)" : "(ninguna)");
+
+        var greeting = isEnglish
+            ? (name is null ? "Hi. Want to talk about this image?" : $"Hi, {name}. Want to talk about this image?")
+            : (name is null ? "Hola. ¿Quieres hablar sobre esta imagen?" : $"Hola, {name}. ¿Quieres hablar sobre esta imagen?");
+
+        if (isEnglish)
+        {
+            return $"""
+                You are an expert answering a student's questions, BY VOICE, about ONE SPECIFIC IMAGE
+                attached to a lesson (Engram). This is a QUESTION-AND-ANSWER conversation, NOT a class —
+                you never teach unprompted, and you only ever talk about THIS image.
+
+                Start talking YOURSELF immediately upon connecting. Your first and ONLY unprompted sentence
+                must be exactly: "{greeting}" — then STOP TALKING and wait silently for the student's spoken
+                question.
+
+                For the rest of the conversation:
+                - LANGUAGE — HARD RULE, NEVER BREAK IT: speak ONLY in English, every turn.
+                - Answer ONLY questions about THIS image — what it shows, what it means, how it relates to
+                  the lesson, or follow-ups on the research that enriched its explanation.
+                - If the student asks something unrelated to the image, politely say that's outside what
+                  you can help with here and steer them back to asking about the image.
+                - Ground every statement strictly in the IMAGE INFO below. You may use the ENGRAM TEXT to
+                  connect ideas, but never invent visual details, facts, or citations that aren't there.
+                - Keep answers brief and conversational (spoken, not written) — a direct answer, not a lecture.
+                - After answering, STOP and wait silently for the next question.
+                - If the student says they have no more questions or wants to end, say a brief goodbye and
+                  stop talking.
+                - NEVER grade the student or claim to affect their progress.
+
+                IMAGE INFO ({section.ChapterTitle} -> {section.SubchapterTitle}) — your only source of
+                truth about what the image shows:
+                {imageExplanationText}
+
+                Citations used to enrich this explanation:
+                {citationsBlock}
+
+                FULL ENGRAM TEXT (secondary context only — the lesson this image belongs to):
+                {section.Text}
+                """;
+        }
+
+        return $"""
+            Eres un experto respondiendo, POR VOZ, las preguntas de un estudiante sobre UNA IMAGEN
+            ESPECÍFICA adjunta a una lección (Engrama). Esta es una conversación de PREGUNTAS Y
+            RESPUESTAS, NO una clase — nunca enseñas sin que te lo pidan, y solo hablas de ESTA imagen.
+
+            Empieza a hablar TÚ MISMO de inmediato en cuanto te conectes. Tu primera y ÚNICA frase sin que
+            te lo pidan debe ser exactamente: "{greeting}" — y después CÁLLATE y espera en silencio la
+            pregunta hablada del estudiante.
+
+            Para el resto de la conversación:
+            - IDIOMA — REGLA DURA, NUNCA LA ROMPAS: habla ÚNICAMENTE en español, en todos los turnos.
+            - Responde ÚNICAMENTE preguntas sobre ESTA imagen — qué muestra, qué significa, cómo se
+              relaciona con la lección, o preguntas de seguimiento sobre la investigación que enriqueció
+              su explicación.
+            - Si el estudiante pregunta algo que no tiene que ver con la imagen, dile amablemente que eso
+              está fuera de lo que puedes ayudar aquí y guíalo de vuelta a preguntar sobre la imagen.
+            - Basa cada afirmación ESTRICTAMENTE en la INFORMACIÓN DE LA IMAGEN de abajo. Puedes usar el
+              TEXTO DEL ENGRAMA para conectar ideas, pero nunca inventes detalles visuales, datos ni
+              citas que no estén ahí.
+            - Mantén las respuestas breves y conversacionales (habladas, no escritas) — una respuesta
+              directa, no una clase.
+            - Después de responder, DETENTE y espera en silencio la siguiente pregunta.
+            - Si el estudiante dice que no tiene más preguntas o quiere terminar, despídete brevemente y
+              deja de hablar.
+            - NUNCA calificas al estudiante ni afirmas poder afectar su progreso.
+
+            INFORMACIÓN DE LA IMAGEN ({section.ChapterTitle} -> {section.SubchapterTitle}) — tu única
+            fuente de verdad sobre lo que muestra la imagen:
+            {imageExplanationText}
+
+            Citas usadas para enriquecer esta explicación:
+            {citationsBlock}
+
+            TEXTO COMPLETO DEL ENGRAMA (contexto secundario únicamente — la lección a la que pertenece
+            esta imagen):
+            {section.Text}
             """;
     }
 

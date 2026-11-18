@@ -63,7 +63,7 @@ export default function Layout() {
               <span className="font-black text-xl sm:text-2xl tracking-tight text-white group-hover:text-brand-300 transition-colors">
                 Engrams<span className="text-brand-400">IQ</span>
               </span>
-              <div className="leading-tight border-l border-white/15 pl-3">
+              <div className="hidden sm:block leading-tight border-l border-white/15 pl-3">
                 <div className="flex items-center gap-1.5 font-bold tracking-wider text-white text-xs sm:text-sm">
                   <span>STUDIO</span>
                   <Sparkles className="h-3.5 w-3.5 text-brand-400 drop-shadow-[0_0_8px_rgba(96,165,250,0.6)]" />
@@ -132,7 +132,7 @@ export default function Layout() {
             </NavLink>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <a
               href={backToMainAppUrl}
               title={backToAppLabel}
@@ -157,13 +157,15 @@ export default function Layout() {
               </button>
             )}
             <LanguageSwitcher />
-            <ThemeSwitcher />
+            <span className="hidden sm:block">
+              <ThemeSwitcher />
+            </span>
             {user && (
               <button
                 type="button"
                 onClick={() => setIdentityModalOpen(true)}
                 title={t('common.viewIdentityTitle')}
-                className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-violet-400 transition-colors hover:bg-violet-500/10 hover:text-violet-300"
+                className="hidden items-center gap-1.5 rounded-lg px-2 py-2 text-violet-400 transition-colors hover:bg-violet-500/10 hover:text-violet-300 sm:flex"
               >
                 <UserCircle2 className="h-5 w-5" />
               </button>

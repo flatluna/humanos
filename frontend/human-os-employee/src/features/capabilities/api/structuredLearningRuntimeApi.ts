@@ -66,6 +66,20 @@ export interface StructuredLearningSectionDetail {
   KnowledgeGraphRootEntityName?: string | null;
   EstimatedMinutesToComplete?: number;
   Steps: StructuredLearningStepDetail[];
+  /** Real images extracted from the section's source material, shown
+   * separately from the AI-generated step illustration (ported from
+   * capabilitystudio's equivalent field, 2026-11-13). */
+  SourceIllustrations?: StructuredLearningSourceIllustration[];
+}
+
+export interface StructuredLearningSourceIllustration {
+  StructuredLearningIllustrationId: string;
+  Caption?: string | null;
+  VideoTimestampSeconds?: number | null;
+  IsExplainedByAi?: boolean;
+  AiExplanationText?: string | null;
+  HasExplanationAudio?: boolean;
+  AiExplanationCitations?: string[];
 }
 
 export interface StructuredLearningDocumentDetail {
@@ -153,6 +167,32 @@ export function getStructuredLearningSectionSummary(
 
 export function getStructuredLearningDocument(documentId: string): Promise<StructuredLearningDocumentDetail> {
   return rGet<StructuredLearningDocumentDetail>(`/studio/structured-learning/${documentId}`);
+}
+
+// ==================== "Ask about this image" per-illustration Q&A ====================
+// Ported from capabilitystudio's postStructuredLearningImageQaChat — focused
+// Q&A scoped to ONE attached source image's own AI explanation + citations,
+// with the full Engram text as secondary context, server-side.
+
+export interface ImageQaChatHistoryEntry {
+  Role: 'Student' | 'Professor';
+  Text: string;
+}
+
+export interface PostStructuredLearningImageQaChatResponse {
+  Message: string;
+}
+
+export function postStructuredLearningImageQaChat(
+  structuredLearningIllustrationId: string,
+  message: string,
+  history: ImageQaChatHistoryEntry[],
+  personId?: string
+): Promise<PostStructuredLearningImageQaChatResponse> {
+  return rPost<PostStructuredLearningImageQaChatResponse>(
+    `/structured-learning/illustrations/${structuredLearningIllustrationId}/qa-chat`,
+    { personId: personId || null, message, history }
+  );
 }
 
 // ==================== Hypothesis pre-check answers ====================

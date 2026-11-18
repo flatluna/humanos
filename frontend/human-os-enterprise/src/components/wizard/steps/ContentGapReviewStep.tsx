@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { createSkill, getSkills, type SkillCategory, type SkillDto } from '@/api/skillsApi';
-import { getDepartments, type DepartmentDto } from '@/api/orgStructureApi';
+import { getDepartments, getJobRoles, type DepartmentDto } from '@/api/orgStructureApi';
 import { getProcessSkillRequirements, deleteProcessSkillRequirement, saveProcessAsCapability } from '@/api/processDocumentsApi';
 import type {
   ProcessStepDto,
@@ -122,6 +122,27 @@ export function ContentGapReviewStep({
     queryFn: () => getDepartments(effectiveTenantId!),
     enabled: Boolean(effectiveTenantId),
   });
+
+  const { data: jobRoles = [] } = useQuery({
+    queryKey: ['jobRoles', effectiveTenantId],
+    queryFn: () => getJobRoles(effectiveTenantId!),
+    enabled: Boolean(effectiveTenantId),
+  });
+
+  // Who this process applies to (departments/roles), as chosen in Step 3 "Resumen del Proceso"
+  // (ProcessClassificationStep) and stored on the structure itself — surfaced here too so the
+  // final approval screen shows the complete audience, not just the authoring department.
+  const applicableDepartmentNames = useMemo(() => {
+    if (!structure || structure.applies_to_all_departments) return [];
+    const ids = new Set(structure.department_ids);
+    return departments.filter((d) => ids.has(d.departmentId)).map((d) => d.name);
+  }, [structure, departments]);
+
+  const applicableJobRoleNames = useMemo(() => {
+    if (!structure || structure.applies_to_all_departments) return [];
+    const ids = new Set(structure.job_role_ids);
+    return jobRoles.filter((r) => ids.has(r.jobRoleId)).map((r) => r.title);
+  }, [structure, jobRoles]);
 
   const handleDeleteSavedProcessSkill = async (processSkillRequirementId: string) => {
     if (!structure?.document_id) return;
@@ -648,6 +669,37 @@ export function ContentGapReviewStep({
                 </span>
               )}
             </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-white/40">{t('processLearning.coverageStep.applicableRolesLabel')}:</span>
+              {structure?.applies_to_all_departments ? (
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                  {t('processLearning.classifyStep.appliesToAllDepartments')}
+                </span>
+              ) : applicableDepartmentNames.length === 0 && applicableJobRoleNames.length === 0 ? (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-400 dark:bg-white/10 dark:text-white/30">
+                  {t('processLearning.coverageStep.applicableRolesNotSet')}
+                </span>
+              ) : (
+                <>
+                  {applicableDepartmentNames.map((name) => (
+                    <span
+                      key={`dept-${name}`}
+                      className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-500/10 dark:text-sky-300"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                  {applicableJobRoleNames.map((name) => (
+                    <span
+                      key={`role-${name}`}
+                      className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-500/10 dark:text-violet-300"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </>
+              )}
+            </div>
             <div className="mt-3">
               <span className="text-xs font-semibold text-slate-500 dark:text-white/40">{t('processLearning.coverageStep.savedStepSkillsLabel')}:</span>
               {savedProcessSkills.length === 0 ? (
@@ -668,7 +720,7 @@ export function ContentGapReviewStep({
           </div>
 
           {/* Executive Summary Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-slate-900/40 text-center">
               <p className="text-2xl font-black text-slate-900 dark:text-white">{globalStats.totalSteps}</p>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">{t('processLearning.coverageStep.kpiSteps')}</p>
@@ -676,6 +728,10 @@ export function ContentGapReviewStep({
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-slate-900/40 text-center">
               <p className="text-2xl font-black text-brand-600 dark:text-brand-400">{globalStats.totalUniqueSkills}</p>
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">{t('processLearning.coverageStep.kpiTotalSkills')}</p>
+            </div>
+            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm dark:border-teal-500/20 dark:bg-teal-950/20 text-center">
+              <p className="text-2xl font-black text-teal-600 dark:text-teal-400">{savedProcessSkills.length}</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300 mt-0.5">{t('processLearning.coverageStep.kpiAcceptedSkills')}</p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm dark:border-emerald-500/20 dark:bg-emerald-950/20 text-center">
               <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{globalStats.readyCount}</p>

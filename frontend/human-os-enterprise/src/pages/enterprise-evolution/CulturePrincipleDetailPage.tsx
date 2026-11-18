@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Heart, ListChecks, Plus, Pencil, Trash2 } from 'lucide-react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, Heart, ListChecks, Plus, Pencil, Trash2, CheckCircle2, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useAuth } from '@/auth/AuthContext';
+import { getTenantPeople } from '@/api/orgStructureApi';
 import {
   createCulturePrinciple,
   createCulturePrincipleBehavior,
@@ -49,10 +50,12 @@ export function CulturePrincipleDetailPage() {
   const tenantId = user!.tenantId;
   const navigate = useNavigate();
   const params = useParams<{ principleId?: string }>();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   const principleId = params.principleId;
   const isEditing = Boolean(principleId);
+  const adoptFromId = searchParams.get('adoptFrom');
 
   const [principleCode, setPrincipleCode] = useState('');
   const [nameEn, setNameEn] = useState('');
@@ -63,6 +66,8 @@ export function CulturePrincipleDetailPage() {
   const [versionNumber, setVersionNumber] = useState(1);
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [effectiveTo, setEffectiveTo] = useState('');
+  const [ownerPersonId, setOwnerPersonId] = useState('');
+  const [sourceCulturePrincipleId, setSourceCulturePrincipleId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [behaviorForm, setBehaviorForm] = useState(emptyBehaviorForm);
@@ -75,10 +80,21 @@ export function CulturePrincipleDetailPage() {
     enabled: isEditing,
   });
 
+  const adoptFromQuery = useQuery({
+    queryKey: ['culture-principle', adoptFromId],
+    queryFn: () => getCulturePrincipleById(adoptFromId!),
+    enabled: !isEditing && Boolean(adoptFromId),
+  });
+
   const behaviorsQuery = useQuery({
     queryKey: ['culture-principle-behaviors', principleId],
     queryFn: () => getCulturePrincipleBehaviors(principleId!),
     enabled: isEditing,
+  });
+
+  const peopleQuery = useQuery({
+    queryKey: ['tenant-people', tenantId],
+    queryFn: () => getTenantPeople(tenantId),
   });
 
   useEffect(() => {
@@ -93,8 +109,23 @@ export function CulturePrincipleDetailPage() {
       setVersionNumber(p.versionNumber);
       setEffectiveFrom(p.effectiveFrom ?? '');
       setEffectiveTo(p.effectiveTo ?? '');
+      setOwnerPersonId(p.ownerPersonId ?? '');
+      setSourceCulturePrincipleId(p.sourceCulturePrincipleId ?? null);
     }
   }, [principleQuery.data]);
+
+  // Pre-fill a new tenant-owned copy from a Global principle ("Adopt / Customize").
+  useEffect(() => {
+    const source = adoptFromQuery.data;
+    if (source && !isEditing) {
+      setPrincipleCode(source.principleCode);
+      setNameEn(source.nameEn);
+      setNameEs(source.nameEs ?? '');
+      setDescriptionEn(source.descriptionEn);
+      setDescriptionEs(source.descriptionEs ?? '');
+      setSourceCulturePrincipleId(source.culturePrincipleId);
+    }
+  }, [adoptFromQuery.data, isEditing]);
 
   const saveMutation = useMutation({
     mutationFn: (body: SaveCulturePrincipleRequest) =>
@@ -136,9 +167,17 @@ export function CulturePrincipleDetailPage() {
       return;
     }
 
+    // Only stamp a *new* approval (first transition into Approved) with the current
+    // user/timestamp. Re-saving an already-Approved principle must preserve who
+    // actually approved it and when — Owner is a separate, independently selected
+    // field and must never be inferred from whoever happens to save the form.
+    const previousStatus = principleQuery.data?.status;
+    const isNewApproval = status === 'Approved' && previousStatus !== 'Approved';
     const nowIso = new Date().toISOString();
+
     saveMutation.mutate({
       tenantId,
+      sourceCulturePrincipleId,
       principleCode: principleCode.trim(),
       nameEn: nameEn.trim(),
       nameEs: nameEs.trim() || null,
@@ -148,9 +187,9 @@ export function CulturePrincipleDetailPage() {
       status,
       effectiveFrom: effectiveFrom || null,
       effectiveTo: effectiveTo || null,
-      ownerPersonId: status === 'Approved' ? (user?.personId ?? null) : null,
-      approvedByPersonId: status === 'Approved' ? (user?.personId ?? null) : null,
-      approvedAt: status === 'Approved' ? nowIso : null,
+      ownerPersonId: ownerPersonId || null,
+      approvedByPersonId: isNewApproval ? (user?.personId ?? null) : (principleQuery.data?.approvedByPersonId ?? null),
+      approvedAt: isNewApproval ? nowIso : (principleQuery.data?.approvedAt ?? null),
       createdByPersonId: user?.personId ?? null,
     });
   };
@@ -246,6 +285,15 @@ export function CulturePrincipleDetailPage() {
           </p>
         </div>
       </div>
+
+      {sourceCulturePrincipleId && !isEditing && adoptFromQuery.data && (
+        <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
+          <Sparkles className="h-4 w-4 shrink-0" />
+          {t('enterpriseEvolution.culturePrinciples.adoptedFromNotice', {
+            code: adoptFromQuery.data.principleCode,
+          })}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-white/10 dark:bg-white/5">
@@ -351,6 +399,33 @@ export function CulturePrincipleDetailPage() {
                 <label className={labelClass}>{t('enterpriseEvolution.culturePrinciples.effectiveToLabel')}</label>
                 <input type="date" value={effectiveTo} onChange={(e) => setEffectiveTo(e.target.value)} className={inputClass} />
               </div>
+            </div>
+          )}
+
+          <div>
+            <label className={labelClass}>{t('enterpriseEvolution.culturePrinciples.ownerLabel')}</label>
+            <select value={ownerPersonId} onChange={(e) => setOwnerPersonId(e.target.value)} className={inputClass}>
+              <option value="">{t('enterpriseEvolution.culturePrinciples.ownerPlaceholder')}</option>
+              {(peopleQuery.data ?? []).map((p) => (
+                <option key={p.personId} value={p.personId}>
+                  {p.displayName ?? p.email}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400 dark:text-white/30">
+              {t('enterpriseEvolution.culturePrinciples.ownerHint')}
+            </p>
+          </div>
+
+          {principleQuery.data?.approvedByPersonId && (
+            <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-[11px] text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              {t('enterpriseEvolution.culturePrinciples.approvalAudit', {
+                person:
+                  (peopleQuery.data ?? []).find((p) => p.personId === principleQuery.data!.approvedByPersonId)?.displayName ??
+                  t('enterpriseEvolution.culturePrinciples.unknownPerson'),
+                date: principleQuery.data!.approvedAt ? new Date(principleQuery.data!.approvedAt!).toLocaleString() : '',
+              })}
             </div>
           )}
         </section>

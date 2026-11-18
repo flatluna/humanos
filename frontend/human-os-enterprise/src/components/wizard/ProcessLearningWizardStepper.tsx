@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 import {
   UploadCloud,
   ListTree,
-  ListChecks,
   FileCheck2,
   ShieldAlert,
   Check,
@@ -30,10 +29,9 @@ export interface ProcessLearningWizardStepperProps {
 
 const STEP_ICONS = [
   UploadCloud,    // Step 1: Subir Proceso
-  ListTree,       // Step 2: Estructura de Pasos
-  ListChecks,     // Step 3: Clasificar Proceso
-  FileCheck2,     // Step 4: Skills Identification
-  ShieldAlert,    // Step 5: Mapping
+  ListTree,       // Step 2: Resumen del Proceso (executive summary + metadata, no content browsing)
+  FileCheck2,     // Step 3: Skills Identification
+  ShieldAlert,    // Step 4: Finalize & Approve
 ];
 
 export function ProcessLearningWizardStepper({
@@ -51,10 +49,9 @@ export function ProcessLearningWizardStepper({
         ? t('processLearning.steps.step1.editTitle', '1. Documento Original (Bloqueado)')
         : t('processLearning.steps.step1.title', 'Subir Proceso'),
     },
-    { title: t('processLearning.steps.step2.title', 'Estructura de Pasos') },
-    { title: t('processLearning.steps.step3.title', 'Resumen del Proceso') },
-    { title: t('processLearning.steps.step4.title', 'Skills Identification') },
-    { title: t('processLearning.steps.step5.title', 'Mapping') },
+    { title: t('processLearning.steps.step2.title', 'Resumen del Proceso') },
+    { title: t('processLearning.steps.step3.title', 'Skills Identification') },
+    { title: t('processLearning.steps.step4.title', 'Finalize & Approve') },
   ];
 
   const getStatusLabel = (state: WizardStepState, stepNumber: number) => {
@@ -101,13 +98,15 @@ export function ProcessLearningWizardStepper({
 
   return (
     <nav aria-label="Progreso del asistente" className="w-full">
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5 lg:grid-cols-5">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-4">
         {stepsConfig.map((item, idx) => {
           const stepNumber = idx + 1;
           const Icon = STEP_ICONS[idx];
           const isActive = currentStep === stepNumber;
           const isStep1InEdit = isEditMode && stepNumber === 1;
-          const isAccessible = !isStep1InEdit && stepNumber <= maxStepReached;
+          // Step 1 stays reachable in edit mode (not just a locked read-only state): it's where the user
+          // uploads an updated PDF version of an already-approved process ("mega reto" new-version flow).
+          const isAccessible = stepNumber <= maxStepReached;
           const state = stepStates[stepNumber] || 'not_started';
 
           return (
@@ -118,12 +117,10 @@ export function ProcessLearningWizardStepper({
                   if (isAccessible) onSelectStep(stepNumber);
                 }}
                 disabled={!isAccessible}
-                title={isStep1InEdit ? 'El archivo fuente original está guardado. Edita los pasos en el Paso 2.' : undefined}
+                title={isStep1InEdit ? 'Documento original — consulta el PDF o sube una nueva versión.' : undefined}
                 aria-current={isActive ? 'step' : undefined}
                 className={`relative flex w-full flex-col justify-between rounded-xl border p-2.5 text-left transition-all ${
-                  isStep1InEdit
-                    ? 'border-slate-200 bg-slate-50/70 opacity-60 cursor-not-allowed dark:border-white/5 dark:bg-white/[0.02]'
-                    : isActive
+                  isActive
                     ? 'border-brand-500 bg-brand-50/50 shadow-sm shadow-brand-500/10 dark:border-brand-400 dark:bg-brand-500/10'
                     : isAccessible
                     ? 'border-slate-200 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/5 dark:hover:border-white/20'
@@ -134,9 +131,7 @@ export function ProcessLearningWizardStepper({
                   <div className="flex items-center gap-1.5">
                     <span
                       className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs font-bold ${
-                        isStep1InEdit
-                          ? 'bg-slate-200 text-slate-500 dark:bg-white/10 dark:text-white/40'
-                          : isActive
+                        isActive
                           ? 'bg-brand-600 text-white dark:bg-brand-500'
                           : state === 'completed'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'

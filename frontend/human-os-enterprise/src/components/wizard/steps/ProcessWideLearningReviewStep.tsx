@@ -40,6 +40,9 @@ export interface ProcessWideLearningReviewStepProps {
   isAnalyzing: boolean;
   onAnalyze: () => Promise<void>;
   onApproveAndContinue: () => void;
+  /** Current process version label (e.g. "2.0"). Compared against recommendation.analyzedAtVersion
+   * to warn the user when a newer version has been applied since skills were last analyzed. */
+  currentVersion?: string | null;
   /** Called whenever the user manually adds/removes a catalog skill, so the parent can persist the
    * updated gap list to the backend and keep it in sync across step navigation. */
   onSkillGapsChanged: (skillGaps: ProcessSkillGapDto[]) => void;
@@ -178,7 +181,9 @@ function SaveRequirementPanel({
       <p className="mt-1 text-xs text-gray-600">
         {gap.isFromCatalog
           ? t('processLearning.processWideStep.assignFromCatalogNote', { skillName: gap.matchedSkillName || gap.name })
-          : t('processLearning.processWideStep.createFromInternetNote')}
+          : selectedCourse
+            ? t('processLearning.processWideStep.createFromInternetNote')
+            : t('processLearning.processWideStep.createCapabilityNote')}
       </p>
       <p className="mt-1 text-xs text-gray-600">{t('processLearning.processWideStep.saveScopeSubtitle')}</p>
 
@@ -598,7 +603,12 @@ function SkillGapCard({
         </div>
       )}
 
-      {documentId && gap.isFromCatalog && (
+      {/* A gap with no recommended internet course still needs a way to be linked to the process —
+          previously only catalog-matched gaps had this button, so a gap with zero courses (e.g.
+          "Competency Assessment & Readiness Decision-Making") had no path to being saved at all.
+          For that no-course case, label it "New Capability" since linking it also creates its own
+          catalog entry (a Capability), same as the per-course Save button below does from a course. */}
+      {documentId && (gap.isFromCatalog || gap.recommendedCourses.length === 0) && (
         <div className="mt-3 border-t border-gray-100 pt-3">
           {openPanelCourseIndex !== -1 && (
             <button
@@ -618,7 +628,7 @@ function SkillGapCard({
               ) : (
                 <>
                   <Save className="h-3.5 w-3.5" />
-                  {t('processLearning.processWideStep.saveBtn')}
+                  {t(gap.isFromCatalog ? 'processLearning.processWideStep.saveBtn' : 'processLearning.processWideStep.newCapabilityBtn')}
                 </>
               )}
             </button>
@@ -779,6 +789,7 @@ export function ProcessWideLearningReviewStep({
   isAnalyzing,
   onAnalyze,
   onApproveAndContinue,
+  currentVersion,
   onSkillGapsChanged,
 }: ProcessWideLearningReviewStepProps) {
   const { t } = useTranslation();
@@ -826,6 +837,13 @@ export function ProcessWideLearningReviewStep({
   const handleSaved = () => {
     if (documentId) {
       queryClient.invalidateQueries({ queryKey: ['processSkillRequirements', documentId] });
+    }
+    // Saving an "Internet" gap with no selected course (isNewFromInternet) creates a brand-new
+    // catalog Skill row on the backend. Without this, the Skills catalog query stays stale here
+    // and in other steps (e.g. the Process Summary "Process Training & Skill Matrix"), which keep
+    // showing the item as "New (not in catalog)" even though it was just registered.
+    if (tenantId) {
+      queryClient.invalidateQueries({ queryKey: ['skills', tenantId] });
     }
   };
 
@@ -962,6 +980,26 @@ export function ProcessWideLearningReviewStep({
                 date: new Date(recommendation.analyzedAt).toLocaleString(),
               })}
             </p>
+          )}
+          {currentVersion && recommendation.analyzedAtVersion && recommendation.analyzedAtVersion !== currentVersion && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <p className="text-sm text-amber-900">
+                {t('processLearning.processWideStep.staleSkillsWarning', {
+                  defaultValue: '⚠️ Estas habilidades se calcularon con la versión {{analyzedVersion}}, pero el proceso ya está en la versión {{currentVersion}}. Recomendado recalcular.',
+                  analyzedVersion: recommendation.analyzedAtVersion,
+                  currentVersion,
+                })}
+              </p>
+              <button
+                type="button"
+                onClick={onAnalyze}
+                disabled={isAnalyzing}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isAnalyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {t('processLearning.processWideStep.recalculateBtn', 'Recalcular')}
+              </button>
+            </div>
           )}
           <div className="rounded-lg border border-indigo-100 bg-indigo-50 p-4">
             <p className="text-sm text-indigo-900">{recommendation.overallSummary}</p>

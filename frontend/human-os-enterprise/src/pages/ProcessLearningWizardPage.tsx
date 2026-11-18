@@ -16,17 +16,12 @@ import {
   type WizardStepState,
 } from '@/components/wizard/ProcessLearningWizardStepper';
 import {
-  ProcessStepSidebar,
-  type StepProgressState,
-} from '@/components/wizard/ProcessStepSidebar';
-import {
   ProcessLearningSummaryModal,
   type StepSummaryStats,
 } from '@/components/wizard/ProcessLearningSummaryModal';
 import { ProcessDocumentsListView } from '@/components/wizard/ProcessDocumentsListView';
 
 import { ProcessUploadStep } from '@/components/wizard/steps/ProcessUploadStep';
-import { ProcessStructureReviewStep } from '@/components/wizard/steps/ProcessStructureReviewStep';
 import { ProcessClassificationStep } from '@/components/wizard/steps/ProcessClassificationStep';
 import { ProcessWideLearningReviewStep } from '@/components/wizard/steps/ProcessWideLearningReviewStep';
 import { ContentGapReviewStep } from '@/components/wizard/steps/ContentGapReviewStep';
@@ -71,6 +66,7 @@ export function ProcessLearningWizardPage() {
   // Document & Step state
   const [uploadResult, setUploadResult] = useState<ProcessDocumentUploadResponse | null>(null);
   const [structure, setStructure] = useState<ProcessDocumentStructureDto | null>(null);
+  const [documentVersion, setDocumentVersion] = useState<string | null>(null);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [excludedStepIds, setExcludedStepIds] = useState<Set<string>>(new Set());
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
@@ -96,6 +92,7 @@ export function ProcessLearningWizardPage() {
     try {
       const detail = await getProcessDocumentDetail(documentId, effectiveTenantId);
       setStructure(detail.structure);
+      setDocumentVersion(detail.version || null);
       setStepRequirements(detail.stepRequirements || {});
       setStepCoverages(detail.stepCoverages || {});
       setProcessWideRecommendation(detail.processWideLearningRecommendation || null);
@@ -107,14 +104,14 @@ export function ProcessLearningWizardPage() {
         setSelectedStepId(firstStep.step_id);
       }
 
-      setMaxStepReached(5);
+      setMaxStepReached(4);
       setSearchParams({ id: documentId });
 
       if (openSummaryDirectly) {
         setIsProcessSaved(true);
         setIsSummaryModalOpen(true);
       } else {
-        setCurrentStep(2); // Open in Step 2: Structure review / edit
+        setCurrentStep(2); // Open in Step 2: Process Summary (executive view)
         setViewMode('wizard');
       }
     } catch (err: any) {
@@ -137,6 +134,7 @@ export function ProcessLearningWizardPage() {
   const handleStartCreateNew = () => {
     setUploadResult(null);
     setStructure(null);
+    setDocumentVersion(null);
     setSelectedStepId(null);
     setExcludedStepIds(new Set());
     setStepRequirements({});
@@ -189,35 +187,23 @@ export function ProcessLearningWizardPage() {
       setSelectedStepId(firstStep.step_id);
     }
     setMaxStepReached(Math.max(maxStepReached, 2));
-    setCurrentStep(2);
+    setCurrentStep(2); // Straight to Step 2: Process Summary (no separate structure-review step anymore)
   };
 
   // NOTE: Per-step business-requirements classification (owner/inputs/systems/dependencies/rules/
   // exceptions/outputs) is kept as a backend capability (analyzeStepBusinessRequirements) for reuse in a
-  // later Skills Identification / Mapping step, but Step 3 "Resumen del Proceso" no longer triggers it —
+  // later Skills Identification / Mapping step, but Step 2 "Resumen del Proceso" no longer triggers it —
   // it only renders data already captured during upload/extraction, so it stays fast and lightweight.
 
-  // Toggle exclusion of a step from the learning workflow
-  const handleToggleExcludeStep = (stepId: string) => {
-    setExcludedStepIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(stepId)) {
-        next.delete(stepId);
-      } else {
-        next.add(stepId);
-      }
-      return next;
-    });
-  };
-
-  // Step 3: Analyze the ENTIRE process in a single call (replaces the old per-step loop).
+  // Step 3: Analyze the ENTIRE process in a single call (replaces the old per-step loop). Also used
+  // as a lazy "recommended skills" preview inside Step 2, shared with Step 3 so it only runs once.
   const handleAnalyzeProcessWide = async () => {
     if (!structure?.document_id) return;
     setIsAnalyzingProcessWide(true);
     try {
       const result = await analyzeProcessLearningNeeds(structure.document_id, effectiveTenantId);
       setProcessWideRecommendation(result);
-      setMaxStepReached((prev) => Math.max(prev, 5));
+      setMaxStepReached((prev) => Math.max(prev, 4));
     } catch (err) {
       console.error('Error analyzing process-wide learning needs:', err);
       alert('Error al analizar las necesidades de aprendizaje del proceso completo.');
@@ -298,7 +284,7 @@ export function ProcessLearningWizardPage() {
 
     setIsBatchEvaluating(false);
     setBatchEvalProgress(null);
-    setMaxStepReached(5);
+    setMaxStepReached(4);
   };
 
   // Remove skill from a step (user curation)
@@ -385,39 +371,12 @@ export function ProcessLearningWizardPage() {
     }
   };
 
-  // Navigate forward in the wizard (capped at Step 5)
+  // Navigate forward in the wizard (capped at Step 4)
   const advanceToStep = (targetStepNumber: number) => {
-    const capped = Math.min(targetStepNumber, 5);
+    const capped = Math.min(targetStepNumber, 4);
     setMaxStepReached((prev) => Math.max(prev, capped));
     setCurrentStep(capped);
   };
-
-  // Compact sidebar status map
-  const stepProgressMap: Record<string, StepProgressState> = useMemo(() => {
-    if (!structure) return {};
-    const map: Record<string, StepProgressState> = {};
-
-    for (const ch of structure.chapters) {
-      for (const st of ch.steps) {
-        if (stepCoverages[st.step_id]?.overallCoverageStatus === 'covered') {
-          map[st.step_id] = 'ready';
-        } else if (stepCoverages[st.step_id]?.overallCoverageStatus === 'content_gap' || stepCoverages[st.step_id]?.overallCoverageStatus === 'partially_covered') {
-          map[st.step_id] = 'gap';
-        } else if (stepRequirements[st.step_id]) {
-          map[st.step_id] = 'reqs_ready';
-        } else {
-          map[st.step_id] = 'not_analyzed';
-        }
-      }
-    }
-
-    return map;
-  }, [
-    structure,
-    stepCoverages,
-    stepRequirements,
-  ]);
-
 
   const areAllStepsAnalyzed = useMemo(() => {
     return !!processWideRecommendation;
@@ -427,22 +386,21 @@ export function ProcessLearningWizardPage() {
   const stepStates: Record<number, WizardStepState> = useMemo(() => {
     const states: Record<number, WizardStepState> = {
       1: structure ? 'completed' : 'in_progress',
-      2: structure ? 'completed' : 'not_started',
+      2: 'not_started',
       3: 'not_started',
       4: 'not_started',
-      5: 'not_started',
     };
 
-    // Step 3 "Resumen del Proceso" is a read-only review screen (no async analysis), so it's simply
+    // Step 2 "Resumen del Proceso" is a read-only review screen (no async analysis), so it's simply
     // "completed" once the user has moved past it, or "needs_review" while it's the active step.
     if (structure) {
-      states[3] = currentStep === 3 ? 'needs_review' : 'completed';
+      states[2] = currentStep === 2 ? 'needs_review' : 'completed';
     }
 
     if (areAllStepsAnalyzed) {
-      states[4] = 'completed';
-    } else if (currentStep === 4) {
-      states[4] = isAnalyzingProcessWide ? 'in_progress' : 'needs_review';
+      states[3] = 'completed';
+    } else if (currentStep === 3) {
+      states[3] = isAnalyzingProcessWide ? 'in_progress' : 'needs_review';
     }
 
     if (!activeStep) return states;
@@ -450,9 +408,9 @@ export function ProcessLearningWizardPage() {
     const sId = activeStep.step_id;
 
     if (stepCoverages[sId]) {
-      states[5] = stepCoverages[sId].overallCoverageStatus === 'covered' ? 'completed' : 'content_gap';
-    } else if (currentStep === 5) {
-      states[5] = isEvaluatingCoverage ? 'in_progress' : 'needs_review';
+      states[4] = stepCoverages[sId].overallCoverageStatus === 'covered' ? 'completed' : 'content_gap';
+    } else if (currentStep === 4) {
+      states[4] = isEvaluatingCoverage ? 'in_progress' : 'needs_review';
     }
 
     return states;
@@ -531,7 +489,7 @@ export function ProcessLearningWizardPage() {
             isSaved={isProcessSaved}
             onOpenStep={(stepId, targetStep) => {
               setSelectedStepId(stepId);
-              setCurrentStep(targetStep || 5);
+              setCurrentStep(targetStep || 4);
               setViewMode('wizard');
             }}
           />
@@ -565,6 +523,14 @@ export function ProcessLearningWizardPage() {
               {structure && (
                 <span className="rounded-md bg-brand-50 px-2 py-0.5 text-[10px] font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
                   Modo Edición
+                </span>
+              )}
+              {documentVersion && (
+                <span
+                  title="Versión actual del proceso"
+                  className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-white/10 dark:text-white/70"
+                >
+                  V{documentVersion}
                 </span>
               )}
             </div>
@@ -626,20 +592,10 @@ export function ProcessLearningWizardPage() {
         isEditMode={!!structure?.document_id && !!searchParams.get('id')}
       />
 
-      {/* Main Layout (Sidebar + Step View) */}
+      {/* Main Layout (full-width step view; chapter/step browsing sidebar was removed entirely —
+          Skills Identification/recommendation already work off the full source PDF text, so it
+          added no value, per explicit decision to drop structure browsing from the wizard) */}
       <div className="flex items-start gap-6">
-        {/* Step Sidebar (Visible after upload in Steps 2-7) */}
-        {structure && currentStep > 1 && (
-          <ProcessStepSidebar
-            structure={structure}
-            selectedStepId={selectedStepId}
-            stepProgressMap={stepProgressMap}
-            excludedStepIds={excludedStepIds}
-            hasUnsavedChanges={hasUnsavedChanges}
-            onSelectStep={(sId) => setSelectedStepId(sId)}
-          />
-        )}
-
         {/* Step Views Container */}
         <main className="min-w-0 flex-1">
           {currentStep === 1 && (
@@ -649,48 +605,32 @@ export function ProcessLearningWizardPage() {
               initialStructure={structure}
               onStructureLoaded={handleStructureLoaded}
               onNext={() => advanceToStep(2)}
+              isEditMode={!!structure?.document_id && !!searchParams.get('id')}
+              onVersionApplied={setDocumentVersion}
+              currentVersion={documentVersion}
+              onVersionReverted={(restoredStructure) => setStructure(restoredStructure)}
             />
           )}
 
           {currentStep === 2 && structure && (
-            <ProcessStructureReviewStep
-              structure={structure}
-              selectedStepId={selectedStepId}
-              excludedStepIds={excludedStepIds}
-              tenantId={effectiveTenantId}
-              onSelectStep={(sId) => setSelectedStepId(sId)}
-              onUpdateStructure={(newStruct) => {
-                setStructure(newStruct);
-                setHasUnsavedChanges(true);
-              }}
-              onToggleExcludeStep={handleToggleExcludeStep}
-              isEditMode={!!structure?.document_id && !!searchParams.get('id')}
-              onApproveAndContinue={() => {
-                setHasUnsavedChanges(false);
-                advanceToStep(3);
-                // Do NOT auto-trigger single step analysis. Let user click "Complete Analysis for All Steps" or analyze step explicitly.
-              }}
-            />
-          )}
-
-          {currentStep === 3 && structure && (
             <ProcessClassificationStep
               structure={structure}
               excludedStepIds={excludedStepIds}
-              selectedStepId={selectedStepId}
               tenantId={effectiveTenantId}
-              onSelectStep={(sId) => setSelectedStepId(sId)}
+              recommendation={processWideRecommendation}
+              isAnalyzingRecommendation={isAnalyzingProcessWide}
+              onAnalyzeRecommendation={handleAnalyzeProcessWide}
               onUpdateStructure={(newStruct) => {
                 setStructure(newStruct);
                 setHasUnsavedChanges(true);
               }}
               onApproveAndContinue={() => {
-                advanceToStep(4);
+                advanceToStep(3);
               }}
             />
           )}
 
-          {currentStep === 4 && activeStep && (
+          {currentStep === 3 && activeStep && (
             <ProcessWideLearningReviewStep
               processName={structure?.process_name || ''}
               documentId={structure?.document_id || searchParams.get('id') || undefined}
@@ -698,14 +638,15 @@ export function ProcessLearningWizardPage() {
               recommendation={processWideRecommendation}
               isAnalyzing={isAnalyzingProcessWide}
               onAnalyze={handleAnalyzeProcessWide}
+              currentVersion={documentVersion}
               onSkillGapsChanged={handleSkillGapsChanged}
               onApproveAndContinue={() => {
-                advanceToStep(5);
+                advanceToStep(4);
               }}
             />
           )}
 
-          {currentStep === 5 && activeStep && (
+          {currentStep === 4 && activeStep && (
             <ContentGapReviewStep
               step={activeStep}
               structure={structure}
@@ -743,7 +684,7 @@ export function ProcessLearningWizardPage() {
           isSaved={isProcessSaved}
           onOpenStep={(stepId, targetStep) => {
             setSelectedStepId(stepId);
-            setCurrentStep(targetStep || 5);
+            setCurrentStep(targetStep || 4);
           }}
         />
       )}

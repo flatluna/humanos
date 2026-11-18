@@ -215,11 +215,11 @@ export function ProcessLearningSummaryModal({
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3 text-center dark:border-white/10 dark:bg-white/5">
             <p className="text-xl font-bold text-teal-600 dark:text-teal-400">{totalSkills}</p>
-            <p className="text-[10px] uppercase font-semibold text-slate-400 mt-0.5">Skills en Matriz</p>
+            <p className="text-[10px] uppercase font-semibold text-slate-400 mt-0.5">Capabilities en Matriz</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3 text-center dark:border-white/10 dark:bg-white/5">
             <p className="text-xl font-bold text-indigo-600 dark:text-indigo-400">{totalAiSkills}</p>
-            <p className="text-[10px] uppercase font-semibold text-slate-400 mt-0.5">Skills de IA</p>
+            <p className="text-[10px] uppercase font-semibold text-slate-400 mt-0.5">Capabilities de IA</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3 text-center dark:border-white/10 dark:bg-white/5">
             <p className="text-xl font-bold text-amber-600 dark:text-amber-400">{totalTools}</p>
@@ -235,7 +235,7 @@ export function ProcessLearningSummaryModal({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/50 px-5 py-2.5 dark:border-white/10 dark:bg-white/[0.02]">
           <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold shadow-xs dark:border-white/10 dark:bg-white/5">
             <GraduationCap className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-            <span>Skills Required ({groupedSkills.length})</span>
+            <span>Capabilities Required ({groupedSkills.length})</span>
           </div>
 
           {(
@@ -273,7 +273,7 @@ export function ProcessLearningSummaryModal({
                       : 'bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:border-indigo-500/20 dark:text-indigo-300'
                   }`}
                 >
-                  AI Skills ({categoryCounts.ai})
+                  AI Capabilities ({categoryCounts.ai})
                 </button>
                 <button
                   type="button"
@@ -317,7 +317,7 @@ export function ProcessLearningSummaryModal({
                   type="text"
                   value={skillSearch}
                   onChange={(e) => setSkillSearch(e.target.value)}
-                  placeholder="Filtrar skills..."
+                  placeholder="Filtrar capabilities..."
                   className="rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-white/5 dark:text-white"
                 />
               </div>
@@ -332,8 +332,8 @@ export function ProcessLearningSummaryModal({
               <div className="py-12 text-center">
                 <p className="text-xs text-slate-400">
                   {skillSearch || categoryFilter !== 'all'
-                    ? 'No se encontraron habilidades con los filtros seleccionados.'
-                    : 'Aún no se han analizado habilidades para este proceso.'}
+                    ? 'No se encontraron capabilities con los filtros seleccionados.'
+                    : 'Aún no se han analizado capabilities para este proceso.'}
                 </p>
               </div>
             ) : (
@@ -356,13 +356,13 @@ export function ProcessLearningSummaryModal({
                     : 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-500/15 dark:border-blue-500/20 dark:text-blue-300';
 
                   const categoryShortLabel = isAi
-                    ? 'AI Skill'
+                    ? 'AI Capability'
                     : isTech
-                    ? 'Technical Skill'
+                    ? 'Technical Capability'
                     : isSoft
-                    ? 'Soft Skill'
+                    ? 'Soft Capability'
                     : isBiz
-                    ? 'Business Skill'
+                    ? 'Business Capability'
                     : 'Process / Governance';
 
                   return (
@@ -411,7 +411,7 @@ export function ProcessLearningSummaryModal({
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-slate-200 p-4 bg-slate-50/50 dark:border-white/10 dark:bg-white/[0.02]">
           <p className="text-xs text-slate-500 dark:text-white/60">
-            {totalSteps} pasos y {totalSkills} habilidades formativas registradas en la Matriz.
+            {totalSteps} pasos y {totalSkills} capabilities formativas registradas en la Matriz.
           </p>
           <button
             type="button"

@@ -188,6 +188,28 @@ public sealed class StructuredLearningDocument
     /// the Studio UI explicitly default this to false (single illustration).</summary>
     public bool UseScenedLecture { get; set; } = true;
 
+    /// <summary>Blob storage path of this document's own brand/course logo
+    /// (2026-11-12), uploaded by the designer from the course edit page —
+    /// independent of <see cref="Models.Capabilities.CapabilityGraph"/>'s own
+    /// BrandLogoStoragePath (StructuredLearning documents aren't backed by a
+    /// CapabilityGraph row). Same blob container/shape as that other field,
+    /// just keyed by StructuredLearningDocumentId instead of CapabilityId —
+    /// see CapabilityGraphIllustrationStorageService.UploadBrandLogoAsync.
+    /// Fed into Learn-step scene/lecture illustration generation as a
+    /// reference image so the brand stays visually consistent across every
+    /// generated image, exactly like the Capability pipelines already do.</summary>
+    public string? BrandLogoStoragePath { get; set; }
+
+    /// <summary>Free-text description (2026-11-12) of the desired setting/
+    /// style for every AI-generated Learn-step illustration in this
+    /// document — e.g. "the course takes place in an elegant corporate
+    /// classroom at headquarters". Appended to the existing Kids/Standard
+    /// illustration style guidance in StructuredLearningProfessorLectureService
+    /// so every scene image reflects the designer's chosen setting instead of
+    /// only the generic audience-based style. Null/empty means "no extra
+    /// guidance" (current default behavior, unchanged).</summary>
+    public string? ImageStyleDescription { get; set; }
+
     /// <summary>Version of the prompt/contract under which this document's
     /// structured-learning run was generated.</summary>
     public string? PromptVersion { get; set; }

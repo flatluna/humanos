@@ -21,6 +21,7 @@ import AcademicLearningCatalogPage from './pages/AcademicLearningCatalogPage';
 import StructuredLearningRunProgressPage from './pages/StructuredLearningRunProgressPage';
 import VideoStructuredLearningRunProgressPage from './pages/VideoStructuredLearningRunProgressPage';
 import StructuredLearningDocumentDetailPage from './pages/StructuredLearningDocumentDetailPage';
+import ProcessEngramUpdatePage from './pages/ProcessEngramUpdatePage';
 import StructuredLearningCoursePage from './pages/StructuredLearningCoursePage';
 import StructuredLearningSectionPage from './pages/StructuredLearningSectionPage';
 import StructuredLearningTopicsAdminPage from './pages/StructuredLearningTopicsAdminPage';
@@ -67,6 +68,7 @@ export default function App() {
           <Route path="/structured-learning-runs/:runId" element={<StructuredLearningRunProgressPage />} />
           <Route path="/structured-learning-video-runs/:documentId" element={<VideoStructuredLearningRunProgressPage />} />
           <Route path="/structured-learning/:documentId" element={<StructuredLearningDocumentDetailPage />} />
+          <Route path="/structured-learning/:documentId/process-update" element={<ProcessEngramUpdatePage />} />
           <Route path="/structured-learning/:documentId/course" element={<StructuredLearningCoursePage />} />
           <Route path="/structured-learning/:documentId/course/sections/:sectionId" element={<StructuredLearningSectionPage />} />
           <Route path="/structured-learning-topics" element={<StructuredLearningTopicsAdminPage />} />

@@ -30,6 +30,7 @@ import SearchableCombobox from '../components/SearchableCombobox';
 import { DEFAULT_STUDIO_TENANT_ID } from '../lib/api/pdfPipelineApi';
 import { useAuth } from '../auth/AuthContext';
 import { apiImageUrl } from '../lib/api/httpClient';
+import { getProcessStudioCourseVersionTimeline, getProcessDocumentVersionPdfUrl, getProcessDocumentPdfUrl, type ProcessVersionTimelineDto } from '../lib/api/processDocumentsApi';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DeleteCapabilityModal from '../components/DeleteCapabilityModal';
 
@@ -102,6 +103,7 @@ export default function StructuredLearningDocumentDetailPage() {
   const [restartUseScenedLecture, setRestartUseScenedLecture] = useState(true);
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState<string | null>(null);
+  const [versionTimeline, setVersionTimeline] = useState<ProcessVersionTimelineDto | null>(null);
 
   useEffect(() => {
     if (!documentId) {
@@ -153,6 +155,27 @@ export default function StructuredLearningDocumentDetailPage() {
       cancelled = true;
     };
   }, [documentId]);
+
+  // Business-process linkage (2026-11-17): once we know which company
+  // skill this course maps to, resolve its source process document's
+  // CURRENT version + completion status — shown as a badge + "View
+  // original PDF" link so a designer can tell this course apart from an
+  // outdated one without leaving Studio.
+  const matchedProcessDocumentId = document
+    ? allCompanySkills.find((s) => s.Name === document.TargetSkill)?.SourceProcessDocumentId
+    : null;
+
+  useEffect(() => {
+    if (!matchedProcessDocumentId) {
+      setVersionTimeline(null);
+      return;
+    }
+    let cancelled = false;
+    getProcessStudioCourseVersionTimeline(matchedProcessDocumentId)
+      .then((timeline) => { if (!cancelled) setVersionTimeline(timeline); })
+      .catch(() => { if (!cancelled) setVersionTimeline(null); });
+    return () => { cancelled = true; };
+  }, [matchedProcessDocumentId]);
 
   useEffect(() => {
     if (!documentId) return;
@@ -640,6 +663,72 @@ export default function StructuredLearningDocumentDetailPage() {
           <InfoCard icon={BookOpen} label="Mode" value="Structured learning" />
           <InfoCard icon={Calendar} label="Created" value={createdDate} />
         </div>
+
+        {matchedProcessDocumentId && versionTimeline && (
+          <div className="mt-4 rounded-2xl border border-indigo-400/40 bg-slate-900 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Building2 className="h-5 w-5 text-indigo-300" />
+                {isSpanish ? 'Este curso proviene de un proceso de negocio' : 'This course comes from a business process'}
+              </div>
+              {versionTimeline.Versions.find((v) => v.VersionLabel === versionTimeline.CurrentVersion)?.IsGap && (
+                <Link
+                  to={`/structured-learning/${documentId}/process-update?processDocumentId=${matchedProcessDocumentId}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-400"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {isSpanish ? 'El proceso cambió — Actualizar Engrams' : 'Process changed — Update Engrams'}
+                </Link>
+              )}
+            </div>
+            <div className="mt-3 space-y-2">
+              {versionTimeline.Versions.map((v) => {
+                const isCurrent = v.VersionLabel === versionTimeline.CurrentVersion;
+                return (
+                  <div
+                    key={v.VersionLabel}
+                    className="flex flex-wrap items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm text-white"
+                  >
+                    <span className="font-semibold">v{v.VersionLabel}</span>
+                    {v.IsCreationVersion && (
+                      <span className="rounded-full bg-sky-500/90 px-2 py-0.5 text-xs font-bold text-white">
+                        {isSpanish ? 'Creado con esta versión' : 'Created with this version'}
+                      </span>
+                    )}
+                    {!v.IsCreationVersion && v.IsIncorporated && (
+                      <span className="rounded-full bg-emerald-500/90 px-2 py-0.5 text-xs font-bold text-white">
+                        {isSpanish ? 'Ya actualizado' : 'Already updated'}
+                      </span>
+                    )}
+                    {v.IsGap && (
+                      <span className="rounded-full bg-red-500/90 px-2 py-0.5 text-xs font-bold text-white">
+                        {isSpanish ? 'Gap — no actualizado' : 'Gap — not updated'}
+                      </span>
+                    )}
+                    {isCurrent && (
+                      <span className="rounded-full border border-indigo-300 px-2 py-0.5 text-xs font-semibold text-indigo-200">
+                        {isSpanish ? 'Versión actual del proceso' : 'Current process version'}
+                      </span>
+                    )}
+                    {v.ArchivedAtUtc && (
+                      <span className="text-xs text-slate-300">{new Date(v.ArchivedAtUtc).toLocaleDateString()}</span>
+                    )}
+                    <a
+                      href={isCurrent
+                        ? getProcessDocumentPdfUrl(matchedProcessDocumentId, effectiveTenantId)
+                        : getProcessDocumentVersionPdfUrl(matchedProcessDocumentId, v.VersionLabel, effectiveTenantId)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-400"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> {isSpanish ? 'Ver PDF' : 'View PDF'}
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.02] p-6">
           <h3 className="text-lg font-semibold text-white">{t('structuredLearningDetail.classificationTitle')}</h3>

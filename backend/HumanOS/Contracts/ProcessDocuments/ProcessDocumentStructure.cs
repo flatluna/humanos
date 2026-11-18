@@ -80,6 +80,26 @@ public sealed class ProcessDocumentStructure
     [JsonPropertyName("status")]
     public string Status { get; set; } = "Draft";
 
+    // ===== Document-level metadata for the Step 2 "Process Summary" (executive/metadata view, not content) =====
+
+    /// <summary>Total pages of the original source PDF, from PdfPig at extraction time.</summary>
+    [JsonPropertyName("page_count")]
+    public int PageCount { get; set; }
+
+    /// <summary>Rough size indicator (chars/4) of the full extracted document text — not actual LLM
+    /// token usage, just a cheap proxy so the user can gauge how big this process document is.</summary>
+    [JsonPropertyName("estimated_token_count")]
+    public int EstimatedTokenCount { get; set; }
+
+    /// <summary>UTC timestamp of the most recent upload/extraction (new document or new version).</summary>
+    [JsonPropertyName("uploaded_at_utc")]
+    public DateTime? UploadedAtUtc { get; set; }
+
+    /// <summary>Display name/email of the tenant user who uploaded/extracted this version, from the
+    /// authenticated request context — never user-editable.</summary>
+    [JsonPropertyName("uploaded_by")]
+    public string? UploadedBy { get; set; }
+
     // ===== Scope: which Departments/Job Roles must follow this process (user-curated, not AI-extracted) =====
 
     /// <summary>When true, this process applies to the entire organization and
@@ -100,6 +120,46 @@ public sealed class ProcessDocumentStructure
     /// every manual skill add/remove, so it survives navigation and future sessions without re-running the LLM.</summary>
     [JsonPropertyName("process_wide_learning_recommendation")]
     public ProcessWideLearningRecommendationResult? ProcessWideLearningRecommendation { get; set; }
+
+    /// <summary>Summary of the most recently applied version change (counts + version labels), so the
+    /// Step 2 "Process Summary" view can show a change log entry (e.g. "v1.0 → v2.0: 3 pasos modificados,
+    /// 1 agregado") without the user needing to open the full version-history diff viewer.</summary>
+    [JsonPropertyName("last_version_change_summary")]
+    public ProcessVersionChangeSummary? LastVersionChangeSummary { get; set; }
+}
+
+/// <summary>Quantified summary of one applied version transition, for the change-management "diario".</summary>
+public sealed class ProcessVersionChangeSummary
+{
+    [JsonPropertyName("from_version")]
+    public string FromVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("to_version")]
+    public string ToVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("applied_at_utc")]
+    public DateTime AppliedAtUtc { get; set; }
+
+    [JsonPropertyName("added_count")]
+    public int AddedCount { get; set; }
+
+    [JsonPropertyName("modified_count")]
+    public int ModifiedCount { get; set; }
+
+    [JsonPropertyName("removed_count")]
+    public int RemovedCount { get; set; }
+
+    [JsonPropertyName("unchanged_count")]
+    public int UnchangedCount { get; set; }
+
+    /// <summary>Git-diff-style line counts (added/removed) computed from each changed step's
+    /// OldSourceContent/NewSourceContent, so the Step 2 change log can say "+12 / -5 líneas" instead of
+    /// only a step-count percentage, which overstates small wording tweaks as "X% of the document changed."</summary>
+    [JsonPropertyName("lines_added")]
+    public int LinesAdded { get; set; }
+
+    [JsonPropertyName("lines_removed")]
+    public int LinesRemoved { get; set; }
 }
 
 public sealed class SourceFileInfo

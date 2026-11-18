@@ -121,6 +121,11 @@ var host = new HostBuilder()
         services.AddSingleton<EntraInvitationProvisioningService>();
         services.AddScoped<TenantInvitationService>();
         services.AddScoped<DepartmentService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.TransformationInitiativeService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeNarrativeVersionService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeScopeService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeImpactService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.TargetBehaviorService>();
         services.AddScoped<JobRoleService>();
         services.AddScoped<SkillService>();
         services.AddScoped<HumanOS.Services.Family.FamilyCapabilityService>();
@@ -183,7 +188,17 @@ var host = new HostBuilder()
         services.AddScoped<CapabilityMaterialStorageService>();
         services.AddScoped<HumanOS.Storage.SkillDocumentStorageService>();
         services.AddScoped<JobDescriptionExtractionAgent>();
-        services.AddScoped<HumanOS.Storage.CapabilityGraphIllustrationStorageService>();
+        // Singleton (2026-11-12, was Scoped): only depends on IConfiguration
+        // (builds its own BlobServiceClient, no DbContext/per-request state),
+        // so it's safe as a Singleton — needed so the also-Singleton
+        // StructuredLearningChapterDesignService below can inject it directly
+        // without a DI "cannot consume scoped from singleton" failure.
+        services.AddSingleton<HumanOS.Storage.CapabilityGraphIllustrationStorageService>();
+        // Per-chapter/module logo + image-style overrides (2026-11-12) — uses
+        // IDbContextFactory internally (own short-lived DbContexts), same
+        // rationale as StructuredLearningSectionAdditionService below, so a
+        // Singleton registration is safe.
+        services.AddSingleton<StructuredLearningChapterDesignService>();
         // Enterprise console "Importar organigrama (IA)" (2026-07-31) —
         // singleton, same rationale as every other Studio agent (no
         // per-request state; holds only a configured AIAgent instance).
@@ -236,6 +251,15 @@ var host = new HostBuilder()
         // Recommends individual SMART objectives and selects role skills based on aligned
         // department objectives and job role competencies.
         services.AddSingleton<HumanOS.Agents.SmartObjectiveRecommendationAgent>();
+
+        // Enterprise Evolution agentic layer (Nine-Layer Change Framework Agent
+        // Orchestration Layer): TransformationOrchestratorAgent delegates per wizard
+        // step to a scoped sub-agent (NarrativeArchitectAgent for Step 2,
+        // ProcessRoleImpactAgent for Step 3).
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.NarrativeArchitectAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.ProcessRoleImpactAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.ScopeImpactAnalysisAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.TransformationOrchestratorAgent>();
 
         // Employee professional profile consolidation service for AI scoring
         services.AddScoped<EmployeeScoringProfileService>();
@@ -400,6 +424,13 @@ var host = new HostBuilder()
         // Phase B: lazy, one-step-at-a-time business-requirements analysis (role/systems/trigger/business rules/
         // exceptions), fed by the SourceContent captured in Phase A's fast index extraction.
         services.AddSingleton<HumanOS.Services.ProcessDocuments.IStepBusinessRequirementsAnalyzer, HumanOS.Services.ProcessDocuments.StepBusinessRequirementsAnalyzer>();
+        // "Mega reto": re-upload a new version of an already-approved process document, AI-diff the
+        // re-extracted structure against the current one (matched by meaning, not step number), and let
+        // the user review/apply changes before re-approving. See ProcessVersionDiffService's doc comment.
+        services.AddSingleton<HumanOS.Services.ProcessDocuments.IProcessVersionDiffService, HumanOS.Services.ProcessDocuments.ProcessVersionDiffService>();
+        // Engram update-impact wizard, layer 3 (LLM arbiter): used only for the pairs that title-match +
+        // vector-similarity (layers 1-2) couldn't confidently classify. See its doc comment.
+        services.AddSingleton<HumanOS.Services.ProcessDocuments.IProcessEngramUpdateArbiterService, HumanOS.Services.ProcessDocuments.ProcessEngramUpdateArbiterService>();
         // Consolidated whole-process learning recommendation (2026-08-xx): replaces the per-step
         // "Analyze All Steps" loop in Step 3 of the wizard with ONE call that analyzes every chapter/step
         // together and returns one de-duplicated set of skill gaps with real internet courses
@@ -436,6 +467,13 @@ var host = new HostBuilder()
         // LEARNER CONTEXT grounding (see PostStructuredLearningQaChatFunction).
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent>();
         services.AddScoped<StructuredLearningQaProfessorChatService>();
+
+        // "Ask about this image" text chat (2026-11-13) — focused Q&A agent
+        // scoped to one attached image's own AI explanation + citations,
+        // with the full Engram text as secondary context (see
+        // StructuredLearningImageQaChatService / PostStructuredLearningImageQaChatFunction).
+        services.AddSingleton<HumanOS.Agents.Studio.ImageQaProfessorAgent>();
+        services.AddScoped<StructuredLearningImageQaChatService>();
         services.AddScoped<StructuredLearningEngramUsageService>();
         services.AddScoped<StructuredLearningEngramSessionService>();
         services.AddScoped<StructuredLearningEngramStatsService>();
@@ -486,6 +524,7 @@ var host = new HostBuilder()
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningSectionDesignerAgent>();
         services.AddSingleton<StructuredLearningPedagogyService>();
         services.AddSingleton<StructuredLearningPedagogyOrchestrator>();
+        services.AddSingleton<HumanOS.Services.ProcessDocuments.ProcessEngramGenerationService>();
 
         // Google Veo video generation for physical/gestural Learn content
         // (2026-08-21) — mirrors GraphIllustrationImageService's Singleton
@@ -556,6 +595,14 @@ var host = new HostBuilder()
         // sentences of the Teaching narration after its illustration is regenerated, so
         // text/audio and image stay in sync without ever touching pedagogical content.
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningLessonNarrationSyncAgent>();
+        // Attached Image Explanation Agent (2026-11-12) — vision agent that writes a
+        // detailed didactic explanation of a reviewer-attached image, appended to the
+        // Teaching step's narration (text + re-synthesized audio).
+        services.AddSingleton<HumanOS.Agents.Studio.AttachedImageExplanationAgent>();
+        // Image Explanation Enrichment Agent (2026-11-12) — second, text-only pass that
+        // weaves live web research findings (via PerplexitySearchService) into the attached
+        // image's explanation, so it enriches rather than just restates what's visible.
+        services.AddSingleton<HumanOS.Agents.Studio.ImageExplanationEnrichmentAgent>();
         services.AddScoped<StructuredLearningProfessorLectureService>();
 
         // Video Frame Narration Agent (2026-11-05) — EXCLUSIVE to video-sourced Structured
@@ -600,6 +647,13 @@ var host = new HostBuilder()
         // section's steps).
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningSectionAdditionAgent>();
         services.AddSingleton<StructuredLearningSectionAdditionService>();
+
+        // "Add AI module" feature (2026-11-12) — appends a brand-new
+        // AI-generated chapter (one or more Engrams) to an already-existing
+        // document, reusing StructuredLearningSectionAdditionService above
+        // per Engram. Same non-blocking start/poll pattern as
+        // StructuredLearningPedagogyOrchestrator.
+        services.AddSingleton<StructuredLearningModuleAdditionOrchestrator>();
 
         // "Edit mode" delete-section feature (2026-08-11) — mirrors Graph's
         // CapabilityGraphPersistenceService.DeleteNodeAsync. Singleton (uses

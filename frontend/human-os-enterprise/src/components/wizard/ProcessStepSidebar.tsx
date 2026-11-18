@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ListTree,
@@ -29,6 +29,11 @@ export interface ProcessStepSidebarProps {
   excludedStepIds: Set<string>;
   hasUnsavedChanges: boolean;
   onSelectStep: (stepId: string) => void;
+  /**
+   * Once the recommended capabilities become the primary thing the user should look at (Step 4+),
+   * the raw chapter/step structure is secondary (audit/traceability) detail, so it starts collapsed.
+   */
+  defaultCollapsed?: boolean;
 }
 
 export function ProcessStepSidebar({
@@ -38,12 +43,19 @@ export function ProcessStepSidebar({
   excludedStepIds,
   hasUnsavedChanges,
   onSelectStep,
+  defaultCollapsed = false,
 }: ProcessStepSidebarProps) {
   const { t } = useTranslation();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({
     [structure.chapters[0]?.chapter_id || 'ch-1']: true,
   });
+
+  // The sidebar instance persists across wizard steps, so re-sync the collapsed state whenever
+  // the caller's recommended default changes (e.g. moving from structure review into capabilities).
+  useEffect(() => {
+    setCollapsed(defaultCollapsed);
+  }, [defaultCollapsed]);
 
   const toggleChapter = (chapterId: string) => {
     setExpandedChapters((prev) => ({

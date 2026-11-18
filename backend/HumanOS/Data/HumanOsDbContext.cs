@@ -2,7 +2,9 @@ using HumanOS.Models.Agents;
 using HumanOS.Models.Assessments;
 using HumanOS.Models.Capabilities;
 using HumanOS.Models.Capabilities.Graph;
-using HumanOS.Models.Culture;
+using HumanOS.EnterpriseEvolution.ChangeNarrative.Models;
+using HumanOS.EnterpriseEvolution.Culture.Models;
+using HumanOS.EnterpriseEvolution.Transformation.Models;
 using HumanOS.Models.Evidence;
 using HumanOS.Models.Gamification;
 using HumanOS.Models.Goals;
@@ -419,6 +421,11 @@ public sealed class HumanOsDbContext : DbContext
     public DbSet<Models.Capabilities.Studio.StructuredLearningDocumentSection> StructuredLearningDocumentSections =>
         Set<Models.Capabilities.Studio.StructuredLearningDocumentSection>();
 
+    /// <summary>Per-chapter/module logo + image-style overrides (2026-11-12) —
+    /// see <see cref="Models.Capabilities.Studio.StructuredLearningChapterDesign"/>.</summary>
+    public DbSet<Models.Capabilities.Studio.StructuredLearningChapterDesign> StructuredLearningChapterDesigns =>
+        Set<Models.Capabilities.Studio.StructuredLearningChapterDesign>();
+
     /// <summary>Source-text edit history (2026-11-11) — see
     /// <see cref="Models.Capabilities.Studio.StructuredLearningSectionTextVersion"/>.</summary>
     public DbSet<Models.Capabilities.Studio.StructuredLearningSectionTextVersion> StructuredLearningSectionTextVersions =>
@@ -619,6 +626,127 @@ public sealed class HumanOsDbContext : DbContext
     /// see <see cref="CulturePrincipleBehavior"/>.</summary>
     public DbSet<CulturePrincipleBehavior> CulturePrincipleBehaviors =>
         Set<CulturePrincipleBehavior>();
+
+    /// <summary>Enterprise Evolution, Paso 1: change/transformation initiatives —
+    /// see <see cref="TransformationInitiative"/>.</summary>
+    public DbSet<TransformationInitiative> TransformationInitiatives =>
+        Set<TransformationInitiative>();
+
+    /// <summary>Enterprise Evolution reference data: administrative status of a
+    /// transformation initiative — see <see cref="TransformationStatusType"/>.</summary>
+    public DbSet<TransformationStatusType> TransformationStatusTypes =>
+        Set<TransformationStatusType>();
+
+    /// <summary>Enterprise Evolution reference data: lifecycle stage of a
+    /// transformation initiative — see <see cref="TransformationLifecycleStageType"/>.</summary>
+    public DbSet<TransformationLifecycleStageType> TransformationLifecycleStageTypes =>
+        Set<TransformationLifecycleStageType>();
+
+    /// <summary>Enterprise Evolution reference data: organizational priority —
+    /// see <see cref="PriorityType"/>.</summary>
+    public DbSet<PriorityType> PriorityTypes =>
+        Set<PriorityType>();
+
+    /// <summary>Enterprise Evolution reference data: source system of a
+    /// transformation initiative record — see <see cref="SourceSystemType"/>.</summary>
+    public DbSet<SourceSystemType> SourceSystemTypes =>
+        Set<SourceSystemType>();
+
+    /// <summary>Enterprise Evolution, Layer 3.5 (Leadership &amp; Sponsorship): sponsorship
+    /// coalition members of a transformation initiative — see <see cref="ChangeSponsor"/>.</summary>
+    public DbSet<ChangeSponsor> ChangeSponsors =>
+        Set<ChangeSponsor>();
+
+    /// <summary>Enterprise Evolution reference data: coalition role of a sponsor —
+    /// see <see cref="SponsorshipRoleType"/>.</summary>
+    public DbSet<SponsorshipRoleType> SponsorshipRoleTypes =>
+        Set<SponsorshipRoleType>();
+
+    /// <summary>Enterprise Evolution reference data: current engagement state of a
+    /// sponsor — see <see cref="SponsorEngagementStatusType"/>.</summary>
+    public DbSet<SponsorEngagementStatusType> SponsorEngagementStatusTypes =>
+        Set<SponsorEngagementStatusType>();
+
+    /// <summary>Enterprise Evolution, Module 1: immutable versioned narrative content,
+    /// one initiative to many versions — see <see cref="ChangeNarrativeVersion"/>.</summary>
+    public DbSet<ChangeNarrativeVersion> ChangeNarrativeVersions =>
+        Set<ChangeNarrativeVersion>();
+
+    /// <summary>Enterprise Evolution reference data: change narrative version lifecycle —
+    /// see <see cref="ChangeNarrativeStatusType"/>.</summary>
+    public DbSet<ChangeNarrativeStatusType> ChangeNarrativeStatusTypes =>
+        Set<ChangeNarrativeStatusType>();
+
+    /// <summary>Enterprise Evolution reference data: confidence level of narrative information —
+    /// see <see cref="InformationConfidenceType"/>.</summary>
+    public DbSet<InformationConfidenceType> InformationConfidenceTypes =>
+        Set<InformationConfidenceType>();
+
+    /// <summary>Enterprise Evolution, Module 1: one row per included, excluded, or
+    /// unresolved scope element of a narrative version — see <see cref="ChangeScope"/>.</summary>
+    public DbSet<ChangeScope> ChangeScopes =>
+        Set<ChangeScope>();
+
+    /// <summary>Enterprise Evolution reference data: kind of scope element —
+    /// see <see cref="ScopeType"/>.</summary>
+    public DbSet<ScopeType> ScopeTypes =>
+        Set<ScopeType>();
+
+    /// <summary>Enterprise Evolution reference data: in/out/to-be-confirmed —
+    /// see <see cref="InclusionType"/>.</summary>
+    public DbSet<InclusionType> InclusionTypes =>
+        Set<InclusionType>();
+
+    /// <summary>Enterprise Evolution reference data: introduce/modify/replace/etc. —
+    /// see <see cref="ScopeChangeType"/>.</summary>
+    public DbSet<ScopeChangeType> ScopeChangeTypes =>
+        Set<ScopeChangeType>();
+
+    /// <summary>Enterprise Evolution reference data: BPMN swimlane role of the
+    /// contributor acting on a change row — see <see cref="ChangeRoleType"/>.</summary>
+    public DbSet<ChangeRoleType> ChangeRoleTypes =>
+        Set<ChangeRoleType>();
+
+    /// <summary>Enterprise Evolution, Module 1: observable behaviors expected from an
+    /// actor and the evidence required to demonstrate readiness — see <see cref="TargetBehavior"/>.</summary>
+    public DbSet<TargetBehavior> TargetBehaviors =>
+        Set<TargetBehavior>();
+
+    /// <summary>Enterprise Evolution, Module 1: MVP combined outcome/metric/baseline/
+    /// target row — see <see cref="OutcomeMetric"/>.</summary>
+    public DbSet<OutcomeMetric> OutcomeMetrics =>
+        Set<OutcomeMetric>();
+
+    /// <summary>Enterprise Evolution reference data: whether a baseline exists —
+    /// see <see cref="BaselineStatusType"/>.</summary>
+    public DbSet<BaselineStatusType> BaselineStatusTypes =>
+        Set<BaselineStatusType>();
+
+    /// <summary>Enterprise Evolution, Module 1: sponsor/reviewer decisions against
+    /// a narrative version — see <see cref="ChangeDecision"/>.</summary>
+    public DbSet<ChangeDecision> ChangeDecisions =>
+        Set<ChangeDecision>();
+
+    /// <summary>Enterprise Evolution reference data: decision outcome codes —
+    /// see <see cref="ChangeDecisionType"/>.</summary>
+    public DbSet<ChangeDecisionType> ChangeDecisionTypes =>
+        Set<ChangeDecisionType>();
+
+    /// <summary>Enterprise Evolution, Module 1: cataloged evidence artifacts —
+    /// see <see cref="HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceItem"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceItem> EvidenceItems =>
+        Set<HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceItem>();
+
+    /// <summary>Enterprise Evolution reference data: evidence artifact kinds —
+    /// see <see cref="HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceType"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceType> EvidenceTypes =>
+        Set<HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceType>();
+
+    /// <summary>Enterprise Evolution, shared platform: append-only business
+    /// operation audit trail — see
+    /// <see cref="HumanOS.EnterpriseEvolution.Audit.Models.AuditEvent"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Audit.Models.AuditEvent> AuditEvents =>
+        Set<HumanOS.EnterpriseEvolution.Audit.Models.AuditEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

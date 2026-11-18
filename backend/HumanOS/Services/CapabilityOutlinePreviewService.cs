@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using HumanOS.Agents.Studio;
 using HumanOS.Services.DocumentClassification;
 using SharpToken;
@@ -341,6 +342,68 @@ public static class CapabilityOutlinePreviewService
         // same preview call, at no extra round trip.
         var classification = documentType is null ? ClassificationEngine.Classify(documentText) : null;
         var effectiveType = documentType ?? classification!.PrimaryType;
+
+        // ---- Tier "Markdown" (2026-11-14): the document's own text ALREADY
+        // carries explicit "## Heading" lines — the author's real,
+        // already-decided engram boundaries. This MUST run before every
+        // other tier, including "Direct" below: the Direct tier hands the
+        // whole document to an LLM and asks it to invent its own
+        // chapters/engrams/content from scratch, which — even when the
+        // source already has perfectly clear headings — can silently
+        // reword content and pick different boundaries than the ones the
+        // author explicitly wrote (reported 2026-11-14: pasted text with
+        // 4 "## ..." headings came back as a different number of engrams
+        // with reworded paragraphs, "no respeto las subsecciones invento
+        // todo"). When explicit headings are present, trust them exactly
+        // instead of asking any LLM to re-derive structure it was already
+        // given.
+        var markdownChapter = TryDetectMarkdownHeadingChapter(documentText);
+        if (markdownChapter is not null)
+        {
+            var markdownSizes = AnnotateSizes(documentText, [markdownChapter]);
+            return new CapabilityOutlinePreviewResult
+            {
+                Source = CapabilityOutlineSource.Detected,
+                Chapters = [markdownChapter],
+                DetectedDocumentType = effectiveType.ToString(),
+                DetectedDocumentTypeConfidence = classification?.Confidence,
+                TotalCharacters = markdownSizes.TotalCharacters,
+                TotalTokens = markdownSizes.TotalTokens
+            };
+        }
+
+        // ---- Tier "Author headings" (2026-11-14): same idea as the
+        // Markdown tier above, for the (far more common) case where the
+        // author's own headings have no "#" markup at all — just a short
+        // standalone title line immediately followed by its own content
+        // (e.g. "Learning Objectives", "What an LLM Learns"). Regex can't
+        // reliably tell such a line apart from an ordinary short sentence,
+        // so a dedicated, narrow LLM call (see
+        // <see cref="TocExtractionAgent.DetectAuthorHeadingsAsync"/>) is
+        // used ONLY to spot and echo back the author's already-existing
+        // headings verbatim — it never writes new content or decides
+        // engram sizing, which is what lets the "Direct" tier below
+        // silently invent its own structure even when one already exists.
+        // Only short enough documents are checked here (same size reason
+        // as "Direct" below: this is still one extra model round trip).
+        if (documentText.Length <= DirectGenerationMaxCharacters && tocExtraction.IsHeadingDetectionConfigured)
+        {
+            var authorHeadings = await tocExtraction.DetectAuthorHeadingsAsync(documentText, cancellationToken);
+            var authorChapter = BuildChapterFromHeadingList(documentText, authorHeadings);
+            if (authorChapter is not null)
+            {
+                var authorSizes = AnnotateSizes(documentText, [authorChapter]);
+                return new CapabilityOutlinePreviewResult
+                {
+                    Source = CapabilityOutlineSource.Detected,
+                    Chapters = [authorChapter],
+                    DetectedDocumentType = effectiveType.ToString(),
+                    DetectedDocumentTypeConfidence = classification?.Confidence,
+                    TotalCharacters = authorSizes.TotalCharacters,
+                    TotalTokens = authorSizes.TotalTokens
+                };
+            }
+        }
 
         // ---- Tier "Direct" (2026-10-29): small enough to fit one context
         // window — skip ALL deterministic/regex-based detection below and
@@ -851,6 +914,146 @@ public static class CapabilityOutlinePreviewService
     /// result) when the agent isn't configured, the module is too short to
     /// bother, or the model's proposed engrams can't be re-located
     /// verbatim in the source.</summary>
+    /// <summary>Whole-document counterpart to
+    /// <see cref="TryDetectMarkdownHeadingEngrams"/> — runs BEFORE any tier
+    /// in <see cref="PreviewAsync"/> gets a chance to ask an LLM to invent
+    /// structure from scratch. When the raw document text already carries
+    /// <see cref="MinMarkdownHeadingsForDeterministicSplit"/>+ explicit
+    /// "## Heading" lines, wraps them ALL as nodes under a single chapter
+    /// (there is no separate module/chapter boundary to detect here — the
+    /// caller is always describing ONE module's own content, e.g. the
+    /// "Add AI module" wizard's pasted/idea text) and returns immediately,
+    /// honoring the author's own headings and content verbatim instead of
+    /// letting any tier below re-derive or reword them. Returns null when
+    /// fewer than the minimum are found, so the caller falls through to
+    /// the existing Direct/Tier 0.5/Tier 0/Tier 1/Tier 2 tiers.</summary>
+    private static CapabilityOutlineChapterDto? TryDetectMarkdownHeadingChapter(string documentText)
+    {
+        var nodes = TryDetectMarkdownHeadingEngrams(documentText, documentText, moduleStart: 0);
+        if (nodes is null)
+        {
+            return null;
+        }
+
+        return new CapabilityOutlineChapterDto
+        {
+            Title = string.Empty,
+            Nodes = nodes
+        };
+    }
+
+    /// <summary>Builds a single chapter wrapping one node per heading in
+    /// <paramref name="headings"/> (already LLM-detected and verified by
+    /// <see cref="TocExtractionAgent.DetectAuthorHeadingsAsync"/> to occur
+    /// verbatim in the text) — locates each heading's offset via ordinal
+    /// search (skipping any that, despite the earlier check, still can't
+    /// be found), de-duplicates, and orders nodes by where they actually
+    /// occur rather than trusting the model's own ordering. Content isn't
+    /// set here — <see cref="AnnotateSizes"/> fills each node's Content by
+    /// slicing from its StartMarker to the next node's offset. Returns
+    /// null when fewer than <see cref="MinMarkdownHeadingsForDeterministicSplit"/>
+    /// headings resolve to a real location, so the caller falls through to
+    /// the LLM-driven "Direct" tier instead.</summary>
+    private static CapabilityOutlineChapterDto? BuildChapterFromHeadingList(string documentText, IReadOnlyList<string> headings)
+    {
+        var located = new List<(string Title, int Offset)>();
+        var searchFrom = 0;
+        foreach (var heading in headings)
+        {
+            var trimmed = heading?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                continue;
+            }
+
+            var offset = documentText.IndexOf(trimmed, searchFrom, StringComparison.Ordinal);
+            if (offset < 0)
+            {
+                offset = documentText.IndexOf(trimmed, StringComparison.Ordinal);
+            }
+            if (offset < 0)
+            {
+                continue; // couldn't relocate it — drop rather than guess.
+            }
+
+            located.Add((trimmed, offset));
+            searchFrom = offset + 1;
+        }
+
+        var distinct = located
+            .GroupBy(l => l.Offset)
+            .Select(g => g.First())
+            .OrderBy(l => l.Offset)
+            .ToList();
+
+        if (distinct.Count < MinMarkdownHeadingsForDeterministicSplit)
+        {
+            return null;
+        }
+
+        var nodes = distinct
+            .Select(l => new CapabilityOutlineNodeDto { Title = l.Title, StartMarker = MarkerAt(documentText, l.Offset) })
+            .ToList();
+
+        return new CapabilityOutlineChapterDto { Title = string.Empty, Nodes = nodes };
+    }
+
+    /// <summary>Matches a Markdown ATX heading line (2-4 "#" — "#" alone is
+    /// reserved for the document/module's own title, never an engram
+    /// boundary). Captures the heading text with its own "#" markers and
+    /// surrounding whitespace stripped.</summary>
+    private static readonly Regex MarkdownAtxHeadingRegex = new(
+        @"^[ \t]{0,3}#{2,4}[ \t]+(?<title>.+?)[ \t]*#*[ \t]*$",
+        RegexOptions.Multiline | RegexOptions.Compiled);
+
+    /// <summary>Minimum number of explicit "## Heading" lines inside a
+    /// module's own text before they're trusted as the author's real,
+    /// deliberate engram boundaries — a single stray "##" line is more
+    /// likely incidental than an authored structure.</summary>
+    private const int MinMarkdownHeadingsForDeterministicSplit = 2;
+
+    /// <summary>Deterministic (no LLM) engram split for a module whose own
+    /// text already contains explicit Markdown ATX headings — see the
+    /// call site's comment in <see cref="SplitModuleIntoEngramNodesAsync"/>
+    /// for why this must run BEFORE, and take priority over, the LLM-based
+    /// split. Each matched heading becomes one engram's Title (markup
+    /// stripped) and StartMarker (the heading LINE itself, verbatim, so it
+    /// can always be relocated exactly); the text between one heading and
+    /// the next belongs to the engram started by the first one. Text
+    /// before the first heading (if any) is prepended to the first
+    /// engram's span rather than dropped. Returns null when fewer than
+    /// <see cref="MinMarkdownHeadingsForDeterministicSplit"/> headings are
+    /// found, so the caller falls through to the LLM-based split.</summary>
+    private static List<CapabilityOutlineNodeDto>? TryDetectMarkdownHeadingEngrams(
+        string documentText,
+        string moduleText,
+        int moduleStart)
+    {
+        var matches = MarkdownAtxHeadingRegex.Matches(moduleText);
+        if (matches.Count < MinMarkdownHeadingsForDeterministicSplit)
+        {
+            return null;
+        }
+
+        var nodes = new List<CapabilityOutlineNodeDto>();
+        foreach (Match match in matches)
+        {
+            var title = match.Groups["title"].Value.Trim().TrimEnd('#', ' ', '\t');
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                continue;
+            }
+
+            nodes.Add(new CapabilityOutlineNodeDto
+            {
+                Title = title,
+                StartMarker = MarkerAt(documentText, moduleStart + match.Index),
+            });
+        }
+
+        return nodes.Count >= MinMarkdownHeadingsForDeterministicSplit ? nodes : null;
+    }
+
     private static async Task<List<CapabilityOutlineNodeDto>?> SplitModuleIntoEngramNodesAsync(
         string documentText,
         SyllabusModule module,
@@ -874,6 +1077,25 @@ public static class CapabilityOutlinePreviewService
         }
 
         var moduleText = documentText.Substring(moduleStart, moduleEnd - moduleStart);
+
+        // Deterministic pass FIRST (2026-11-14): when the user's own
+        // pasted/uploaded text already carries explicit Markdown ATX
+        // headings ("## Heading", "### Heading", ...) inside this module,
+        // those ARE the author's real, already-decided engram boundaries
+        // — use them EXACTLY, verbatim, with zero LLM involvement. The
+        // LLM-based split below is a heuristic fallback for modules that
+        // have NO explicit heading markup of their own; it must never be
+        // allowed to re-invent/merge/discard boundaries the author
+        // already made explicit (reported 2026-11-14: "no respeto las
+        // subsecciones invento todo" — pasted text with 4 "## ..."
+        // headings came back with a different number of engrams and
+        // reworded content because the LLM pass ran instead of simply
+        // honoring the headings already present).
+        var markdownHeadingNodes = TryDetectMarkdownHeadingEngrams(documentText, moduleText, moduleStart);
+        if (markdownHeadingNodes is not null)
+        {
+            return markdownHeadingNodes;
+        }
 
         List<InferredOutlineNode> engrams;
         try

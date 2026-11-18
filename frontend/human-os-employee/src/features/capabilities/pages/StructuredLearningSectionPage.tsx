@@ -28,6 +28,9 @@ import {
   MessageSquareText,
   ArrowRight,
   PlayCircle,
+  Camera,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { useI18n } from '@/features/capabilities/i18n/useI18n';
@@ -46,6 +49,7 @@ import {
   type StructuredLearningStepDetail,
   type StructuredLearningAssessmentRoundState,
   type StructuredLearningSectionVideo,
+  type StructuredLearningSourceIllustration,
 } from '../api/structuredLearningRuntimeApi';
 import {
   getEngramImpactScores,
@@ -60,6 +64,8 @@ import {
 import { useStructuredLearningStepTiming } from '../hooks/useStructuredLearningStepTiming';
 import VoiceTutorAgent from '../components/VoiceTutorAgent';
 import ProfessorTextChat from '../components/ProfessorTextChat';
+import TeachingQaModal from '../components/TeachingQaModal';
+import ImageQaModal from '../components/ImageQaModal';
 import KnowledgeGraphSection from '../components/KnowledgeGraphSection';
 import { WorkplaceApplicationStep } from '../components/WorkplaceApplicationPanel';
 import { useCourseFocusModeStore } from '@/store/useCourseFocusModeStore';
@@ -73,11 +79,11 @@ const RECALL_MAX_ATTEMPTS = 3;
 
 const STEP_META: Record<string, { labelEn: string; labelEs: string; Icon: typeof Lightbulb }> = {
   Hypothesis: { labelEn: 'Before you start', labelEs: 'Antes de iniciar', Icon: Lightbulb },
-  Teaching: { labelEn: 'Learn', labelEs: 'EnseÃ±anza', Icon: BookOpenText },
-  DeepDive: { labelEn: 'Deep dive', labelEs: 'ProfundizaciÃ³n', Icon: Layers },
+  Teaching: { labelEn: 'Learn', labelEs: 'Enseñanza', Icon: BookOpenText },
+  DeepDive: { labelEn: 'Deep dive', labelEs: 'Profundización', Icon: Layers },
   Production: { labelEn: 'In your role', labelEs: 'En tu puesto', Icon: Sparkles },
-  Recall: { labelEn: 'Recall', labelEs: 'EvocaciÃ³n', Icon: Brain },
-  Assessment: { labelEn: 'Assessment', labelEs: 'EvaluaciÃ³n', Icon: ClipboardCheck },
+  Recall: { labelEn: 'Recall', labelEs: 'Evocación', Icon: Brain },
+  Assessment: { labelEn: 'Assessment', labelEs: 'Evaluación', Icon: ClipboardCheck },
 };
 
 type HypothesisQuestion = {
@@ -85,6 +91,53 @@ type HypothesisQuestion = {
   options: string[];
   correctIndex: number | null;
 };
+
+/** Minimal play/pause + progress bar for a source image's own explanation audio
+ * (mirrors Studio's attached-images gallery CompactAudioPlayer). */
+function CompactAudioPlayer({ src, className }: { src: string; className?: string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  return (
+    <div className={`flex items-center gap-2 ${className ?? ''}`}>
+      <audio
+        ref={audioRef}
+        src={src}
+        preload="none"
+        onEnded={() => {
+          setIsPlaying(false);
+          setProgress(0);
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (el.duration > 0) setProgress(el.currentTime / el.duration);
+        }}
+        className="hidden"
+      />
+      <button
+        type="button"
+        onClick={() => {
+          const el = audioRef.current;
+          if (!el) return;
+          if (isPlaying) {
+            el.pause();
+            setIsPlaying(false);
+          } else {
+            void el.play();
+            setIsPlaying(true);
+          }
+        }}
+        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-emerald-500/30 text-emerald-200 hover:bg-emerald-500/50"
+      >
+        {isPlaying ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5 translate-x-px" />}
+      </button>
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-emerald-900/40">
+        <div className="h-full bg-emerald-400" style={{ width: `${Math.round(progress * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
 
 function parseHypothesisQuestions(step: StructuredLearningStepDetail): HypothesisQuestion[] | null {
   if (!step || !step.StepDataJson) return null;
@@ -291,7 +344,7 @@ function HypothesisQuestionCard({
               onClick={handleSave}
               className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {saving ? (isEn ? 'Savingâ€¦' : 'Guardandoâ€¦') : (isEn ? 'Save responses' : 'Guardar respuestas')}
+              {saving ? (isEn ? 'Saving…' : 'Guardando…') : (isEn ? 'Save responses' : 'Guardar respuestas')}
             </button>
           </div>
         </div>
@@ -575,7 +628,7 @@ export default function StructuredLearningSectionPage() {
               {currentEngramScore.tier === 'Critical' && <Flame className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 animate-pulse" />}
               {currentEngramScore.tier === 'Important' && <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />}
               {currentEngramScore.tier === 'Refresher' && <RefreshCw className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />}
-              <span>{currentEngramScore.score}/100 â€” {currentEngramScore.tier} {isEn ? 'Impact' : 'Impacto'}</span>
+              <span>{currentEngramScore.score}/100 — {currentEngramScore.tier} {isEn ? 'Impact' : 'Impacto'}</span>
               <span className="text-[10px] opacity-75 font-normal">({currentEngramScore.primarySignal})</span>
             </button>
 
@@ -714,7 +767,7 @@ export default function StructuredLearningSectionPage() {
 
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>{isEn ? 'AI Personalization Rationale & Score Composition' : 'JustificaciÃ³n y ComposiciÃ³n del Score con IA'}</span>
+              <span>{isEn ? 'AI Personalization Rationale & Score Composition' : 'Justificación y Composición del Score con IA'}</span>
             </div>
 
             <h3 className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
@@ -736,7 +789,7 @@ export default function StructuredLearningSectionPage() {
                 {currentEngramScore.tier === 'Critical' && <Flame className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />}
                 {currentEngramScore.tier === 'Important' && <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />}
                 {currentEngramScore.tier === 'Refresher' && <RefreshCw className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />}
-                {currentEngramScore.score}/100 â€” {currentEngramScore.tier} {isEn ? 'Impact' : 'Impacto'}
+                {currentEngramScore.score}/100 — {currentEngramScore.tier} {isEn ? 'Impact' : 'Impacto'}
               </span>
 
               <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/40 dark:border-indigo-500/30 dark:text-indigo-300">
@@ -750,7 +803,7 @@ export default function StructuredLearningSectionPage() {
             {/* AI Personalization Reason Narrative */}
             <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 text-sm text-slate-800 dark:border-indigo-500/20 dark:bg-indigo-950/30 dark:text-slate-200 leading-relaxed">
               <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
-                {isEn ? 'Why this score was assigned to you:' : 'Por quÃ© se te asignÃ³ este puntaje:'}
+                {isEn ? 'Why this score was assigned to you:' : 'Por qué se te asignó este puntaje:'}
               </div>
               <p className="italic">"{currentEngramScore.reason}"</p>
             </div>
@@ -759,7 +812,7 @@ export default function StructuredLearningSectionPage() {
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs space-y-2.5 dark:border-slate-700/60 dark:bg-slate-950/40">
               <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                 <Target className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>{isEn ? `Why ${currentEngramScore.score}/100 vs higher scores?` : `Â¿Por quÃ© ${currentEngramScore.score}/100 vs puntajes mÃ¡s altos?`}</span>
+                <span>{isEn ? `Why ${currentEngramScore.score}/100 vs higher scores?` : `¿Por qué ${currentEngramScore.score}/100 vs puntajes más altos?`}</span>
               </div>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700 dark:text-slate-300">
@@ -771,19 +824,19 @@ export default function StructuredLearningSectionPage() {
                   <p className="text-slate-600 dark:text-slate-300 leading-snug">
                     {isEn
                       ? 'Required for your role, but your resume already demonstrates foundational knowledge in this area. It serves as a quick alignment refresher.'
-                      : 'Exigido para tu rol, pero tu CV ya demuestra conocimientos en esta Ã¡rea. Sirve como repaso de alineaciÃ³n.'}
+                      : 'Exigido para tu rol, pero tu CV ya demuestra conocimientos en esta área. Sirve como repaso de alineación.'}
                   </p>
                 </div>
 
                 <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 space-y-1 dark:bg-rose-950/30 dark:border-rose-500/20">
                   <div className="font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1">
                     <Flame className="h-3 w-3" />
-                    <span>{isEn ? 'Higher Scores (80â€“100 Critical):' : 'Puntajes MÃ¡s Altos (80â€“100 CrÃ­tico):'}</span>
+                    <span>{isEn ? 'Higher Scores (80–100 Critical):' : 'Puntajes Más Altos (80–100 Crítico):'}</span>
                   </div>
                   <p className="text-slate-600 dark:text-slate-300 leading-snug">
                     {isEn
                       ? 'Target unverified skill gaps directly tied to your active Q4 SMART objectives and promotion milestones that you have not yet proven.'
-                      : 'Apuntan a brechas no verificadas directamente ligadas a tus objetivos SMART Q4 y metas de ascenso aÃºn no demostradas.'}
+                      : 'Apuntan a brechas no verificadas directamente ligadas a tus objetivos SMART Q4 y metas de ascenso aún no demostradas.'}
                   </p>
                 </div>
               </div>
@@ -792,7 +845,7 @@ export default function StructuredLearningSectionPage() {
             {/* Score Composition & Signal Breakdown */}
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-white/10 dark:bg-white/[0.02]">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2.5">
-                {isEn ? 'Scoring Signals & Weighting Framework' : 'PonderaciÃ³n y SeÃ±ales del Score'}
+                {isEn ? 'Scoring Signals & Weighting Framework' : 'Ponderación y Señales del Score'}
               </div>
 
               <div className="space-y-2">
@@ -806,7 +859,7 @@ export default function StructuredLearningSectionPage() {
                 >
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-sky-500" />
-                    <span>{isEn ? '1. Job Description / Role' : '1. DescripciÃ³n de Puesto / Rol'}</span>
+                    <span>{isEn ? '1. Job Description / Role' : '1. Descripción de Puesto / Rol'}</span>
                     <span className="text-[10px] text-slate-500">({isEn ? 'what role demands' : 'lo que el puesto exige'})</span>
                     {currentEngramScore.primarySignal === 'Role' && (
                       <span className="rounded bg-indigo-600 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase">
@@ -891,7 +944,7 @@ export default function StructuredLearningSectionPage() {
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     <span>{isEn ? '5. Assigned Skills & Tools' : '5. Habilidades Asignadas y Herramientas'}</span>
-                    <span className="text-[10px] text-slate-500">({isEn ? 'supporting signal' : 'seÃ±al de apoyo'})</span>
+                    <span className="text-[10px] text-slate-500">({isEn ? 'supporting signal' : 'señal de apoyo'})</span>
                     {currentEngramScore.primarySignal === 'Skill' && (
                       <span className="rounded bg-indigo-600 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase">
                         {isEn ? 'Primary Driver' : 'Impulsor Principal'}
@@ -906,11 +959,11 @@ export default function StructuredLearningSectionPage() {
             {/* Core Purpose Rule */}
             <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs text-indigo-900 dark:border-indigo-500/20 dark:bg-indigo-950/20 dark:text-indigo-300">
               <span className="font-bold text-indigo-950 dark:text-indigo-200">
-                {isEn ? 'ðŸ“Œ Progression Note: ' : 'ðŸ“Œ Nota de Progreso: '}
+                {isEn ? '📌 Progression Note: ' : '📌 Nota de Progreso: '}
               </span>
               {isEn
                 ? 'All engrams in this course must be completed in order. This score highlights where your mastery produces the highest strategic value for your career.'
-                : 'Todos los engramas de este curso deben completarse en orden. Este puntaje resalta dÃ³nde tu maestrÃ­a genera el mayor valor estratÃ©gico para tu carrera.'}
+                : 'Todos los engramas de este curso deben completarse en orden. Este puntaje resalta dónde tu maestría genera el mayor valor estratégico para tu carrera.'}
             </div>
 
             <div className="mt-6 flex justify-end">
@@ -980,13 +1033,13 @@ export default function StructuredLearningSectionPage() {
             step={currentStep}
             allSteps={currentSection.Steps}
             sectionId={currentSection.StructuredLearningDocumentSectionId}
+            sourceIllustrations={currentSection.SourceIllustrations}
             personId={personId}
             engramTitle={currentSection.SubchapterTitle || currentSection.ChapterTitle}
             courseLanguage={courseLanguage}
             tier={currentEngramScore?.tier}
             questionType={document.AssessmentQuestionType}
             onComplete={handleStepComplete}
-            onNext={() => goNext(true)}
             isEn={isEn}
             isStudent={learnerProfile?.isStudent ?? false}
             engramSessionId={engramSessionId}
@@ -998,7 +1051,7 @@ export default function StructuredLearningSectionPage() {
             onRegressToTeaching={regressToTeaching}
           />
         ) : (
-          <p className="text-sm text-slate-500">{isEn ? 'No steps yet.' : 'No hay pasos aÃºn.'}</p>
+          <p className="text-sm text-slate-500">{isEn ? 'No steps yet.' : 'No hay pasos aún.'}</p>
         )}
       </div>
 
@@ -1018,7 +1071,7 @@ export default function StructuredLearningSectionPage() {
           className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isLastStep && !nextSection
-            ? (isEn ? 'Finish Lesson' : 'Finalizar LecciÃ³n')
+            ? (isEn ? 'Finish Lesson' : 'Finalizar Lección')
             : (isEn ? 'Next' : 'Siguiente')}{' '}
           <ArrowLeft className="h-4 w-4 rotate-180" />
         </button>
@@ -1091,13 +1144,13 @@ function StepContent({
   step,
   allSteps: _allSteps,
   sectionId,
+  sourceIllustrations,
   personId,
   engramTitle,
   courseLanguage,
   tier,
   questionType,
   onComplete,
-  onNext,
   isEn,
   isStudent,
   engramSessionId,
@@ -1111,13 +1164,13 @@ function StepContent({
   step: StructuredLearningStepDetail;
   allSteps?: StructuredLearningStepDetail[];
   sectionId: string;
+  sourceIllustrations?: StructuredLearningSourceIllustration[];
   personId: string;
   engramTitle?: string;
   courseLanguage?: 'es' | 'en';
   tier?: string;
   questionType: string;
   onComplete: () => void;
-  onNext?: () => void;
   isEn: boolean;
   isStudent: boolean;
   engramSessionId?: string;
@@ -1138,10 +1191,11 @@ function StepContent({
   // Every Teaching step should open directly on the recorded lecture/scene
   // player tab (2026-11-09) — it's the primary content; "Videos" (a separate,
   // optional pre-lecture clip set) and "Q&A" are secondary, opt-in tabs.
-  const [teachingSubStep, setTeachingSubStep] = useState<'listen' | 'videos' | 'qa'>('listen');
-  const [qaMode, setQaMode] = useState<'voice' | 'text'>(enableQaProfessorVoice ? 'voice' : 'text');
+  const [teachingSubStep, setTeachingSubStep] = useState<'listen' | 'videos'>('listen');
   const [isAudioFinished, setIsAudioFinished] = useState(false);
   const [audioProgressPercent, setAudioProgressPercent] = useState(0);
+  const [teachingQaModalOpen, setTeachingQaModalOpen] = useState(false);
+  const [askImageIllustrationId, setAskImageIllustrationId] = useState<string | null>(null);
 
   const [publishedVideos, setPublishedVideos] = useState<StructuredLearningSectionVideo[]>([]);
   const [watchedVideoIds, setWatchedVideoIds] = useState<Set<string>>(new Set());
@@ -1199,26 +1253,13 @@ function StepContent({
     ? (scenesForPlayer[activeSceneIndex]?.Text || step.Content)
     : step.Content;
 
-  // Real source-document image(s) (2026-11-03) — the actual figure(s) extracted
-  // from the HumanOS process document for this Engram, shown alongside the
-  // professor's own generated illustration/scenes (never replacing them).
-  const sourceImageIds = useMemo(() => {
-    if (step.StepType !== 'Teaching' || !step.StepDataJson) return [];
-    try {
-      const parsed = JSON.parse(step.StepDataJson) as { SourceImageIds?: string[] };
-      return parsed.SourceImageIds ?? [];
-    } catch {
-      return [];
-    }
-  }, [step.StepType, step.StepDataJson]);
 
   // Mirrors the reachability of the ternary's final/"listen" branch below: the
-  // QA and Videos branches render their own full layouts, so the sticky-image
-  // + scrolling-text grid only applies when neither of those matches (this is
+  // Videos branch renders its own full layout, so the sticky-image
+  // + scrolling-text grid only applies when it doesn't match (this is
   // also true whenever hasVideos is false, even if teachingSubStep is still
   // its default 'videos' value — there's no Videos tab to show in that case).
   const reachesListenFragment =
-    !(step.StepType === 'Teaching' && teachingSubStep === 'qa' && showQaProfessorStep) &&
     !(step.StepType === 'Teaching' && teachingSubStep === 'videos' && hasVideos);
   // Keeps the lesson illustration pinned in view (sticky, left column) while the
   // lecture text scrolls independently on the right — only for the no-scenes
@@ -1227,24 +1268,56 @@ function StepContent({
   const isListenLayout = step.StepType === 'Teaching' && !hasScenes && reachesListenFragment;
 
   const canGoToListen = areVideosFinished;
-  // Q&A unlocks as soon as the recorded lecture tab is reached â€” no need
-  // to wait for the audio to finish playing.
-  const canGoToQa = canGoToListen;
 
   useEffect(() => {
     if (step.StepType !== 'Teaching') return;
     const audioDone = !hasAudio || hasScenes || isAudioFinished;
     const videosDone = !hasVideos || areVideosFinished;
-    if ((audioDone && videosDone) || teachingSubStep === 'qa') {
+    if (audioDone && videosDone) {
       onComplete();
     }
-  }, [step.StepType, hasAudio, hasScenes, isAudioFinished, hasVideos, areVideosFinished, teachingSubStep, onComplete]);
+  }, [step.StepType, hasAudio, hasScenes, isAudioFinished, hasVideos, areVideosFinished, onComplete]);
 
   const audioCacheKey = `${step.StepDataJson?.length || 0}_${step.Content.length}`;
   const audioUrl = `http://localhost:7071/api/studio/structured-learning/sections/${sectionId}/audio?v=${encodeURIComponent(audioCacheKey)}`;
+  const stepIllustrationId = useMemo(() => {
+    if (!step.StepDataJson) return '';
+    try {
+      return (JSON.parse(step.StepDataJson) as { IllustrationId?: string }).IllustrationId ?? '';
+    } catch {
+      return '';
+    }
+  }, [step.StepDataJson]);
 
   return (
     <div className="space-y-4">
+      {teachingQaModalOpen && (
+        <TeachingQaModal
+          illustrationId={stepIllustrationId || null}
+          lessonText={step.Content}
+          audioUrl={hasAudio ? audioUrl : undefined}
+          structuredLearningSectionStepId={step.StructuredLearningSectionStepId}
+          enableVoice={enableQaProfessorVoice}
+          personId={personId}
+          isEn={isEn}
+          engramSessionId={engramSessionId}
+          onClose={() => setTeachingQaModalOpen(false)}
+        />
+      )}
+      {askImageIllustrationId && (() => {
+        const illus = (sourceIllustrations ?? []).find((s) => s.StructuredLearningIllustrationId === askImageIllustrationId);
+        return (
+          <ImageQaModal
+            illustrationId={askImageIllustrationId}
+            explanationText={illus?.AiExplanationText ?? ''}
+            citations={illus?.AiExplanationCitations}
+            hasExplanationAudio={illus?.HasExplanationAudio}
+            personId={personId}
+            isEn={isEn}
+            onClose={() => setAskImageIllustrationId(null)}
+          />
+        );
+      })()}
       {step.StepType === 'Teaching' && !hasScenes && !reachesListenFragment && (
         <StepIllustration stepDataJson={step.StepDataJson} />
       )}
@@ -1271,154 +1344,30 @@ function StepContent({
             disabled={!canGoToListen}
             onClick={() => {
               if (!canGoToListen) return;
+              if (teachingSubStep === 'listen' && showQaProfessorStep) {
+                setTeachingQaModalOpen(true);
+                return;
+              }
               setTeachingSubStep('listen');
             }}
-            title={!canGoToListen ? (isEn ? 'Watch all videos first' : 'Mira todos los videos primero') : undefined}
+            title={!canGoToListen ? (isEn ? 'Watch all videos first' : 'Mira todos los videos primero') : (teachingSubStep === 'listen' && showQaProfessorStep ? (isEn ? 'Talk to Your Professor' : 'Habla con tu Profesor') : undefined)}
             className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all ${
               teachingSubStep === 'listen'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25'
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
                 : !canGoToListen
                 ? 'cursor-not-allowed opacity-40 text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02]'
                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05]'
             }`}
           >
             {!canGoToListen ? <Lock className="h-4 w-4 text-amber-500" /> : <Headphones className="h-4 w-4" />}
-            <span>{isEn ? (hasVideos ? '2. Recorded Lecture & Whiteboard' : '1. Recorded Lecture & Whiteboard') : (hasVideos ? '2. Clase Grabada y Pizarra' : '1. Clase Grabada y Pizarra')}</span>
+            <span>{isEn ? (hasVideos ? '2. Talk to Your Professor' : '1. Talk to Your Professor') : (hasVideos ? '2. Habla con tu Profesor' : '1. Habla con tu Profesor')}</span>
             {hasAudio && isAudioFinished && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 ml-1" />}
+            {teachingSubStep === 'listen' && showQaProfessorStep && <Bot className="h-3.5 w-3.5 ml-1 opacity-90" />}
           </button>
-
-          {showQaProfessorStep && (
-            <button
-              type="button"
-              disabled={!canGoToQa}
-              onClick={() => {
-                if (!canGoToQa) return;
-                setTeachingSubStep('qa');
-              }}
-              title={!canGoToQa ? (isEn ? 'Watch all videos first' : 'Mira todos los videos primero') : undefined}
-              className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all ${
-                teachingSubStep === 'qa'
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25'
-                  : !canGoToQa
-                  ? 'cursor-not-allowed opacity-40 text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02]'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05]'
-              }`}
-            >
-              {!canGoToQa ? <Lock className="h-4 w-4 text-amber-500" /> : <Bot className="h-4 w-4 text-indigo-400" />}
-              <span>{isEn ? (hasVideos ? '3. Q&A with Professor' : '2. Q&A with Professor') : (hasVideos ? '3. Q&A con Profesor' : '2. Q&A con Profesor')}</span>
-            </button>
-          )}
         </div>
       )}
 
-      {step.StepType === 'Teaching' && teachingSubStep === 'qa' && showQaProfessorStep ? (
-        <div className="space-y-4 animate-fade-in">
-          <div className="rounded-3xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/50 p-6 shadow-xl dark:border-indigo-500/30 dark:bg-gradient-to-br dark:from-indigo-500/10 dark:via-slate-950/40 dark:to-violet-500/10">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                <Bot className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {enableQaProfessorVoice
-                    ? (isEn ? 'Interactive Voice Q&A with Professor' : 'Q&A por Voz con el Profesor')
-                    : (isEn ? 'Q&A with Professor' : 'Q&A con el Profesor')}
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {isEn
-                    ? 'Ask questions aloud about the recorded lecture, explore edge cases, or ask for concrete examples.'
-                    : 'Haz preguntas en voz alta sobre la clase grabada, casos extremos o pide ejemplos concretos.'}
-                </p>
-              </div>
-            </div>
-
-            {enableQaProfessorVoice && (
-            <div className="flex gap-2 mb-4">
-              <button
-                type="button"
-                onClick={() => setQaMode('voice')}
-                className={`flex-1 rounded-xl py-2 text-xs font-semibold transition-all ${
-                  qaMode === 'voice'
-                    ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/20'
-                    : 'border border-indigo-200 text-slate-600 hover:bg-indigo-50 dark:border-indigo-500/20 dark:text-slate-300 dark:hover:bg-indigo-500/10'
-                }`}
-              >
-                {isEn ? 'Voice Professor' : 'Profesor de Voz'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setQaMode('text')}
-                className={`flex-1 rounded-xl py-2 text-xs font-semibold transition-all ${
-                  qaMode === 'text'
-                    ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/20'
-                    : 'border border-indigo-200 text-slate-600 hover:bg-indigo-50 dark:border-indigo-500/20 dark:text-slate-300 dark:hover:bg-indigo-500/10'
-                }`}
-              >
-                {isEn ? 'Text Professor' : 'Profesor de Texto'}
-              </button>
-            </div>
-            )}
-
-            {enableQaProfessorVoice && qaMode === 'voice' ? (
-              <VoiceTutorAgent
-                structuredLearningSectionStepId={step.StructuredLearningSectionStepId}
-                personId={personId}
-                startLabel={isEn ? 'Start Q&A with Professor' : 'Iniciar Q&A con el Profesor'}
-                isQaMode={true}
-                autoConnect={true}
-                engramSessionId={engramSessionId}
-              />
-            ) : (
-              <ProfessorTextChat
-                structuredLearningSectionStepId={step.StructuredLearningSectionStepId}
-                personId={personId}
-                isEn={isEn}
-                engramSessionId={engramSessionId}
-              />
-            )}
-
-            <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-500/20 dark:bg-indigo-500/[0.05]">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                {isEn ? 'No more questions? You can continue directly to the next step.' : 'Â¿Sin preguntas? Puedes continuar directamente al siguiente paso.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  onComplete();
-                  onNext?.();
-                }}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-              >
-                <span>{isEn ? 'Continue to Next Step' : 'Continuar al siguiente paso'}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={() => setTeachingSubStep('listen')}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{isEn ? 'Back to Lecture' : 'Volver a Clase'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onComplete();
-                onNext?.();
-              }}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            >
-              <span>{isEn ? 'Continue to Next Step' : 'Continuar al siguiente paso'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      ) : step.StepType === 'Teaching' && teachingSubStep === 'videos' && hasVideos ? (
+      {step.StepType === 'Teaching' && teachingSubStep === 'videos' && hasVideos ? (
         <div className="space-y-4 animate-fade-in">
           <div className="overflow-hidden rounded-3xl border border-sky-300 bg-sky-50/50 p-6 shadow-xl dark:border-sky-500/30 dark:bg-slate-950/40">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 border-b border-slate-200 dark:border-white/10 pb-4">
@@ -1428,10 +1377,10 @@ function StepContent({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    {isEn ? 'Lesson Video Clips' : 'Clips de Video de la LecciÃ³n'}
+                    {isEn ? 'Lesson Video Clips' : 'Clips de Video de la Lección'}
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    {isEn ? 'Watch the generated pedagogical videos in order.' : 'Mira los videos pedagÃ³gicos en orden.'}
+                    {isEn ? 'Watch the generated pedagogical videos in order.' : 'Mira los videos pedagógicos en orden.'}
                   </p>
                 </div>
               </div>
@@ -1447,7 +1396,7 @@ function StepContent({
               </div>
             </div>
 
-            {/* Video cards â€” all clips shown at once so it's clear there's more than one. */}
+            {/* Video cards — all clips shown at once so it's clear there's more than one. */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {publishedVideos.map((v, i) => {
                 const isWatched = watchedVideoIds.has(v.IllustrationId);
@@ -1537,27 +1486,9 @@ function StepContent({
                 setIsAudioFinished(true);
                 setAudioProgressPercent(100);
               }}
-              onContinue={() => setTeachingSubStep('qa')}
+              onContinue={() => setTeachingQaModalOpen(true)}
               showContinue={showQaProfessorStep}
             />
-          )}
-
-          {step.StepType === 'Teaching' && !teachingShowsVideo && sourceImageIds.length > 0 && (
-            <div className="mt-4 space-y-2 rounded-2xl border border-amber-300 bg-amber-50/70 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
-              <span className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                {isEn ? 'Real figure(s) from the source document' : 'Figura(s) real(es) del documento fuente'}
-              </span>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {sourceImageIds.map((id, i) => (
-                  <ZoomableIllustration
-                    key={id}
-                    illustrationId={id}
-                    alt={`${isEn ? 'Source figure' : 'Figura fuente'} ${i + 1}`}
-                    className="h-auto max-h-64 w-full rounded-xl object-contain bg-slate-100 dark:bg-black/20"
-                  />
-                ))}
-              </div>
-            </div>
           )}
 
           <div className={isListenLayout ? 'md:grid md:grid-cols-2 md:items-start md:gap-6' : undefined}>
@@ -1566,7 +1497,70 @@ function StepContent({
               <StepIllustration
                 stepDataJson={step.StepDataJson}
                 className="h-64 sm:h-80 md:h-[32rem] w-full rounded-xl bg-slate-950/50 object-contain object-center"
+                onImageClick={step.StepType === 'Teaching' && showQaProfessorStep ? () => setTeachingQaModalOpen(true) : undefined}
               />
+              {step.StepType === 'Teaching' && !teachingShowsVideo && (sourceIllustrations?.length ?? 0) > 0 && (
+                <div className="mt-4 rounded-xl border border-sky-500/20 bg-sky-500/[0.06] p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                    <Camera className="h-4 w-4 text-sky-500 dark:text-sky-400" />
+                    <span>{isEn ? 'Attached images' : 'Imágenes adjuntas'}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-start gap-3">
+                    {(sourceIllustrations ?? []).map((illus, i) => (
+                      <div key={illus.StructuredLearningIllustrationId} className="flex w-56 flex-col gap-1.5">
+                        <ZoomableIllustration
+                          illustrationId={illus.StructuredLearningIllustrationId}
+                          alt={illus.Caption || `${isEn ? 'Source figure' : 'Figura fuente'} ${i + 1}`}
+                          className="h-44 w-full rounded-lg border border-black/10 object-cover dark:border-white/10"
+                        />
+                        {illus.IsExplainedByAi && illus.AiExplanationText && (
+                          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] p-1.5">
+                            <p className="max-h-16 overflow-y-auto whitespace-pre-line text-[10px] leading-snug text-slate-700 dark:text-slate-200">
+                              {illus.AiExplanationText}
+                            </p>
+                            {illus.HasExplanationAudio && (
+                              <CompactAudioPlayer
+                                className="mt-1"
+                                src={apiImageUrl(`/studio/structured-learning/source-frames/${illus.StructuredLearningIllustrationId}/explanation-audio`)}
+                              />
+                            )}
+                            {illus.AiExplanationCitations && illus.AiExplanationCitations.length > 0 && (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {illus.AiExplanationCitations.slice(0, 3).map((url, ci) => {
+                                  try {
+                                    const host = new URL(url).hostname.replace(/^www\./, '');
+                                    return (
+                                      <a
+                                        key={ci}
+                                        href={url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={url}
+                                        className="rounded bg-indigo-500/15 px-1 py-0.5 text-[9px] text-indigo-700 hover:bg-indigo-500/25 hover:underline dark:text-indigo-300"
+                                      >
+                                        🔗 {host}
+                                      </a>
+                                    );
+                                  } catch {
+                                    return null;
+                                  }
+                                })}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setAskImageIllustrationId(illus.StructuredLearningIllustrationId)}
+                              className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
+                            >
+                              <Sparkles className="h-3 w-3" /> {isEn ? 'Ask about this image' : 'Pregunta sobre esta imagen'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <div className="min-w-0 space-y-4">
@@ -1609,7 +1603,7 @@ function StepContent({
                   setAudioProgressPercent(100);
                 }}
               >
-                {isEn ? 'Your browser does not support audio playback.' : 'Tu navegador no soporta reproducciÃ³n de audio.'}
+                {isEn ? 'Your browser does not support audio playback.' : 'Tu navegador no soporta reproducción de audio.'}
               </audio>
               <div className="flex items-center justify-between pt-1 text-xs text-slate-500 dark:text-slate-400 border-t border-emerald-200 dark:border-emerald-500/20">
                 {isAudioFinished ? (
@@ -1624,10 +1618,10 @@ function StepContent({
                 {showQaProfessorStep && (
                   <button
                     type="button"
-                    onClick={() => setTeachingSubStep('qa')}
+                    onClick={() => setTeachingQaModalOpen(true)}
                     className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
                   >
-                    <span>{isEn ? 'Go to Q&A' : 'Ir a Q&A'}</span>
+                    <span>{isEn ? 'Talk to Your Professor' : 'Habla con tu Profesor'}</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
@@ -1665,11 +1659,11 @@ function StepContent({
                     {showQaProfessorStep && (
                       <button
                         type="button"
-                        onClick={() => setTeachingSubStep('qa')}
-                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                        onClick={() => setTeachingQaModalOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-blue-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
                       >
                         <MessageSquareText className="h-4 w-4" />
-                        <span>{isEn ? 'Ask Professor (Q&A)' : 'Preguntar al Profesor'}</span>
+                        <span>{isEn ? 'Talk to Your Professor' : 'Habla con tu Profesor'}</span>
                       </button>
                     )}
                   </div>
@@ -1788,7 +1782,7 @@ function cleanEngramContent(raw: string): string {
   if (!raw) return '';
   return raw
     .replace(/^ContractVersion:\s*[^\n]+\s*/i, '')
-    .replace(/\[(?:Descripci[Ã³o]n\s+de\s+imagen|Image\s+description)[^\]]*\]/gi, '')
+    .replace(/\[(?:Descripci[óo]n\s+de\s+imagen|Image\s+description)[^\]]*\]/gi, '')
     .replace(/(?:^|\n)#{0,6}\s*(?:\d+\.\s*)?D?ETAILED\s+DESCRIPTION:?[\s\S]*?(?=(?:\n#{1,6}\s+[^\n]+|\n\[(?:Descripci|Image)|$))/gi, '')
     .replace(/(?:^|\n)#{0,6}\s*(?:\d+\.\s*)?VERBATIM\s+TRANSCRIPTION:?\s*/gi, '\n')
     .replace(/#{0,6}\s*(?:\d+\.\s*)?D?ETAILED\s+DESCRIPTION:?\s*/gi, '')
@@ -1799,7 +1793,7 @@ function normalizeRichBlocks(content: string): string[] {
   const cleaned = cleanEngramContent(content);
   const normalized = cleaned
     .replace(/\r\n/g, '\n')
-    .replace(/\s+â€¢\s+/g, '\nâ€¢ ')
+    .replace(/\s+•\s+/g, '\n• ')
     .replace(/\s+(Why this matters)\s+/gi, '\n\n$1\n')
     .replace(/\s+(Next, connect)\s+/gi, '\n\n$1 ')
     .replace(/\s+(Foundations of AI:|What is generative AI\?|AI value also comes from other capabilities:|Responsible AI means)/g, '\n\n$1');
@@ -1996,7 +1990,7 @@ function SyncedLectureScenePlayer({
   );
 }
 
-function StepIllustration({ stepDataJson, className }: { stepDataJson: string | null; className?: string }) {
+function StepIllustration({ stepDataJson, className, onImageClick }: { stepDataJson: string | null; className?: string; onImageClick?: () => void }) {
   if (!stepDataJson) return null;
   let illustrationId: string | null = null;
   try {
@@ -2011,6 +2005,7 @@ function StepIllustration({ stepDataJson, className }: { stepDataJson: string | 
       illustrationId={illustrationId}
       alt=""
       className={className ?? 'h-72 w-full rounded-xl bg-slate-950/50 object-contain object-center'}
+      onImageClick={onImageClick}
     />
   );
 }
@@ -2041,7 +2036,7 @@ async function downloadImageFile(url: string, filename = 'lesson-illustration.pn
 
 /** Like ZoomableIllustration but for images served by an arbitrary absolute URL
  * (e.g. the CQI Type 6 example images), not an internal illustrationId. */
-function ZoomableIllustration({ illustrationId, alt, className }: { illustrationId: string; alt: string; className: string }) {
+function ZoomableIllustration({ illustrationId, alt, className, onImageClick }: { illustrationId: string; alt: string; className: string; onImageClick?: () => void }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -2060,7 +2055,7 @@ function ZoomableIllustration({ illustrationId, alt, className }: { illustration
     <div className="group relative block w-full">
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => (onImageClick ? onImageClick() : setOpen(true))}
         className="block w-full cursor-zoom-in"
         aria-label="Enlarge image"
       >
@@ -2190,7 +2185,7 @@ function DeepDiveQuiz({
               <div key={id} className="space-y-1">
                 <ZoomableIllustration
                   illustrationId={id}
-                  alt={`${freeCard.Title} â€” step ${i + 1}`}
+                  alt={`${freeCard.Title} — step ${i + 1}`}
                   className="h-auto max-h-48 w-full rounded-xl object-contain bg-slate-100 dark:bg-black/20"
                 />
                 <p className="text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">Step {i + 1}</p>
@@ -2398,7 +2393,7 @@ function RecallPractice({
   if (complete) {
     return (
       <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-        <CheckCircle2 className="h-4 w-4" /> {isEn ? 'Recall completed! Great work.' : 'Â¡EvocaciÃ³n completada! Excelente trabajo.'}
+        <CheckCircle2 className="h-4 w-4" /> {isEn ? 'Recall completed! Great work.' : '¡Evocación completada! Excelente trabajo.'}
       </div>
     );
   }
@@ -2406,7 +2401,7 @@ function RecallPractice({
   if (!question) {
     return (
       <div className="flex items-center gap-2 p-4 text-xs text-slate-400">
-        <Loader2 className="h-4 w-4 animate-spin" /> {isEn ? 'Preparing active recall question...' : 'Preparando pregunta de evocaciÃ³n...'}
+        <Loader2 className="h-4 w-4 animate-spin" /> {isEn ? 'Preparing active recall question...' : 'Preparando pregunta de evocación...'}
       </div>
     );
   }
@@ -2428,7 +2423,7 @@ function RecallPractice({
         </span>
       </div>
       {lastMastered === true && (
-        <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">{isEn ? 'âœ“ Great explanation!' : 'âœ“ Â¡Excelente explicaciÃ³n!'}</p>
+        <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">{isEn ? '✓ Great explanation!' : '✓ ¡Excelente explicación!'}</p>
       )}
       {lastMastered === false && (
         <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
@@ -2452,7 +2447,7 @@ function RecallPractice({
         className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-fuchsia-500/20 transition hover:brightness-110 disabled:opacity-50"
       >
         {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        {isEn ? 'Submit Explanation' : 'Enviar ExplicaciÃ³n'}
+        {isEn ? 'Submit Explanation' : 'Enviar Explicación'}
       </button>
     </div>
   );
@@ -2583,7 +2578,7 @@ function AssessmentPractice({
   if (round === undefined) {
     return (
       <div className="flex items-center gap-2 p-4 text-xs text-slate-400">
-        <Loader2 className="h-4 w-4 animate-spin" /> {isEn ? 'Loading assessment...' : 'Cargando evaluaciÃ³n...'}
+        <Loader2 className="h-4 w-4 animate-spin" /> {isEn ? 'Loading assessment...' : 'Cargando evaluación...'}
       </div>
     );
   }
@@ -2597,7 +2592,7 @@ function AssessmentPractice({
         className="mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
       >
         {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
-        {isEn ? 'Start Assessment' : 'Iniciar EvaluaciÃ³n'}
+        {isEn ? 'Start Assessment' : 'Iniciar Evaluación'}
       </button>
     );
   }
@@ -2613,17 +2608,17 @@ function AssessmentPractice({
       >
         <p className="font-semibold">
           {passed
-            ? (isEn ? 'Assessment Passed! Engram Mastered.' : 'Â¡EvaluaciÃ³n Aprobada! Engrama Dominado.')
-            : (isEn ? 'Assessment not passed. You can retry.' : 'EvaluaciÃ³n no aprobada. Puedes intentarlo de nuevo.')}
+            ? (isEn ? 'Assessment Passed! Engram Mastered.' : '¡Evaluación Aprobada! Engrama Dominado.')
+            : (isEn ? 'Assessment not passed. You can retry.' : 'Evaluación no aprobada. Puedes intentarlo de nuevo.')}
         </p>
         {(roundResult?.FinalScore ?? round.FinalScore) != null && (
           <p className="mt-0.5 text-xs">
-            {isEn ? 'Final Score' : 'PuntuaciÃ³n Final'}: {roundResult?.FinalScore ?? round.FinalScore}%
+            {isEn ? 'Final Score' : 'Puntuación Final'}: {roundResult?.FinalScore ?? round.FinalScore}%
           </p>
         )}
         {passed && (
           <button type="button" onClick={handleStart} className="mt-2 text-xs font-medium underline">
-            {isEn ? 'Retake Assessment' : 'Repetir EvaluaciÃ³n'}
+            {isEn ? 'Retake Assessment' : 'Repetir Evaluación'}
           </button>
         )}
 

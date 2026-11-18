@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Azure.Storage.Blobs;
@@ -124,6 +125,91 @@ public sealed class ProcessDocumentStorageService : IProcessDocumentStorageServi
         var blobClient = containerClient.GetBlobClient(blobPath);
         var download = await blobClient.DownloadStreamingAsync(cancellationToken: cancellationToken);
         return download.Value.Content;
+    }
+
+    /// <summary>Downloads the original PDF exactly as uploaded by HR, for the "compare original vs.
+    /// enriched" link in the version-history panel.</summary>
+    public async Task<Stream> DownloadSourcePdfAsync(
+        string organizationId,
+        string storagePath,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        var prefix = containerClient.Name + "/";
+        var blobPath = storagePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? storagePath[prefix.Length..]
+            : storagePath;
+        var blobClient = containerClient.GetBlobClient(blobPath);
+        var download = await blobClient.DownloadStreamingAsync(cancellationToken: cancellationToken);
+        return download.Value.Content;
+    }
+
+    /// <summary>Copies the CURRENT source PDF into a never-overwritten version-labeled path
+    /// (process-documents/{documentId}/source-archive/{versionLabel}.pdf) before it gets replaced by a
+    /// newer upload. Returns false if there is no current source PDF (e.g. draft never had one).</summary>
+    public async Task<bool> ArchiveSourcePdfAsync(
+        string organizationId,
+        string documentId,
+        string versionLabel,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        var sourcePrefix = $"process-documents/{documentId}/source/";
+        string? sourceBlobName = null;
+        await foreach (var item in containerClient.GetBlobsAsync(prefix: sourcePrefix, cancellationToken: cancellationToken))
+        {
+            sourceBlobName = item.Name;
+            break;
+        }
+
+        if (sourceBlobName == null)
+        {
+            return false;
+        }
+
+        var sourceBlobClient = containerClient.GetBlobClient(sourceBlobName);
+        var download = await sourceBlobClient.DownloadStreamingAsync(cancellationToken: cancellationToken);
+
+        var safeVersionLabel = SanitizeVersionLabelForBlobPath(versionLabel);
+        var destBlobPath = $"process-documents/{documentId}/source-archive/{safeVersionLabel}.pdf";
+        var destBlobClient = containerClient.GetBlobClient(destBlobPath);
+        await destBlobClient.UploadAsync(
+            download.Value.Content,
+            new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = "application/pdf" }
+            },
+            cancellationToken);
+
+        return true;
+    }
+
+    /// <summary>Downloads an archived version's original source PDF (saved by ArchiveSourcePdfAsync).
+    /// Returns null if nothing was archived for that version label.</summary>
+    public async Task<Stream?> DownloadArchivedSourcePdfAsync(
+        string organizationId,
+        string documentId,
+        string versionLabel,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        var safeVersionLabel = SanitizeVersionLabelForBlobPath(versionLabel);
+        var blobPath = $"process-documents/{documentId}/source-archive/{safeVersionLabel}.pdf";
+        var blobClient = containerClient.GetBlobClient(blobPath);
+
+        if (!await blobClient.ExistsAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        var download = await blobClient.DownloadStreamingAsync(cancellationToken: cancellationToken);
+        return download.Value.Content;
+    }
+
+    private static string SanitizeVersionLabelForBlobPath(string versionLabel)
+    {
+        var sanitized = versionLabel.Replace("/", "-").Replace("\\", "-").Trim();
+        return string.IsNullOrWhiteSpace(sanitized) ? "unknown" : sanitized;
     }
 
     public async Task<string> UploadEnrichedPdfAsync(
@@ -278,6 +364,217 @@ public sealed class ProcessDocumentStorageService : IProcessDocumentStorageServi
         return JsonSerializer.Deserialize<ProcessDocumentStructure>(download.Value.Content, JsonOptions);
     }
 
+    public async Task<string> ArchiveStructuredVersionAsync(
+        string organizationId,
+        string documentId,
+        string versionLabel,
+        ProcessDocumentStructure structuredResult,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        await containerClient.CreateIfNotExistsAsync(
+            PublicAccessType.None,
+            cancellationToken: cancellationToken);
+
+        var safeVersionLabel = string.IsNullOrWhiteSpace(versionLabel) ? "unknown" : versionLabel.Replace('/', '-');
+        var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ");
+        var blobName = $"v{safeVersionLabel}-{timestamp}.json";
+        var blobPath = $"process-documents/{documentId}/structured/versions/{blobName}";
+        var blobClient = containerClient.GetBlobClient(blobPath);
+
+        var json = JsonSerializer.Serialize(structuredResult, JsonOptions);
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+
+        await blobClient.UploadAsync(
+            stream,
+            new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json; charset=utf-8" }
+            },
+            cancellationToken);
+
+        return blobName;
+    }
+
+    public async Task<List<Contracts.ProcessDocuments.ProcessDocumentVersionSummary>> ListArchivedVersionsAsync(
+        string organizationId,
+        string documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new List<Contracts.ProcessDocuments.ProcessDocumentVersionSummary>();
+        if (!IsConfigured) return results;
+
+        var containerClient = GetContainerClient(organizationId);
+        if (!await containerClient.ExistsAsync(cancellationToken))
+        {
+            return results;
+        }
+
+        var prefix = $"process-documents/{documentId}/structured/versions/";
+        await foreach (var blobItem in containerClient.GetBlobsAsync(prefix: prefix, cancellationToken: cancellationToken))
+        {
+            var blobName = blobItem.Name[prefix.Length..];
+            var archivedAt = blobItem.Properties.LastModified ?? DateTimeOffset.UtcNow;
+            var versionLabel = blobName;
+            var dashIndex = blobName.IndexOf('-');
+            if (dashIndex > 0 && blobName.StartsWith('v'))
+            {
+                versionLabel = blobName[1..dashIndex];
+            }
+
+            results.Add(new Contracts.ProcessDocuments.ProcessDocumentVersionSummary
+            {
+                BlobName = blobName,
+                VersionLabel = versionLabel,
+                ArchivedAtUtc = archivedAt,
+            });
+        }
+
+        return results.OrderByDescending(r => r.ArchivedAtUtc).ToList();
+    }
+
+    public async Task DeleteArchivedVersionAsync(
+        string organizationId,
+        string documentId,
+        string blobName,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        var safeBlobName = Path.GetFileName(blobName); // prevent path traversal
+        var blobPath = $"process-documents/{documentId}/structured/versions/{safeBlobName}";
+        await containerClient.GetBlobClient(blobPath).DeleteIfExistsAsync(cancellationToken: cancellationToken);
+    }
+
+    public async Task DeleteArchivedSourcePdfAsync(
+        string organizationId,
+        string documentId,
+        string versionLabel,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        var safeVersionLabel = SanitizeVersionLabelForBlobPath(versionLabel);
+        var blobPath = $"process-documents/{documentId}/source-archive/{safeVersionLabel}.pdf";
+        await containerClient.GetBlobClient(blobPath).DeleteIfExistsAsync(cancellationToken: cancellationToken);
+    }
+
+    public async Task DeleteVersionDiffsByToVersionAsync(
+        string organizationId,
+        string documentId,
+        string toVersion,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        if (!await containerClient.ExistsAsync(cancellationToken))
+        {
+            return;
+        }
+
+        var prefix = $"process-documents/{documentId}/structured/version-diffs/";
+        var safeTo = string.IsNullOrWhiteSpace(toVersion) ? "unknown" : toVersion.Replace('/', '-');
+        var matchSuffix = $"-to-{safeTo}-";
+        await foreach (var blobItem in containerClient.GetBlobsAsync(prefix: prefix, cancellationToken: cancellationToken))
+        {
+            var blobName = blobItem.Name[prefix.Length..];
+            if (blobName.Contains(matchSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                await containerClient.GetBlobClient(blobItem.Name).DeleteIfExistsAsync(cancellationToken: cancellationToken);
+            }
+        }
+    }
+
+    public async Task<ProcessDocumentStructure?> GetArchivedVersionAsync(
+        string organizationId,
+        string documentId,
+        string blobName,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) return null;
+
+        var containerClient = GetContainerClient(organizationId);
+        var safeBlobName = Path.GetFileName(blobName); // prevent path traversal
+        var blobPath = $"process-documents/{documentId}/structured/versions/{safeBlobName}";
+        var blobClient = containerClient.GetBlobClient(blobPath);
+
+        if (!await blobClient.ExistsAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        var download = await blobClient.DownloadContentAsync(cancellationToken);
+        return JsonSerializer.Deserialize<ProcessDocumentStructure>(download.Value.Content, JsonOptions);
+    }
+
+    public async Task<string> SaveVersionDiffAsync(
+        string organizationId,
+        string documentId,
+        string fromVersion,
+        string toVersion,
+        List<ProcessVersionStepChange> changes,
+        CancellationToken cancellationToken = default)
+    {
+        var containerClient = GetContainerClient(organizationId);
+        await containerClient.CreateIfNotExistsAsync(
+            PublicAccessType.None,
+            cancellationToken: cancellationToken);
+
+        var safeFrom = string.IsNullOrWhiteSpace(fromVersion) ? "unknown" : fromVersion.Replace('/', '-');
+        var safeTo = string.IsNullOrWhiteSpace(toVersion) ? "unknown" : toVersion.Replace('/', '-');
+        var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ");
+        var blobName = $"{safeFrom}-to-{safeTo}-{timestamp}.json";
+        var blobPath = $"process-documents/{documentId}/structured/version-diffs/{blobName}";
+        var blobClient = containerClient.GetBlobClient(blobPath);
+
+        var record = new ProcessDocumentVersionDiffRecord
+        {
+            FromVersion = fromVersion,
+            ToVersion = toVersion,
+            ArchivedAtUtc = DateTimeOffset.UtcNow,
+            Changes = changes,
+        };
+
+        var json = JsonSerializer.Serialize(record, JsonOptions);
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+
+        await blobClient.UploadAsync(
+            stream,
+            new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json; charset=utf-8" }
+            },
+            cancellationToken);
+
+        return blobName;
+    }
+
+    public async Task<List<ProcessDocumentVersionDiffRecord>> ListVersionDiffsAsync(
+        string organizationId,
+        string documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new List<ProcessDocumentVersionDiffRecord>();
+        if (!IsConfigured) return results;
+
+        var containerClient = GetContainerClient(organizationId);
+        if (!await containerClient.ExistsAsync(cancellationToken))
+        {
+            return results;
+        }
+
+        var prefix = $"process-documents/{documentId}/structured/version-diffs/";
+        await foreach (var blobItem in containerClient.GetBlobsAsync(prefix: prefix, cancellationToken: cancellationToken))
+        {
+            var blobClient = containerClient.GetBlobClient(blobItem.Name);
+            var download = await blobClient.DownloadContentAsync(cancellationToken);
+            var record = JsonSerializer.Deserialize<ProcessDocumentVersionDiffRecord>(download.Value.Content, JsonOptions);
+            if (record != null)
+            {
+                results.Add(record);
+            }
+        }
+
+        return results.OrderByDescending(r => r.ArchivedAtUtc).ToList();
+    }
+
     public async Task<bool> HasDocumentAsync(
         string organizationId,
         string documentId,
@@ -345,5 +642,60 @@ public sealed class ProcessDocumentStorageService : IProcessDocumentStorageServi
 
         var download = await blobClient.DownloadContentAsync(cancellationToken);
         return JsonSerializer.Deserialize<EmployeeStepLearningAssignmentResponse>(download.Value.Content, JsonOptions);
+    }
+
+    public async Task<int> DeleteDocumentBlobsAsync(
+        string organizationId,
+        string documentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) return 0;
+
+        var containerClient = GetContainerClient(organizationId);
+        var prefix = $"process-documents/{documentId}/";
+        var deleted = 0;
+
+        // This storage account has a hierarchical namespace (ADLS Gen2): deleting a "directory" blob entry
+        // before all blobs nested under it are gone fails with 409 DirectoryIsNotEmpty. Delete deepest
+        // paths first (most '/' segments = leaf files), repeating passes until nothing is left or no
+        // progress is made, so directory markers only get deleted once they're actually empty.
+        for (var pass = 0; pass < 10; pass++)
+        {
+            var remaining = new List<string>();
+            await foreach (var blobItem in containerClient.GetBlobsAsync(prefix: prefix, cancellationToken: cancellationToken))
+            {
+                remaining.Add(blobItem.Name);
+            }
+
+            if (remaining.Count == 0)
+            {
+                break;
+            }
+
+            var deletedThisPass = 0;
+            foreach (var blobName in remaining.OrderByDescending(n => n.Count(c => c == '/')))
+            {
+                try
+                {
+                    var response = await containerClient.DeleteBlobIfExistsAsync(blobName, cancellationToken: cancellationToken);
+                    if (response.Value)
+                    {
+                        deleted++;
+                        deletedThisPass++;
+                    }
+                }
+                catch (Azure.RequestFailedException ex) when (ex.ErrorCode == "DirectoryIsNotEmpty")
+                {
+                    // Leave it for a later pass, once its remaining children are deleted.
+                }
+            }
+
+            if (deletedThisPass == 0)
+            {
+                break;
+            }
+        }
+
+        return deleted;
     }
 }

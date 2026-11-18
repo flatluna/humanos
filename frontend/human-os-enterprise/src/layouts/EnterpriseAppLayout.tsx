@@ -6,7 +6,6 @@ import { useMsal } from '@azure/msal-react';
 import { useAuth } from '@/auth/AuthContext';
 import { EnterpriseHeader } from '@/components/layout/EnterpriseHeader';
 import { EnterpriseSidebar } from '@/components/navigation/EnterpriseSidebar';
-import { AgentPanel } from '@/components/agent/AgentPanel';
 import { AccessDenied } from '@/components/AccessDenied';
 
 const REDIRECT_GUARD_KEY = 'humanos.enterprise.loginRedirect.startedAt';
@@ -95,8 +94,6 @@ export function EnterpriseAppLayout() {
           <Outlet />
         </main>
       </div>
-
-      <AgentPanel />
     </div>
   );
 }

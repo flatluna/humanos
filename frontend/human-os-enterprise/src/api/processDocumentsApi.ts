@@ -169,6 +169,29 @@ export interface ProcessDocumentStructureDto {
   metrics: string[];
   version: string;
   status: string;
+  /** Total pages of the original source PDF. */
+  page_count: number;
+  /** Rough size indicator (chars/4) of the full extracted document text — not actual LLM token usage. */
+  estimated_token_count: number;
+  /** UTC timestamp of the most recent upload/extraction (new document or new version), if known. */
+  uploaded_at_utc: string | null;
+  /** Identifier/display name of the tenant user who uploaded/extracted this version, if known. */
+  uploaded_by: string | null;
+  /** Summary of the most recently applied version change (counts + version labels), for the Step 2
+   * "Process Summary" change-log view. */
+  last_version_change_summary?: ProcessVersionChangeSummaryDto | null;
+}
+
+export interface ProcessVersionChangeSummaryDto {
+  from_version: string;
+  to_version: string;
+  applied_at_utc: string;
+  added_count: number;
+  modified_count: number;
+  removed_count: number;
+  unchanged_count: number;
+  lines_added: number;
+  lines_removed: number;
 }
 
 export interface SkillItemDto {
@@ -237,6 +260,9 @@ export interface ProcessWideLearningRecommendationResultDto {
   warnings: string[];
   /** UTC timestamp of the last time this recommendation was produced by the LLM. */
   analyzedAt?: string | null;
+  /** Process version label (e.g. "1.0", "2.0") that was current when this recommendation was last
+   * produced. Lets the UI warn when a newer version has since been applied. */
+  analyzedAtVersion?: string | null;
 }
 
 export interface ProcessSkillRequirementDto {
@@ -438,6 +464,7 @@ export interface ProcessDocumentListItemDto {
   code?: string;
   version: string;
   status: string;
+  ownerPersonId?: string | null;
   totalStepsCount: number;
   uniqueSkillsCount: number;
   createdDate: string;
@@ -447,6 +474,175 @@ export interface ProcessDocumentListItemDto {
 export async function getProcessDocuments(organizationId?: string): Promise<ProcessDocumentListItemDto[]> {
   const params = organizationId ? { organizationId } : undefined;
   const response = await apiClient.get<ProcessDocumentListItemDto[]>('/process-documents', { params });
+  return response.data;
+}
+
+// ===== "Mega reto": upload a new version of an updated PDF for an already-approved process =====
+
+export interface ProcessVersionStepChangeDto {
+  status: 'added' | 'removed' | 'modified' | 'unchanged';
+  chapterTitle: string;
+  oldStepId?: string | null;
+  oldStepNumber?: string | null;
+  oldStepName?: string | null;
+  oldSourceContent?: string | null;
+  newStepId?: string | null;
+  newStepNumber?: string | null;
+  newStepName?: string | null;
+  newSourceContent?: string | null;
+  /** Real images (screenshots/diagrams) embedded in the source document for the OLD/NEW step,
+   * if any (2026-11-16) — same shape as ProcessStepDto.step_images. */
+  oldStepImages?: ProcessStepImageDto[];
+  newStepImages?: ProcessStepImageDto[];
+  changeSummary?: string | null;
+  accepted: boolean;
+}
+
+export interface ProcessVersionCompareResponseDto {
+  documentId: string;
+  newStructure: ProcessDocumentStructureDto;
+  changes: ProcessVersionStepChangeDto[];
+  addedCount: number;
+  modifiedCount: number;
+  removedCount: number;
+  unchangedCount: number;
+}
+
+export async function compareProcessDocumentNewVersion(
+  documentId: string,
+  file: File,
+  organizationId?: string,
+): Promise<ProcessVersionCompareResponseDto> {
+  const formData = new FormData();
+  formData.append('file', file, file.name);
+  const params = organizationId ? { organizationId } : undefined;
+
+  const response = await apiClient.post<ProcessVersionCompareResponseDto>(
+    `/process-documents/${encodeURIComponent(documentId)}/new-version/compare`,
+    formData,
+    { params, headers: { 'Content-Type': 'multipart/form-data' } },
+  );
+  return response.data;
+}
+
+export interface ApplyProcessVersionResponseDto {
+  documentId: string;
+  newVersion: string;
+  archivedPreviousVersionBlobName?: string | null;
+  archivedDiffBlobName?: string | null;
+}
+
+export async function applyProcessDocumentNewVersion(
+  documentId: string,
+  mergedStructure: ProcessDocumentStructureDto,
+  acceptedChangeCount: number,
+  organizationId?: string,
+  changes?: ProcessVersionStepChangeDto[],
+  sourceFile?: { fileName: string; contentBase64: string },
+): Promise<ApplyProcessVersionResponseDto> {
+  const response = await apiClient.post<ApplyProcessVersionResponseDto>(
+    `/process-documents/${encodeURIComponent(documentId)}/new-version/apply`,
+    {
+      organizationId,
+      mergedStructure,
+      acceptedChangeCount,
+      changes: changes ?? [],
+      sourceFileName: sourceFile?.fileName,
+      sourceContentBase64: sourceFile?.contentBase64,
+    },
+  );
+  return response.data;
+}
+
+/** Reads a File into base64 (without the "data:...;base64," prefix) so it can be sent as JSON. */
+export function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const commaIndex = result.indexOf(',');
+      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** One entry in a document's version history (list only — full content is fetched separately via
+ * getProcessDocumentVersion to keep the list response small). */
+export interface ProcessDocumentVersionSummaryDto {
+  blobName: string;
+  versionLabel: string;
+  archivedAtUtc: string;
+}
+
+/** Lists every archived structure snapshot for a document (the "n-1, n-2, ..." versions), most recent
+ * first. The current/live structure is NOT included here — it's the one from getProcessDocumentStructure. */
+export async function listProcessDocumentVersions(
+  documentId: string,
+  organizationId?: string,
+): Promise<ProcessDocumentVersionSummaryDto[]> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.get<ProcessDocumentVersionSummaryDto[]>(
+    `/process-documents/${encodeURIComponent(documentId)}/versions`,
+    { params },
+  );
+  return response.data;
+}
+
+/** Fetches the full structure snapshot for one archived version (by blobName from listProcessDocumentVersions). */
+export async function getProcessDocumentVersion(
+  documentId: string,
+  blobName: string,
+  organizationId?: string,
+): Promise<ProcessDocumentStructureDto> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.get<ProcessDocumentStructureDto>(
+    `/process-documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(blobName)}`,
+    { params },
+  );
+  return response.data;
+}
+
+/** Archived record of the reviewed diff applied between two consecutive versions (e.g. "1.0" -> "2.0"). */
+export interface ProcessDocumentVersionDiffRecordDto {
+  fromVersion: string;
+  toVersion: string;
+  archivedAtUtc: string;
+  changes: ProcessVersionStepChangeDto[];
+}
+
+/** Lists every applied version-to-version diff (v1->v2, v2->v3, ...) for a document, most recent first. */
+export async function listProcessDocumentVersionDiffs(
+  documentId: string,
+  organizationId?: string,
+): Promise<ProcessDocumentVersionDiffRecordDto[]> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.get<ProcessDocumentVersionDiffRecordDto[]>(
+    `/process-documents/${encodeURIComponent(documentId)}/version-diffs`,
+    { params },
+  );
+  return response.data;
+}
+
+export interface DeleteProcessDocumentVersionResponseDto {
+  revertedToVersion: string;
+}
+
+/** "Undoes" the current/latest applied version, reverting the document back to the version immediately
+ * before it (structure + PDF), then permanently deletes that now-redundant archived snapshot. Only the
+ * CURRENT version can ever be deleted — the backend rejects any other label, and the original version
+ * can never be deleted — so versions can only be undone one at a time, in reverse creation order. */
+export async function deleteProcessDocumentVersion(
+  documentId: string,
+  versionLabel: string,
+  organizationId?: string,
+): Promise<DeleteProcessDocumentVersionResponseDto> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.delete<DeleteProcessDocumentVersionResponseDto>(
+    `/process-documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionLabel)}`,
+    { params },
+  );
   return response.data;
 }
 
@@ -887,6 +1083,7 @@ export interface ProcessDocumentDetailDto {
   description?: string;
   departmentId?: string | null;
   jobRoleId?: string | null;
+  ownerPersonId?: string | null;
   status: string;
   totalStepsCount: number;
   uniqueSkillsCount: number;
@@ -921,3 +1118,55 @@ export async function deleteProcessDocument(
   );
   return response.data;
 }
+
+export async function updateProcessDocumentOwner(
+  documentId: string,
+  ownerPersonId: string | null,
+  organizationId?: string,
+): Promise<{ processDocumentId: string; ownerPersonId: string | null }> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.put<{ processDocumentId: string; ownerPersonId: string | null }>(
+    `/process-documents/${encodeURIComponent(documentId)}/owner`,
+    { ownerPersonId },
+    { params },
+  );
+  return response.data;
+}
+
+/** Persists "Who must follow this process?" immediately on toggle (Step 2), instead of requiring
+ * the full save-analysis flow to be reached — see SetProcessDocumentScope on the backend. */
+export async function updateProcessDocumentScope(
+  documentId: string,
+  scope: { appliesToAllDepartments: boolean; departmentIds: string[]; jobRoleIds: string[] },
+  organizationId?: string,
+): Promise<{ processDocumentId: string; appliesToAllDepartments: boolean; departmentIds: string[]; jobRoleIds: string[] }> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.put(
+    `/process-documents/${encodeURIComponent(documentId)}/scope`,
+    scope,
+    { params },
+  );
+  return response.data;
+}
+
+export interface ProcessStudioCourseStatusDto {
+  studioDocumentId: string | null;
+  staleCount: number;
+  pendingCount: number;
+  totalEngrams: number;
+  isComplete: boolean;
+  currentVersion: string | null;
+  generatedFromVersion: string | null;
+  isOutdated: boolean;
+}
+
+/** Lets Department Processes (Enterprise) show whether the Studio course is fully generated
+ * (no pending engrams) and whether it was built from an older process version than the one
+ * currently active — see GetProcessStudioCourseStatus on the backend. */
+export async function getProcessStudioCourseStatus(documentId: string): Promise<ProcessStudioCourseStatusDto> {
+  const response = await apiClient.get<ProcessStudioCourseStatusDto>(
+    `/process-documents/${encodeURIComponent(documentId)}/studio-course/status`,
+  );
+  return response.data;
+}
+
