@@ -49,6 +49,7 @@ public sealed class RoleCommunicationAssignmentResponse
     public int CommunicationVersion { get; set; }
     public bool MotivationEligible { get; set; }
     public Guid? MotivationQuestionnaireId { get; set; }
+    public string? LanguageCode { get; set; }
     public RoleCommunicationSnapshot Content { get; set; } = new();
     public string? ManagerMessage { get; set; }
     public CommunicationClarificationResponse? OpenClarification { get; set; }

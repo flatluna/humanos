@@ -19,6 +19,7 @@ export interface MyRoleCommunication {
   communicationVersion: number;
   motivationEligible: boolean;
   motivationQuestionnaireId: string | null;
+  languageCode: string | null;
   content: {
     title: string;
     initiativeName: string;

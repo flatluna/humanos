@@ -63,6 +63,7 @@ export interface RoleCommunicationAssignmentDto {
   communicationVersion: number;
   motivationEligible: boolean;
   motivationQuestionnaireId: string | null;
+  languageCode: string | null;
   content: RoleCommunicationSnapshotDto;
   managerMessage: string | null;
   openClarification: CommunicationClarificationDto | null;

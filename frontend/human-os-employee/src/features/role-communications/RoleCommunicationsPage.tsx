@@ -7,13 +7,13 @@ import { useI18n } from '@/features/capabilities/i18n/useI18n';
 
 export function RoleCommunicationsPage() {
   const { language } = useI18n();
-  const isEnglish = language === 'en';
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [showMotivation, setShowMotivation] = useState(false);
   const query = useQuery({ queryKey: ['my-role-communications'], queryFn: getMyRoleCommunications });
   const selected = query.data?.find((item) => item.communicationAssignmentId === selectedId) ?? query.data?.[0] ?? null;
+  const isEnglish = (selected?.languageCode ?? language).startsWith('en');
   const open = useMutation({
     mutationFn: openRoleCommunication,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['my-role-communications'] }),

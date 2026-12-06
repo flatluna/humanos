@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
-import { ArrowLeft, CheckCircle2, Eye, History, MailCheck, Send, ShieldCheck, UserRoundCheck, Users, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ClipboardList, Eye, History, Languages, Mail, MailCheck, Send, ShieldCheck, UserRoundCheck, Users, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getRoleCommunicationWorkspace, prepareRoleCommunications, sendRoleCommunication, completeCommunicationClarification, cancelRoleCommunication, updateRoleCommunicationManagerMessage, type RoleCommunicationAssignmentDto, type RoleCommunicationStatus } from '@/api/roleCommunicationApi';
+import { listMotivationQuestionnaires, type RoleMotivationQuestionnaireDto } from '@/api/roleMotivationApi';
 
 const statusStyle: Record<RoleCommunicationStatus, string> = {
   NotPrepared: 'bg-slate-100 text-slate-600',
@@ -30,6 +31,11 @@ export function CommunicationPage() {
     queryFn: () => getRoleCommunicationWorkspace(initiativeId!),
     enabled: Boolean(initiativeId),
   });
+  const questionnaires = useQuery({
+    queryKey: ['role-motivation', initiativeId],
+    queryFn: () => listMotivationQuestionnaires(initiativeId!),
+    enabled: Boolean(initiativeId),
+  });
   const prepare = useMutation({
     mutationFn: () => prepareRoleCommunications(initiativeId!),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
@@ -54,6 +60,11 @@ export function CommunicationPage() {
   const selected = data?.assignments.find((x) => x.communicationAssignmentId === selectedId)
     ?? data?.assignments[0]
     ?? null;
+  const selectedQuestionnaire = questionnaires.data?.find((questionnaire) =>
+    questionnaire.questionnaireId === selected?.motivationQuestionnaireId
+    || (questionnaire.roleCardId === selected?.roleCardId
+      && questionnaire.roleCardVersion === selected?.roleCardVersion
+      && questionnaire.status === 'Approved'));
 
   const metrics = data ? [
     [isEnglish ? 'Affected people' : 'Personas afectadas', data.totalAffectedPeople, Users],
@@ -151,7 +162,7 @@ export function CommunicationPage() {
         </section>
 
         <aside className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-white/10 dark:bg-white/5">
-          {selected ? <AssignmentDetail assignment={selected} isEnglish={isEnglish} onSend={() => send.mutate(selected.communicationAssignmentId)}
+          {selected ? <AssignmentDetail key={selected.communicationAssignmentId} assignment={selected} questionnaire={selectedQuestionnaire} isEnglish={isEnglish} onSend={() => send.mutate(selected.communicationAssignmentId)}
             onComplete={() => selected.openClarification && complete.mutate(selected.openClarification.requestId)}
             onSaveMessage={(message) => updateMessage.mutate({ id: selected.communicationAssignmentId, message })}
             onCancel={() => { const reason = window.prompt(isEnglish ? 'Cancellation reason' : 'Motivo de cancelación'); if (reason?.trim()) cancel.mutate({ id: selected.communicationAssignmentId, reason: reason.trim() }); }} />
@@ -162,17 +173,36 @@ export function CommunicationPage() {
   );
 }
 
-function AssignmentDetail({ assignment, isEnglish, onSend, onComplete, onCancel, onSaveMessage }: {
-  assignment: RoleCommunicationAssignmentDto; isEnglish: boolean; onSend: () => void; onComplete: () => void; onCancel: () => void; onSaveMessage: (message: string) => void;
+function AssignmentDetail({ assignment, questionnaire, isEnglish, onSend, onComplete, onCancel, onSaveMessage }: {
+  assignment: RoleCommunicationAssignmentDto; questionnaire?: RoleMotivationQuestionnaireDto; isEnglish: boolean; onSend: () => void; onComplete: () => void; onCancel: () => void; onSaveMessage: (message: string) => void;
 }) {
   const [message, setMessage] = useState(assignment.managerMessage ?? '');
+  const [activeTab, setActiveTab] = useState<'communication' | 'questionnaire'>('communication');
+  const packageIsEnglish = (assignment.languageCode ?? questionnaire?.languageCode ?? (isEnglish ? 'en' : 'es')).startsWith('en');
   return <div className="space-y-5">
     <div>
       <p className="text-lg font-semibold text-slate-900 dark:text-white">{assignment.personName}</p>
       <p className="text-sm text-slate-500">{assignment.roleName} · Role Card v{assignment.roleCardVersion}</p>
     </div>
-    <div className="rounded-2xl bg-indigo-50 p-4 dark:bg-indigo-500/10">
-      <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">{isEnglish ? 'Employee view' : 'Vista del empleado'}</p>
+    <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-indigo-50 dark:border-indigo-400/20 dark:bg-indigo-500/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 bg-white/70 px-4 py-3 dark:border-indigo-400/10 dark:bg-white/5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">{isEnglish ? 'Employee package preview' : 'Vista previa del paquete al empleado'}</p>
+          <p className="mt-1 text-xs text-slate-500">{isEnglish ? 'Everything this employee will receive' : 'Todo lo que recibirá esta persona'}</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-200">
+          <Languages className="h-3.5 w-3.5" /> {packageIsEnglish ? 'English' : 'Español'}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 border-b border-indigo-100 bg-white/80 px-2 pt-2 dark:border-indigo-400/10 dark:bg-white/[0.03]">
+        <button type="button" onClick={() => setActiveTab('communication')} className={`inline-flex items-center justify-center gap-2 rounded-t-xl px-4 py-3 text-sm font-semibold transition ${activeTab === 'communication' ? 'bg-indigo-50 text-indigo-700 shadow-[inset_0_-2px_0_0_#4f46e5] dark:bg-indigo-500/10 dark:text-indigo-200' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}>
+          <Mail className="h-4 w-4" /> {isEnglish ? 'Communication' : 'Comunicación'}
+        </button>
+        <button type="button" onClick={() => setActiveTab('questionnaire')} className={`inline-flex items-center justify-center gap-2 rounded-t-xl px-4 py-3 text-sm font-semibold transition ${activeTab === 'questionnaire' ? 'bg-indigo-50 text-indigo-700 shadow-[inset_0_-2px_0_0_#4f46e5] dark:bg-indigo-500/10 dark:text-indigo-200' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}>
+          <ClipboardList className="h-4 w-4" /> {isEnglish ? 'Questionnaire' : 'Cuestionario'}
+        </button>
+      </div>
+      {activeTab === 'communication' ? <div className="p-4">
       <h3 className="mt-2 font-semibold text-slate-900 dark:text-white">{assignment.content.title}</h3>
       <div className="mt-3 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-white/60">
         <p><span className="font-semibold">{isEnglish ? 'Capability change:' : 'Cambio de Capability:'}</span> {assignment.content.capabilityChangeTitle ?? '—'}</p>
@@ -215,6 +245,47 @@ function AssignmentDetail({ assignment, isEnglish, onSend, onComplete, onCancel,
           {assignment.content.modifiedEngramTitles.map((title) => <p key={`modified-${title}`} className="rounded-lg bg-white px-3 py-2 text-sm text-slate-600"><span className="mr-2 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">{isEnglish ? 'Review' : 'Repasar'}</span>{title}</p>)}
         </div>
       ) : null}
+      </div> : <div className="p-4">
+        {questionnaire ? <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-slate-900 dark:text-white">{packageIsEnglish ? 'Readiness questionnaire' : 'Cuestionario de preparación'}</h3>
+              <p className="mt-1 text-xs text-slate-500">{questionnaire.roleName} · Role Card v{questionnaire.roleCardVersion}</p>
+            </div>
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
+              {isEnglish ? 'Approved' : 'Aprobado'}
+            </span>
+          </div>
+          <p className="text-sm leading-6 text-slate-600 dark:text-white/65">
+            {packageIsEnglish
+              ? 'Answer each question from 1 to 5 after acknowledging the communication. The employee may include context for each response.'
+              : 'Responde cada pregunta del 1 al 5 después de confirmar la comunicación. La persona podrá agregar contexto a cada respuesta.'}
+          </p>
+          <div className="space-y-3">
+            {questionnaire.questions.map((question, questionIndex) => (
+              <article key={question.factorCode} className="rounded-xl border border-indigo-100 bg-white/90 p-4 dark:border-white/10 dark:bg-white/5">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-indigo-100 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200">{question.factorCode}</span>
+                  {question.clarityGate ? <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-600">{packageIsEnglish ? 'Clarity gate' : 'Claridad'}</span> : null}
+                </div>
+                <p className="mt-3 text-sm font-semibold leading-6 text-slate-800 dark:text-white">{questionIndex + 1}. {question.prompt}</p>
+                <div className="mt-3 grid gap-2">
+                  {question.options.map((option, optionIndex) => (
+                    <div key={`${question.factorCode}-${optionIndex}`} className="flex gap-2 rounded-lg bg-slate-50 p-2.5 text-xs leading-5 text-slate-600 dark:bg-white/5 dark:text-white/65">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white font-semibold text-slate-500 shadow-sm dark:bg-white/10">{optionIndex + 1}</span>
+                      <span>{option}</span>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </div> : <div className="py-10 text-center">
+          <ClipboardList className="mx-auto h-8 w-8 text-slate-300" />
+          <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-white/70">{isEnglish ? 'No approved questionnaire is attached yet' : 'Aún no hay un cuestionario aprobado en el paquete'}</p>
+          <p className="mt-1 text-xs text-slate-400">{isEnglish ? 'Approve Motivation for this Role Card version before sending.' : 'Aprueba Motivation para esta versión del Role Card antes de enviar.'}</p>
+        </div>}
+      </div>}
     </div>
     {assignment.openClarification ? (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-400/20 dark:bg-rose-500/10">

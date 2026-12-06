@@ -37,6 +37,16 @@ public sealed class RoleCommunicationService
         var publishedCards = cards.Where(x => x.Status == RoleCardStatus.Published && x.HasApprovedRoleImpacts).ToList();
         if (publishedCards.Count == 0)
             throw new InvalidOperationException("Publish at least one affected-role Role Card before preparing communications.");
+        var questionnaireLanguages = await _dbContext.Set<RoleMotivationQuestionnaire>()
+            .AsNoTracking()
+            .Where(x => publishedCards.Select(card => card.RoleCardId).Contains(x.RoleCardId)
+                && x.Status == RoleMotivationQuestionnaireStatus.Approved)
+            .OrderByDescending(x => x.ApprovedAtUtc)
+            .Select(x => new { x.RoleCardId, x.RoleCardVersion, x.LanguageCode })
+            .ToListAsync(cancellationToken);
+        var languageByRoleCard = questionnaireLanguages
+            .GroupBy(x => (x.RoleCardId, x.RoleCardVersion))
+            .ToDictionary(x => x.Key, x => x.First().LanguageCode);
 
         var roleIds = publishedCards.Select(x => x.JobRoleId).ToList();
         var affectedPeople = await _dbContext.Set<Person>()
@@ -61,6 +71,7 @@ public sealed class RoleCommunicationService
         foreach (var person in affectedPeople)
         {
             var card = publishedCards.First(x => x.JobRoleId == person.JobRoleId);
+            var languageCode = languageByRoleCard.GetValueOrDefault((card.RoleCardId, card.Version));
             var activeForPersonRole = existing
                 .Where(x => x.PersonId == person.PersonId && x.RoleId == person.JobRoleId)
                 .ToList();
@@ -72,15 +83,17 @@ public sealed class RoleCommunicationService
                 {
                     var refreshedSnapshot = await BuildSnapshotAsync(
                         initiative.InitiativeName, initiative.InitiativeNumber, card,
-                        person.DisplayName, person.ManagerId, cancellationToken);
+                        person.DisplayName, person.ManagerId, languageCode, cancellationToken);
                     existingSameVersion.SnapshotJson = JsonSerializer.Serialize(refreshedSnapshot);
                     var generatedOldMessage = string.IsNullOrWhiteSpace(existingSameVersion.ManagerMessage)
                         || existingSameVersion.ManagerMessage.StartsWith("Tu manager quiere compartir contigo un cambio importante", StringComparison.Ordinal)
+                        || existingSameVersion.ManagerMessage.StartsWith("Hola ", StringComparison.OrdinalIgnoreCase)
+                        || existingSameVersion.ManagerMessage.StartsWith("Hi ", StringComparison.OrdinalIgnoreCase)
                         || existingSameVersion.ManagerMessage.StartsWith("Your manager wants to share", StringComparison.OrdinalIgnoreCase);
                     if (generatedOldMessage)
                     {
                         existingSameVersion.ManagerMessage = BuildManagerMessage(
-                            refreshedSnapshot, person.DisplayName);
+                            refreshedSnapshot, person.DisplayName, languageCode);
                     }
                     existingSameVersion.UpdatedAtUtc = now;
                 }
@@ -97,7 +110,7 @@ public sealed class RoleCommunicationService
                 superseded++;
             }
 
-            var snapshot = await BuildSnapshotAsync(initiative.InitiativeName, initiative.InitiativeNumber, card, person.DisplayName, person.ManagerId, cancellationToken);
+            var snapshot = await BuildSnapshotAsync(initiative.InitiativeName, initiative.InitiativeNumber, card, person.DisplayName, person.ManagerId, languageCode, cancellationToken);
             var assignment = new RoleCommunicationAssignment
             {
                 CommunicationAssignmentId = Guid.NewGuid(),
@@ -111,7 +124,7 @@ public sealed class RoleCommunicationService
                 Status = RoleCommunicationStatus.ReadyToSend,
                 DeliveryChannel = RoleCommunicationChannel.InApp,
                 SnapshotJson = JsonSerializer.Serialize(snapshot),
-                ManagerMessage = BuildManagerMessage(snapshot, person.DisplayName),
+                ManagerMessage = BuildManagerMessage(snapshot, person.DisplayName, languageCode),
                 PreparedAtUtc = now,
                 PreparedByPersonId = actingPersonId,
                 CommunicationVersion = activeForPersonRole.Count + 1,
@@ -308,7 +321,7 @@ public sealed class RoleCommunicationService
 
     private async Task<RoleCommunicationSnapshot> BuildSnapshotAsync(
         string initiativeName, string initiativeNumber, RoleCardResponse card, string? personName,
-        Guid? managerId, CancellationToken cancellationToken)
+        Guid? managerId, string? languageCode, CancellationToken cancellationToken)
     {
         var managerName = managerId is Guid id
             ? await _dbContext.PersonProfiles.AsNoTracking()
@@ -345,7 +358,9 @@ public sealed class RoleCommunicationService
                 .SingleOrDefaultAsync(cancellationToken);
         return new RoleCommunicationSnapshot
         {
-            Title = $"Your role in {initiativeName}",
+            Title = languageCode?.StartsWith("es", StringComparison.OrdinalIgnoreCase) == true
+                ? $"Tu rol en {initiativeName}"
+                : $"Your role in {initiativeName}",
             InitiativeName = initiativeName,
             InitiativeNumber = initiativeNumber,
             RoleName = card.JobRoleTitle ?? "Role",
@@ -418,7 +433,11 @@ public sealed class RoleCommunicationService
             .ToListAsync(cancellationToken);
         var motivationQuestionnaires = approvedQuestionnaires
             .GroupBy(x => (x.RoleCardId, x.RoleCardVersion))
-            .ToDictionary(g => g.Key, g => g.First().QuestionnaireId);
+            .ToDictionary(g => g.Key, g => new
+            {
+                g.First().QuestionnaireId,
+                g.First().LanguageCode,
+            });
 
         return rows.Select(row =>
         {
@@ -445,9 +464,8 @@ public sealed class RoleCommunicationService
                 AcknowledgedAtUtc = row.AcknowledgedAtUtc,
                 CommunicationVersion = row.CommunicationVersion,
                 MotivationEligible = IsCurrentMotivationEligible(row),
-                MotivationQuestionnaireId = IsCurrentMotivationEligible(row)
-                    ? motivationQuestionnaires.GetValueOrDefault((row.RoleCardId, row.RoleCardVersion))
-                    : null,
+                MotivationQuestionnaireId = motivationQuestionnaires.GetValueOrDefault((row.RoleCardId, row.RoleCardVersion))?.QuestionnaireId,
+                LanguageCode = motivationQuestionnaires.GetValueOrDefault((row.RoleCardId, row.RoleCardVersion))?.LanguageCode,
                 Content = JsonSerializer.Deserialize<RoleCommunicationSnapshot>(row.SnapshotJson) ?? new(),
                 ManagerMessage = row.ManagerMessage,
                 OpenClarification = openClarification is null ? null : new CommunicationClarificationResponse
@@ -499,8 +517,31 @@ public sealed class RoleCommunicationService
             .Where(x => x.CommunicationAssignmentId == assignmentId), cancellationToken)).Single();
     }
 
-    private static string BuildManagerMessage(RoleCommunicationSnapshot snapshot, string? personName)
+    private static string BuildManagerMessage(RoleCommunicationSnapshot snapshot, string? personName, string? languageCode)
     {
+        if (languageCode?.StartsWith("es", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var spanishRecipient = string.IsNullOrWhiteSpace(personName) ? "integrante del equipo" : personName;
+            var spanishProcessName = string.IsNullOrWhiteSpace(snapshot.SourceName)
+                ? snapshot.InitiativeName
+                : snapshot.SourceName;
+            return $"Hola {spanishRecipient},\n\n" +
+                   $"Quería informarte que {spanishProcessName} está evolucionando y necesitamos tu apoyo para que la transición sea exitosa.\n\n" +
+                   "Por qué es importante este cambio\n\n" +
+                   "Un proceso más consistente nos ayuda a trabajar con expectativas más claras, reducir retrabajo y demostrar preparación antes de avanzar de forma independiente al trabajo con clientes. " +
+                   "Esto fortalece la ejecución del equipo y de la compañía.\n\n" +
+                   $"Qué cambia en tu rol de {snapshot.RoleName}\n\n" +
+                   $"{snapshot.WhatIsChanging}\n\n" +
+                   "Tu actualización de aprendizaje\n\n" +
+                   $"Hay {snapshot.NewEngramCount} Engrams nuevos por aprender y {snapshot.ModifiedEngramCount} Engrams actualizados por repasar. " +
+                   "El Role Card aprobado a continuación contiene el impacto exacto en el aprendizaje y el enlace al curso publicado.\n\n" +
+                   "Cómo te apoyaremos\n\n" +
+                   "Tu manager y el equipo de implementación te ayudarán a resolver preguntas, aclarar prioridades y eliminar bloqueos durante la transición.\n\n" +
+                   "Revisa el Role Card y confirma que lo recibiste. Si algo no queda claro, puedes solicitar seguimiento antes de continuar.\n\n" +
+                   "Gracias,\n" +
+                   $"{snapshot.ManagerName ?? "Tu manager"}";
+        }
+
         var recipient = string.IsNullOrWhiteSpace(personName) ? "team member" : personName;
         var processName = string.IsNullOrWhiteSpace(snapshot.SourceName)
             ? snapshot.InitiativeName
