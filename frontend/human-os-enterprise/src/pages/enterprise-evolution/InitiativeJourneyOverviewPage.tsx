@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
-import { ArrowLeft, ArrowRight, Brain, BriefcaseBusiness, GitBranch, Layers3, MessageSquare, Network, Palette, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, Brain, BriefcaseBusiness, GitBranch, Layers3, MessageSquare, Network, Palette, Sparkles } from 'lucide-react';
 import { getTransformationInitiativeById } from '@/api/transformationInitiativesApi';
 import { getChangeDecisionReview } from '@/api/changeScopeBehaviorApi';
 
@@ -110,6 +110,16 @@ export function InitiativeJourneyOverviewPage() {
       gradient: 'from-sky-500 to-blue-600',
       soft: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300',
       href: `/enterprise-evolution/initiatives/${initiativeId}/communication`,
+      available: true,
+    },
+    {
+      title: '8. Change Tracking',
+      subtitle: 'Employee progress & totals',
+      description: 'Monitor delivery, acknowledgement, questionnaire completion, and follow-up needs across every affected employee.',
+      icon: BarChart3,
+      gradient: 'from-teal-500 to-emerald-600',
+      soft: 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300',
+      href: `/enterprise-evolution/initiatives/${initiativeId}/change-tracking`,
       available: true,
     },
   ];
