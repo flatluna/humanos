@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, ExternalLink, Eye, History, Languages, Link2, Mail, MailCheck, Send, ShieldCheck, UserRoundCheck, Users, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, ClipboardList, ExternalLink, Eye, History, Languages, Link2, Mail, MailCheck, Route, Send, ShieldCheck, UserRoundCheck, Users, X, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getRoleCommunicationWorkspace, prepareRoleCommunications, sendRoleCommunication, completeCommunicationClarification, cancelRoleCommunication, updateRoleCommunicationManagerMessage, type RoleCommunicationAssignmentDto, type RoleCommunicationStatus } from '@/api/roleCommunicationApi';
-import { listMotivationQuestionnaires, type RoleMotivationQuestionnaireDto } from '@/api/roleMotivationApi';
+import { listMotivationQuestionnaires, listMotivationResults, type RoleMotivationQuestionnaireDto, type RoleMotivationResultSummaryDto } from '@/api/roleMotivationApi';
 
 const statusStyle: Record<RoleCommunicationStatus, string> = {
   NotPrepared: 'bg-slate-100 text-slate-600',
@@ -37,6 +37,11 @@ export function CommunicationPage() {
   const questionnaires = useQuery({
     queryKey: ['role-motivation', initiativeId],
     queryFn: () => listMotivationQuestionnaires(initiativeId!),
+    enabled: Boolean(initiativeId),
+  });
+  const motivationResults = useQuery({
+    queryKey: ['role-motivation-results', initiativeId],
+    queryFn: () => listMotivationResults(initiativeId!),
     enabled: Boolean(initiativeId),
   });
   const prepare = useMutation({
@@ -75,6 +80,9 @@ export function CommunicationPage() {
     || (questionnaire.roleCardId === selected?.roleCardId
       && questionnaire.roleCardVersion === selected?.roleCardVersion
       && questionnaire.status === 'Approved'));
+  const selectedMotivationResult = motivationResults.data?.find((result) =>
+    result.personId === selected?.personId
+    && result.questionnaireId === selectedQuestionnaire?.questionnaireId);
   const readyAssignments = data?.assignments.filter((assignment) => assignment.status === 'ReadyToSend') ?? [];
 
   const metrics = data ? [
@@ -173,7 +181,7 @@ export function CommunicationPage() {
         </section>
 
         <aside className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-white/10 dark:bg-white/5">
-          {selected ? <AssignmentDetail key={selected.communicationAssignmentId} assignment={selected} questionnaire={selectedQuestionnaire} isEnglish={isEnglish} onSend={() => send.mutate(selected.communicationAssignmentId)}
+          {selected ? <AssignmentDetail key={selected.communicationAssignmentId} assignment={selected} questionnaire={selectedQuestionnaire} motivationResult={selectedMotivationResult} isEnglish={isEnglish} onSend={() => send.mutate(selected.communicationAssignmentId)}
             onComplete={() => selected.openClarification && complete.mutate(selected.openClarification.requestId)}
             onSaveMessage={(message) => updateMessage.mutate({ id: selected.communicationAssignmentId, message })}
             onCancel={() => { const reason = window.prompt(isEnglish ? 'Cancellation reason' : 'Motivo de cancelación'); if (reason?.trim()) cancel.mutate({ id: selected.communicationAssignmentId, reason: reason.trim() }); }} />
@@ -277,11 +285,11 @@ function SendConfirmationModal({
   );
 }
 
-function AssignmentDetail({ assignment, questionnaire, isEnglish, onSend, onComplete, onCancel, onSaveMessage }: {
-  assignment: RoleCommunicationAssignmentDto; questionnaire?: RoleMotivationQuestionnaireDto; isEnglish: boolean; onSend: () => void; onComplete: () => void; onCancel: () => void; onSaveMessage: (message: string) => void;
+function AssignmentDetail({ assignment, questionnaire, motivationResult, isEnglish, onSend, onComplete, onCancel, onSaveMessage }: {
+  assignment: RoleCommunicationAssignmentDto; questionnaire?: RoleMotivationQuestionnaireDto; motivationResult?: RoleMotivationResultSummaryDto; isEnglish: boolean; onSend: () => void; onComplete: () => void; onCancel: () => void; onSaveMessage: (message: string) => void;
 }) {
   const [message, setMessage] = useState(assignment.managerMessage ?? '');
-  const [activeTab, setActiveTab] = useState<'communication' | 'questionnaire'>('communication');
+  const [activeTab, setActiveTab] = useState<'communication' | 'questionnaire' | 'status'>('communication');
   const packageIsEnglish = (assignment.languageCode ?? questionnaire?.languageCode ?? (isEnglish ? 'en' : 'es')).startsWith('en');
   return <div className="space-y-5">
     <div>
@@ -298,12 +306,15 @@ function AssignmentDetail({ assignment, questionnaire, isEnglish, onSend, onComp
           <Languages className="h-3.5 w-3.5" /> {packageIsEnglish ? 'English' : 'Español'}
         </span>
       </div>
-      <div className="grid grid-cols-2 border-b border-indigo-100 bg-white/80 px-2 pt-2 dark:border-indigo-400/10 dark:bg-white/[0.03]">
+      <div className="grid grid-cols-3 border-b border-indigo-100 bg-white/80 px-2 pt-2 dark:border-indigo-400/10 dark:bg-white/[0.03]">
         <button type="button" onClick={() => setActiveTab('communication')} className={`inline-flex items-center justify-center gap-2 rounded-t-xl px-4 py-3 text-sm font-semibold transition ${activeTab === 'communication' ? 'bg-indigo-50 text-indigo-700 shadow-[inset_0_-2px_0_0_#4f46e5] dark:bg-indigo-500/10 dark:text-indigo-200' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}>
           <Mail className="h-4 w-4" /> {isEnglish ? 'Communication' : 'Comunicación'}
         </button>
         <button type="button" onClick={() => setActiveTab('questionnaire')} className={`inline-flex items-center justify-center gap-2 rounded-t-xl px-4 py-3 text-sm font-semibold transition ${activeTab === 'questionnaire' ? 'bg-indigo-50 text-indigo-700 shadow-[inset_0_-2px_0_0_#4f46e5] dark:bg-indigo-500/10 dark:text-indigo-200' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}>
           <ClipboardList className="h-4 w-4" /> {isEnglish ? 'Questionnaire' : 'Cuestionario'}
+        </button>
+        <button type="button" onClick={() => setActiveTab('status')} className={`inline-flex items-center justify-center gap-2 rounded-t-xl px-4 py-3 text-sm font-semibold transition ${activeTab === 'status' ? 'bg-indigo-50 text-indigo-700 shadow-[inset_0_-2px_0_0_#4f46e5] dark:bg-indigo-500/10 dark:text-indigo-200' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}>
+          <Route className="h-4 w-4" /> {isEnglish ? 'Employee status' : 'Estado empleado'}
         </button>
       </div>
       {activeTab === 'communication' ? <div className="p-4">
@@ -349,7 +360,7 @@ function AssignmentDetail({ assignment, questionnaire, isEnglish, onSend, onComp
           {assignment.content.modifiedEngramTitles.map((title) => <p key={`modified-${title}`} className="rounded-lg bg-white px-3 py-2 text-sm text-slate-600"><span className="mr-2 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">{isEnglish ? 'Review' : 'Repasar'}</span>{title}</p>)}
         </div>
       ) : null}
-      </div> : <div className="p-4">
+      </div> : activeTab === 'questionnaire' ? <div className="p-4">
         {questionnaire ? <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -389,7 +400,11 @@ function AssignmentDetail({ assignment, questionnaire, isEnglish, onSend, onComp
           <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-white/70">{isEnglish ? 'No approved questionnaire is attached yet' : 'Aún no hay un cuestionario aprobado en el paquete'}</p>
           <p className="mt-1 text-xs text-slate-400">{isEnglish ? 'Approve Motivation for this Role Card version before sending.' : 'Aprueba Motivation para esta versión del Role Card antes de enviar.'}</p>
         </div>}
-      </div>}
+      </div> : <EmployeeJourney
+        assignment={assignment}
+        motivationResult={motivationResult}
+        isEnglish={isEnglish}
+      />}
     </div>
     {assignment.openClarification ? (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-400/20 dark:bg-rose-500/10">
@@ -407,4 +422,115 @@ function AssignmentDetail({ assignment, questionnaire, isEnglish, onSend, onComp
       {!['Cancelled','Superseded'].includes(assignment.status) ? <button onClick={onCancel} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600"><XCircle className="h-3.5 w-3.5" />{isEnglish ? 'Cancel' : 'Cancelar'}</button> : null}
     </div>
   </div>;
+}
+
+function EmployeeJourney({
+  assignment, motivationResult, isEnglish,
+}: {
+  assignment: RoleCommunicationAssignmentDto;
+  motivationResult?: RoleMotivationResultSummaryDto;
+  isEnglish: boolean;
+}) {
+  const milestones = [
+    {
+      key: 'prepared',
+      label: isEnglish ? 'Package prepared' : 'Paquete preparado',
+      detail: new Date(assignment.preparedAtUtc).toLocaleString(),
+      complete: true,
+      icon: ClipboardList,
+    },
+    {
+      key: 'sent',
+      label: isEnglish ? 'Delivered in Grow' : 'Entregado en Grow',
+      detail: assignment.sentAtUtc ? new Date(assignment.sentAtUtc).toLocaleString() : (isEnglish ? 'Waiting for delivery' : 'Pendiente de envío'),
+      complete: Boolean(assignment.sentAtUtc),
+      icon: Send,
+    },
+    {
+      key: 'opened',
+      label: isEnglish ? 'Employee opened package' : 'Empleado abrió el paquete',
+      detail: assignment.openedAtUtc ? new Date(assignment.openedAtUtc).toLocaleString() : (isEnglish ? 'Not opened yet' : 'Aún no lo abre'),
+      complete: Boolean(assignment.openedAtUtc),
+      icon: Eye,
+    },
+    {
+      key: 'acknowledged',
+      label: isEnglish ? 'Receipt acknowledged' : 'Recepción confirmada',
+      detail: assignment.acknowledgedAtUtc ? new Date(assignment.acknowledgedAtUtc).toLocaleString() : (isEnglish ? 'Awaiting employee confirmation' : 'Esperando confirmación'),
+      complete: Boolean(assignment.acknowledgedAtUtc),
+      icon: CheckCircle2,
+    },
+    {
+      key: 'questionnaire-started',
+      label: isEnglish ? 'Questionnaire started' : 'Cuestionario iniciado',
+      detail: motivationResult ? new Date(motivationResult.startedAtUtc).toLocaleString() : (isEnglish ? 'Not started yet' : 'Aún no inicia'),
+      complete: Boolean(motivationResult),
+      icon: ClipboardList,
+    },
+    {
+      key: 'questionnaire-completed',
+      label: isEnglish ? 'Questionnaire completed' : 'Cuestionario completado',
+      detail: motivationResult?.completedAtUtc ? new Date(motivationResult.completedAtUtc).toLocaleString() : (isEnglish ? 'Awaiting submission' : 'Pendiente de enviar'),
+      complete: Boolean(motivationResult?.completedAtUtc),
+      icon: ClipboardCheck,
+    },
+  ] as const;
+
+  return (
+    <div className="p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">{isEnglish ? 'Employee journey' : 'Ruta del empleado'}</p>
+          <h3 className="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{assignment.personName}</h3>
+        </div>
+        <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusStyle[assignment.status]}`}>{assignment.status}</span>
+      </div>
+
+      <div className="mt-6">
+        {milestones.map((milestone, index) => {
+          const Icon = milestone.icon;
+          return (
+            <div key={milestone.key} className="relative flex gap-4 pb-6 last:pb-0">
+              {index < milestones.length - 1 ? <span className={`absolute left-[17px] top-9 h-full w-px ${milestone.complete ? 'bg-emerald-300' : 'bg-slate-200 dark:bg-white/10'}`} /> : null}
+              <span className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${milestone.complete ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-400 dark:bg-white/10'}`}>
+                <Icon className="h-4 w-4" />
+              </span>
+              <div className="pt-1">
+                <p className={`text-sm font-semibold ${milestone.complete ? 'text-slate-800 dark:text-white' : 'text-slate-400'}`}>{milestone.label}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{milestone.detail}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {motivationResult?.result ? (
+        <section className="mt-5 rounded-2xl border border-violet-200 bg-violet-50/60 p-4 dark:border-violet-400/20 dark:bg-violet-500/5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-violet-600">{isEnglish ? 'Internal result · manager only' : 'Resultado interno · solo manager'}</p>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            <ResultMetric label={isEnglish ? 'Clarity' : 'Claridad'} value={motivationResult.result.clarityScore} />
+            <ResultMetric label={isEnglish ? 'Motivation' : 'Motivation'} value={motivationResult.result.motivationScore} />
+            <ResultMetric label={isEnglish ? 'Actions' : 'Acciones'} value={motivationResult.result.actions.length} />
+          </div>
+          <p className="mt-3 text-xs text-violet-700/70 dark:text-violet-200/60">{isEnglish ? 'This score is never shown in Grow.' : 'Esta calificación nunca se muestra en Grow.'}</p>
+        </section>
+      ) : null}
+
+      {assignment.openClarification ? (
+        <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-200">
+          <p className="font-semibold">{isEnglish ? 'Manager clarification pending' : 'Aclaración de manager pendiente'}</p>
+          <p className="mt-1 text-xs">{assignment.openClarification.optionalQuestion ?? (isEnglish ? 'Follow-up requested without a written question.' : 'Seguimiento solicitado sin pregunta escrita.')}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ResultMetric({ label, value }: { label: string; value: number | null }) {
+  return (
+    <div className="rounded-xl bg-white/80 p-3 dark:bg-white/5">
+      <p className="text-xl font-bold text-violet-700 dark:text-violet-200">{value ?? '—'}</p>
+      <p className="mt-1 text-[11px] text-violet-600">{label}</p>
+    </div>
+  );
 }
