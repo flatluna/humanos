@@ -188,6 +188,21 @@ public sealed class RoleMotivationService
             _db.Add(response);
             await _db.SaveChangesAsync(cancellationToken);
         }
+        else if (response.Status == RoleMotivationResponseStatus.ClarityRequired)
+        {
+            var expectedQuestionCount =
+                JsonSerializer.Deserialize<List<RoleMotivationQuestion>>(questionnaire.QuestionnaireJson)?.Count ?? 0;
+            var existingAnswerCount =
+                JsonSerializer.Deserialize<List<RoleMotivationAnswer>>(response.AnswersJson)?.Count ?? 0;
+            if (existingAnswerCount < expectedQuestionCount)
+            {
+                response.Status = RoleMotivationResponseStatus.InProgress;
+                response.ResultJson = null;
+                response.CompletedAtUtc = null;
+                response.UpdatedAtUtc = DateTime.UtcNow;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+        }
         return await MapParticipationAsync(response, cancellationToken);
     }
 
@@ -287,40 +302,9 @@ public sealed class RoleMotivationService
             existing.Add(answer);
         }
 
-        var e1 = existing.SingleOrDefault(x => x.FactorCode == "E1");
-        if (e1 is not null && !existing.Any(x => x.FactorCode != "E1"))
-        {
-            if (e1.Score <= 3)
-            {
-                response.Status = RoleMotivationResponseStatus.ClarityRequired;
-                response.CompletedAtUtc = DateTime.UtcNow;
-                var spanish = questionnaire.LanguageCode.StartsWith("es", StringComparison.OrdinalIgnoreCase);
-                response.ResultJson = JsonSerializer.Serialize(new RoleMotivationResult
-                {
-                    ClarityScore = e1.Score,
-                    FactorScores = new() { ["E1"] = e1.Score },
-                    Actions =
-                    [
-                        new RoleMotivationAction
-                        {
-                            FactorCode = "E1",
-                            OwnerType = "Manager",
-                            Summary = spanish
-                                ? "Aclarar qué cambia, qué se espera y cómo se verá un resultado aceptable antes de continuar."
-                                : "Clarify what changes, what is expected, and what an acceptable result looks like before continuing.",
-                        },
-                    ],
-                });
-            }
-            response.AnswersJson = JsonSerializer.Serialize(existing);
-            response.UpdatedAtUtc = DateTime.UtcNow;
-            await _db.SaveChangesAsync(cancellationToken);
-            return await MapParticipationAsync(response, cancellationToken);
-        }
-
-        var required = byCode.Keys.Where(x => x != "E1").ToList();
+        var required = byCode.Keys.ToList();
         if (required.Any(x => !existing.Any(a => a.FactorCode == x)))
-            throw new InvalidOperationException("Answer every remaining factor after the E1 clarity gate.");
+            throw new InvalidOperationException("Answer every questionnaire factor before submitting.");
         var scores = existing.ToDictionary(x => x.FactorCode, x => x.Score);
         var actions = BuildActions(scores, questionnaire.LanguageCode);
         var result = new RoleMotivationResult
@@ -332,7 +316,9 @@ public sealed class RoleMotivationService
             FactorScores = scores,
             Actions = actions,
         };
-        response.Status = RoleMotivationResponseStatus.Completed;
+        response.Status = scores["E1"] <= 3
+            ? RoleMotivationResponseStatus.ClarityRequired
+            : RoleMotivationResponseStatus.Completed;
         response.AnswersJson = JsonSerializer.Serialize(existing);
         response.ResultJson = JsonSerializer.Serialize(result);
         response.CompletedAtUtc = DateTime.UtcNow;
@@ -445,7 +431,6 @@ public sealed class RoleMotivationService
             .SingleAsync(cancellationToken);
         var questions = JsonSerializer.Deserialize<List<RoleMotivationQuestion>>(questionnaire.QuestionnaireJson) ?? [];
         var answers = JsonSerializer.Deserialize<List<RoleMotivationAnswer>>(response.AnswersJson) ?? [];
-        var e1Passed = answers.SingleOrDefault(x => x.FactorCode == "E1")?.Score >= 4;
         return new RoleMotivationParticipationResponse
         {
             ResponseId = response.ResponseId,
@@ -454,13 +439,9 @@ public sealed class RoleMotivationService
             Status = response.Status,
             RoleName = roleName,
             Context = JsonSerializer.Deserialize<RoleMotivationContext>(questionnaire.ContextJson) ?? new(),
-            VisibleQuestions = response.Status != RoleMotivationResponseStatus.InProgress
-                ? []
-                : e1Passed ? questions.Where(x => x.FactorCode != "E1").ToList() : questions.Where(x => x.FactorCode == "E1").ToList(),
+            VisibleQuestions = response.Status != RoleMotivationResponseStatus.InProgress ? [] : questions,
             Answers = answers,
-            Result = string.IsNullOrWhiteSpace(response.ResultJson)
-                ? null
-                : JsonSerializer.Deserialize<RoleMotivationResult>(response.ResultJson),
+            Result = null,
             StartedAtUtc = response.StartedAtUtc,
             CompletedAtUtc = response.CompletedAtUtc,
         };

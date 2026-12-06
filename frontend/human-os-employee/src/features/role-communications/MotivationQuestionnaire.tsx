@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2, ChevronRight, ClipboardList, Loader2, MessageSquare, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronRight, ClipboardList, Loader2, MessageSquare, Send } from 'lucide-react';
 import { apiClient } from '@/api';
 
 type Question = {
@@ -30,8 +30,13 @@ type Participation = {
 };
 
 export function MotivationQuestionnaire({
-  questionnaireId, communicationAssignmentId, isEnglish,
-}: { questionnaireId: string; communicationAssignmentId: string; isEnglish: boolean }) {
+  questionnaireId, communicationAssignmentId, isEnglish, onProgressChange,
+}: {
+  questionnaireId: string;
+  communicationAssignmentId: string;
+  isEnglish: boolean;
+  onProgressChange?: (progress: { answered: number; total: number }) => void;
+}) {
   const [participation, setParticipation] = useState<Participation | null>(null);
   const [optedIn, setOptedIn] = useState(false);
   const [answers, setAnswers] = useState<Record<string, { score: number; comment: string }>>({});
@@ -62,6 +67,16 @@ export function MotivationQuestionnaire({
       setAnswers(Object.fromEntries(data.answers.map((answer) => [answer.factorCode, { score: answer.score, comment: answer.comment ?? '' }])));
     },
   });
+  useEffect(() => {
+    if (!participation) {
+      onProgressChange?.({ answered: 0, total: 0 });
+      return;
+    }
+    const answered = participation.visibleQuestions.filter(
+      (question) => (answers[question.factorCode]?.score ?? 0) >= 1,
+    ).length;
+    onProgressChange?.({ answered, total: participation.visibleQuestions.length });
+  }, [answers, onProgressChange, participation]);
 
   if (!participation) return (
     <section className="rounded-3xl border border-violet-200 bg-violet-50/60 p-6 dark:border-violet-400/20 dark:bg-violet-500/5">
@@ -76,7 +91,10 @@ export function MotivationQuestionnaire({
     </section>
   );
 
-  if (participation.result) return <MotivationResult result={participation.result} roleName={participation.context.roleName} isEnglish={isEnglish} stopped={participation.status === 'ClarityRequired'} />;
+  if (participation.status !== 'InProgress') return <ParticipationReceived
+    roleName={participation.context.roleName}
+    isEnglish={isEnglish}
+  />;
 
   const allAnswered = participation.visibleQuestions.every((question) => (answers[question.factorCode]?.score ?? 0) >= 1);
   return (
@@ -84,7 +102,11 @@ export function MotivationQuestionnaire({
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-violet-500">{participation.context.roleName}</p>
         <h2 className="mt-1 text-2xl font-semibold text-slate-900 dark:text-white">{isEnglish ? 'Choose the statement closest to your situation' : 'Elige la afirmación más cercana a tu situación'}</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-white/50">{participation.visibleQuestions.some((q) => q.clarityGate) ? (isEnglish ? 'Clarity is evaluated first. Scores 1–3 stop the questionnaire and request manager clarification.' : 'Primero se evalúa claridad. Las opciones 1–3 detienen el cuestionario y solicitan aclaración del manager.') : null}</p>
+        <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-white/50">
+          {isEnglish
+            ? 'Complete every question. Your responses will be reviewed privately with your manager; no score is shown here.'
+            : 'Completa todas las preguntas. Tus respuestas se revisarán de forma privada con tu manager; aquí no se muestra ninguna calificación.'}
+        </p>
       </div>
       <details className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/[0.03]">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700 dark:text-white/75">{isEnglish ? 'View change summary' : 'Ver resumen del cambio'}</summary>
@@ -109,28 +131,27 @@ export function MotivationQuestionnaire({
           {(answers[question.factorCode]?.score ?? 0) > 0 ? <label className="mt-4 block text-sm text-slate-500"><span className="flex items-center gap-2 font-medium"><MessageSquare className="h-4 w-4" />{(answers[question.factorCode]?.score ?? 0) <= 3 ? question.lowScoreCommentPrompt : question.highScoreCommentPrompt}</span><textarea rows={2} value={answers[question.factorCode]?.comment ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [question.factorCode]: { score: current[question.factorCode]?.score ?? 0, comment: event.target.value } }))} className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-white" /></label> : null}
         </article>
       ))}
-      <button disabled={!allAnswered || submit.isPending} onClick={() => submit.mutate()} className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{submit.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{participation.visibleQuestions.some((q) => q.clarityGate) ? (isEnglish ? 'Check clarity and continue' : 'Validar claridad y continuar') : (isEnglish ? 'Complete and see my result' : 'Completar y ver mi resultado')}</button>
+      <button disabled={!allAnswered || submit.isPending} onClick={() => submit.mutate()} className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{submit.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{isEnglish ? 'Submit questionnaire' : 'Enviar cuestionario'}</button>
       {submit.error ? <p className="text-sm text-rose-600">{submit.error instanceof Error ? submit.error.message : 'Error'}</p> : null}
     </section>
   );
 }
 
-function MotivationResult({ result, roleName, isEnglish, stopped }: { result: Result; roleName: string; isEnglish: boolean; stopped: boolean }) {
-  const scores = ['E1', 'I1', 'I2', 'I3', 'I4', 'E2', 'E3', 'E4', 'E5', 'E6'];
-  const labels: Record<string, string> = isEnglish
-    ? { E1: 'Clarity', I1: 'Meaningfulness', I2: 'Willingness', I3: 'Felt capability', I4: 'Belief in success', E2: 'Resources', E3: 'Supportive norms', E4: 'Safety around mistakes', E5: 'Help availability', E6: 'Practice opportunity' }
-    : { E1: 'Claridad', I1: 'Significado', I2: 'Disposición', I3: 'Capacidad percibida', I4: 'Creencia en el éxito', E2: 'Recursos', E3: 'Normas de apoyo', E4: 'Seguridad ante errores', E5: 'Disponibilidad de ayuda', E6: 'Oportunidad de práctica' };
-  return <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-white/5">
-    <p className="text-xs font-semibold uppercase tracking-wider text-violet-500">{isEnglish ? 'Your result' : 'Tu resultado'}</p>
-    <h2 className="mt-1 text-2xl font-semibold text-slate-900 dark:text-white">{isEnglish ? 'Motivation dashboard' : 'Dashboard de Motivation'} · {roleName}</h2>
-    {stopped ? <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800"><strong>{isEnglish ? 'Clarity is not sufficient yet.' : 'La claridad aún no es suficiente.'}</strong><p className="mt-1 text-sm">{isEnglish ? 'The flow stopped at E1. Your manager needs to clarify the change before you continue.' : 'El flujo se detuvo en E1. Tu manager necesita aclarar el cambio antes de continuar.'}</p></div> : null}
-    {!stopped && result.motivationScore !== null ? <div className="mt-5 rounded-2xl border border-violet-200 bg-violet-50 p-5 text-center"><p className="text-sm font-semibold text-violet-600">M = MIN(I1, I2)</p><p className="mt-1 text-4xl font-bold text-violet-800">{result.motivationScore}</p><p className="mt-1 text-sm text-violet-700">{isEnglish ? 'Motivation is limited by the lower of meaning and willingness.' : 'La Motivation queda limitada por el menor valor entre significado y disposición.'}</p></div> : null}
-    <div className="mt-5 grid gap-2">{scores.map((code) => {
-      const score = result.factorScores[code];
-      const deferred = result.deferredFactors.includes(code);
-      const color = score == null ? 'bg-slate-100 text-slate-400' : score <= 3 ? 'bg-rose-100 text-rose-700' : score === 4 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700';
-      return <div key={code} className="flex items-center justify-between rounded-xl border border-slate-100 p-3 dark:border-white/5"><span><span className="mr-2 font-bold text-slate-500">{code}</span>{labels[code]}</span><span className={`rounded-lg px-3 py-1 text-xs font-bold ${color}`}>{deferred ? (isEnglish ? 'deferred' : 'post-go-live') : score}</span></div>;
-    })}</div>
-    {result.actions.length > 0 ? <div className="mt-6"><p className="flex items-center gap-2 font-semibold text-slate-800 dark:text-white"><ShieldCheck className="h-5 w-5 text-violet-500" />{isEnglish ? 'Follow-up actions' : 'Acciones de seguimiento'}</p><div className="mt-3 space-y-2">{result.actions.map((action) => <div key={action.factorCode} className="rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-xs font-bold uppercase text-amber-700">{action.ownerType} · {action.factorCode}</p><p className="mt-1 text-sm text-slate-700">{action.summary}</p></div>)}</div></div> : <p className="mt-5 rounded-xl bg-emerald-50 p-4 text-sm font-medium text-emerald-700">{isEnglish ? 'No follow-up action is currently required.' : 'No se requiere acción de seguimiento por ahora.'}</p>}
-  </section>;
+function ParticipationReceived({ roleName, isEnglish }: { roleName: string; isEnglish: boolean }) {
+  return (
+    <section className="rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-8 text-center shadow-sm dark:border-emerald-400/20 dark:from-emerald-500/10 dark:to-white/5">
+      <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600 dark:text-emerald-300" />
+      <h2 className="mt-4 text-2xl font-semibold text-slate-900 dark:text-white">
+        {isEnglish ? 'Questionnaire received' : 'Cuestionario recibido'}
+      </h2>
+      <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-white/60">
+        {isEnglish
+          ? `Thank you for sharing your perspective about the ${roleName} change. Your manager will review the responses privately and follow up if needed.`
+          : `Gracias por compartir tu perspectiva sobre el cambio en ${roleName}. Tu manager revisará las respuestas de forma privada y dará seguimiento si es necesario.`}
+      </p>
+      <p className="mt-4 text-xs font-medium text-emerald-700 dark:text-emerald-200">
+        {isEnglish ? 'No personal score is displayed in this portal.' : 'Este portal no muestra una calificación personal.'}
+      </p>
+    </section>
+  );
 }

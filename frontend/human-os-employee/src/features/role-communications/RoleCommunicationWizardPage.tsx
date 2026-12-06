@@ -45,6 +45,7 @@ export function RoleCommunicationWizardPage() {
   const queryClient = useQueryClient();
   const [activeStep, setActiveStep] = useState(0);
   const [question, setQuestion] = useState('');
+  const [questionProgress, setQuestionProgress] = useState({ answered: 0, total: 0 });
   const query = useQuery({ queryKey: ['my-role-communications'], queryFn: getMyRoleCommunications });
   const communication = query.data?.find((item) => item.communicationAssignmentId === communicationId);
   const isEnglish = (communication?.languageCode ?? language).startsWith('en');
@@ -162,7 +163,12 @@ export function RoleCommunicationWizardPage() {
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
                 <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${((activeStep + 1) / steps.length) * 100}%` }} />
               </div>
-              <p className="mt-2 text-xs text-slate-400">{activeStep + 1} / {steps.length}</p>
+              <p className="mt-2 text-xs text-slate-400">{activeStep + 1} / {steps.length} · {isEnglish ? 'steps' : 'pasos'}</p>
+              {questionProgress.total > 0 ? (
+                <p className="mt-1 text-xs font-semibold text-violet-600 dark:text-violet-300">
+                  {isEnglish ? 'Questions answered: ' : 'Preguntas contestadas: '}{questionProgress.answered} / {questionProgress.total}
+                </p>
+              ) : null}
             </div>
           </aside>
 
@@ -196,6 +202,7 @@ export function RoleCommunicationWizardPage() {
                   questionnaireId={communication.motivationQuestionnaireId}
                   communicationAssignmentId={communication.communicationAssignmentId}
                   isEnglish={isEnglish}
+                  onProgressChange={setQuestionProgress}
                 />
               ) : null}
 
