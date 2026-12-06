@@ -43,6 +43,8 @@ export function CommunicationPage() {
     queryKey: ['role-motivation-results', initiativeId],
     queryFn: () => listMotivationResults(initiativeId!),
     enabled: Boolean(initiativeId),
+    refetchInterval: 5000,
+    refetchOnWindowFocus: true,
   });
   const prepare = useMutation({
     mutationFn: () => prepareRoleCommunications(initiativeId!),
@@ -80,9 +82,13 @@ export function CommunicationPage() {
     || (questionnaire.roleCardId === selected?.roleCardId
       && questionnaire.roleCardVersion === selected?.roleCardVersion
       && questionnaire.status === 'Approved'));
-  const selectedMotivationResult = motivationResults.data?.find((result) =>
-    result.personId === selected?.personId
-    && result.questionnaireId === selectedQuestionnaire?.questionnaireId);
+  const selectedMotivationResult = motivationResults.data
+    ?.filter((result) => result.personId === selected?.personId)
+    .sort((left, right) => new Date(right.startedAtUtc).getTime() - new Date(left.startedAtUtc).getTime())
+    .find((result) => !selectedQuestionnaire || result.questionnaireId === selectedQuestionnaire.questionnaireId)
+    ?? motivationResults.data
+      ?.filter((result) => result.personId === selected?.personId)
+      .sort((left, right) => new Date(right.startedAtUtc).getTime() - new Date(left.startedAtUtc).getTime())[0];
   const readyAssignments = data?.assignments.filter((assignment) => assignment.status === 'ReadyToSend') ?? [];
 
   const metrics = data ? [
@@ -151,10 +157,14 @@ export function CommunicationPage() {
         </button>
       </div>
       {prepare.error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{prepare.error instanceof Error ? prepare.error.message : 'Error'}</p> : null}
+      {motivationResults.error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{isEnglish ? 'Employee questionnaire status could not be refreshed: ' : 'No se pudo actualizar el estado del cuestionario: '}{motivationResults.error instanceof Error ? motivationResults.error.message : 'Error'}</p> : null}
       {prepare.isPending ? (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-700 dark:border-indigo-400/20 dark:bg-indigo-500/10 dark:text-indigo-200">
           {isEnglish ? 'Refreshing Role Card metadata… Existing communication details remain available below.' : 'Actualizando metadata del Role Card… El detalle existente permanece disponible abajo.'}
         </div>
+      ) : null}
+      {motivationResults.isFetching && motivationResults.data ? (
+        <p className="text-xs text-slate-400">{isEnglish ? 'Refreshing employee questionnaire status…' : 'Actualizando estado de cuestionarios…'}</p>
       ) : null}
 
       <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
