@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
-import { ArrowLeft, CheckCircle2, ClipboardList, Eye, History, Languages, Mail, MailCheck, Send, ShieldCheck, UserRoundCheck, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardList, ExternalLink, Eye, History, Languages, Link2, Mail, MailCheck, Send, ShieldCheck, UserRoundCheck, Users, X, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getRoleCommunicationWorkspace, prepareRoleCommunications, sendRoleCommunication, completeCommunicationClarification, cancelRoleCommunication, updateRoleCommunicationManagerMessage, type RoleCommunicationAssignmentDto, type RoleCommunicationStatus } from '@/api/roleCommunicationApi';
 import { listMotivationQuestionnaires, type RoleMotivationQuestionnaireDto } from '@/api/roleMotivationApi';
@@ -18,6 +18,8 @@ const statusStyle: Record<RoleCommunicationStatus, string> = {
   Cancelled: 'bg-slate-100 text-slate-500',
 };
 
+const EMPLOYEE_PORTAL_URL = import.meta.env.VITE_EMPLOYEE_PORTAL_URL ?? 'http://localhost:5180';
+
 export function CommunicationPage() {
   const { initiativeId } = useParams<{ initiativeId: string }>();
   const { i18n } = useTranslation();
@@ -25,6 +27,7 @@ export function CommunicationPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sendModalOpen, setSendModalOpen] = useState(false);
   const queryKey = ['role-communications', initiativeId];
   const workspace = useQuery({
     queryKey,
@@ -43,6 +46,13 @@ export function CommunicationPage() {
   const send = useMutation({
     mutationFn: (id: string) => sendRoleCommunication(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const sendReady = useMutation({
+    mutationFn: async (ids: string[]) => Promise.all(ids.map(sendRoleCommunication)),
+    onSuccess: () => {
+      setSendModalOpen(false);
+      queryClient.invalidateQueries({ queryKey });
+    },
   });
   const complete = useMutation({
     mutationFn: (requestId: string) => completeCommunicationClarification(requestId),
@@ -65,6 +75,7 @@ export function CommunicationPage() {
     || (questionnaire.roleCardId === selected?.roleCardId
       && questionnaire.roleCardVersion === selected?.roleCardVersion
       && questionnaire.status === 'Approved'));
+  const readyAssignments = data?.assignments.filter((assignment) => assignment.status === 'ReadyToSend') ?? [];
 
   const metrics = data ? [
     [isEnglish ? 'Affected people' : 'Personas afectadas', data.totalAffectedPeople, Users],
@@ -124,8 +135,8 @@ export function CommunicationPage() {
           <Users className="h-4 w-4" /> {isEnglish ? 'Prepare role communications' : 'Preparar comunicaciones por rol'}
         </button>
         <button
-          disabled={send.isPending || !(data?.assignments.some((x) => x.status === 'ReadyToSend'))}
-          onClick={() => data?.assignments.filter((x) => x.status === 'ReadyToSend').forEach((x) => send.mutate(x.communicationAssignmentId))}
+          disabled={send.isPending || readyAssignments.length === 0}
+          onClick={() => setSendModalOpen(true)}
           className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
         >
           <Send className="h-4 w-4" /> {isEnglish ? 'Send ready communications' : 'Enviar comunicaciones listas'}
@@ -168,6 +179,99 @@ export function CommunicationPage() {
             onCancel={() => { const reason = window.prompt(isEnglish ? 'Cancellation reason' : 'Motivo de cancelación'); if (reason?.trim()) cancel.mutate({ id: selected.communicationAssignmentId, reason: reason.trim() }); }} />
             : <div className="py-16 text-center text-sm text-slate-400"><History className="mx-auto mb-3 h-7 w-7" />{isEnglish ? 'Select a person to view delivery history.' : 'Selecciona una persona para ver su historial de entrega.'}</div>}
         </aside>
+      </div>
+      {sendModalOpen ? (
+        <SendConfirmationModal
+          assignments={readyAssignments}
+          isEnglish={isEnglish}
+          pending={sendReady.isPending}
+          error={sendReady.error instanceof Error ? sendReady.error : null}
+          onClose={() => setSendModalOpen(false)}
+          onConfirm={() => sendReady.mutate(readyAssignments.map((assignment) => assignment.communicationAssignmentId))}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function SendConfirmationModal({
+  assignments, isEnglish, pending, error, onClose, onConfirm,
+}: {
+  assignments: RoleCommunicationAssignmentDto[];
+  isEnglish: boolean;
+  pending: boolean;
+  error: Error | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="send-confirmation-title">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-white shadow-2xl dark:bg-slate-900">
+        <header className="flex items-start justify-between gap-5 border-b border-slate-200 bg-gradient-to-r from-indigo-50 to-violet-50 px-6 py-5 dark:border-white/10 dark:from-indigo-500/10 dark:to-violet-500/10">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">{isEnglish ? 'Delivery confirmation' : 'Confirmación de entrega'}</p>
+            <h2 id="send-confirmation-title" className="mt-2 text-xl font-semibold text-slate-900 dark:text-white">
+              {isEnglish
+                ? `Send ${assignments.length} employee package${assignments.length === 1 ? '' : 's'}?`
+                : `¿Enviar ${assignments.length} paquete${assignments.length === 1 ? '' : 's'} al empleado?`}
+            </h2>
+          </div>
+          <button type="button" disabled={pending} onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-white hover:text-slate-700 disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white" aria-label={isEnglish ? 'Close' : 'Cerrar'}>
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+
+        <div className="overflow-y-auto px-6 py-5">
+          <div className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900 dark:border-sky-400/20 dark:bg-sky-500/10 dark:text-sky-100">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-sky-600" />
+            <div>
+              <p className="font-semibold">{isEnglish ? 'This is an in-app delivery' : 'Esta es una entrega dentro de Grow'}</p>
+              <p className="mt-1 text-sky-800/80 dark:text-sky-100/70">
+                {isEnglish
+                  ? 'Each existing assignment record will be marked Sent in the database, with sender, timestamp, and delivery event. The employee will then see one card with a permanent package link. No email is sent at this step.'
+                  : 'Cada registro de asignación existente quedará marcado como Enviado en la base de datos, con remitente, fecha y evento de entrega. El empleado verá entonces una tarjeta con un enlace permanente al paquete. En este paso no se envía correo.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-white/10 dark:bg-white/5">
+              <span>{isEnglish ? 'Employee and database record' : 'Empleado y registro'}</span>
+              <span>{isEnglish ? 'Package link' : 'Enlace al paquete'}</span>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-white/10">
+              {assignments.map((assignment) => {
+                const packageUrl = `${EMPLOYEE_PORTAL_URL}/role-communications/${assignment.communicationAssignmentId}`;
+                return (
+                  <div key={assignment.communicationAssignmentId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-4">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-white">{assignment.personName}</p>
+                      <p className="mt-0.5 text-sm text-slate-500">{assignment.roleName} · Role Card v{assignment.roleCardVersion}</p>
+                      <p className="mt-1 flex items-center gap-1.5 truncate font-mono text-[11px] text-slate-400" title={assignment.communicationAssignmentId}>
+                        <Link2 className="h-3.5 w-3.5 shrink-0" /> {assignment.communicationAssignmentId}
+                      </p>
+                    </div>
+                    <a href={packageUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-400/20 dark:bg-indigo-500/10 dark:text-indigo-200">
+                      {isEnglish ? 'Open package' : 'Abrir paquete'} <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          {error ? <p className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error.message}</p> : null}
+        </div>
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 dark:border-white/10 dark:bg-white/[0.03]">
+          <p className="text-xs text-slate-500">{isEnglish ? 'This action cannot be undone for an already sent package.' : 'Un paquete enviado ya no podrá volver a estado listo.'}</p>
+          <div className="flex gap-3">
+            <button type="button" disabled={pending} onClick={onClose} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-white/5">{isEnglish ? 'Review again' : 'Seguir revisando'}</button>
+            <button type="button" disabled={pending || assignments.length === 0} onClick={onConfirm} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+              {pending ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Send className="h-4 w-4" />}
+              {pending ? (isEnglish ? 'Sending…' : 'Enviando…') : (isEnglish ? 'Confirm and send' : 'Confirmar y enviar')}
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   );
