@@ -138,7 +138,7 @@ export function CommunicationPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/5">
           <div className="border-b border-slate-100 p-4 dark:border-white/10">
             <h2 className="font-semibold text-slate-900 dark:text-white">{isEnglish ? 'People and delivery status' : 'Personas y estado de entrega'}</h2>

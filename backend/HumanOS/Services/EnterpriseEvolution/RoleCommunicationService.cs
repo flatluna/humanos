@@ -216,7 +216,8 @@ public sealed class RoleCommunicationService
                 .Where(x => x.PersonId == personId
                     && x.Status != RoleCommunicationStatus.Cancelled
                     && x.Status != RoleCommunicationStatus.Superseded
-                    && x.Status != RoleCommunicationStatus.ReadyToSend),
+                    && x.Status != RoleCommunicationStatus.ReadyToSend
+                    && x.SentAtUtc != null),
             cancellationToken);
     }
 
