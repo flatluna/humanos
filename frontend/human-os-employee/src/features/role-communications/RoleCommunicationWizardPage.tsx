@@ -187,6 +187,8 @@ export function RoleCommunicationWizardPage() {
                   clarifying={clarify.isPending}
                   onAcknowledge={() => acknowledge.mutate(communication.communicationAssignmentId)}
                   onClarify={() => clarify.mutate({ id: communication.communicationAssignmentId, text: question })}
+                  acknowledgeError={acknowledge.error instanceof Error ? acknowledge.error.message : null}
+                  clarificationError={clarify.error instanceof Error ? clarify.error.message : null}
                 />
               ) : null}
               {activeStep === 4 && communication.motivationQuestionnaireId ? (
@@ -305,6 +307,7 @@ function LearningStep({ communication, isEnglish }: { communication: MyRoleCommu
 
 function ConfirmationStep({
   communication, isEnglish, question, onQuestionChange, acknowledging, clarifying, onAcknowledge, onClarify,
+  acknowledgeError, clarificationError,
 }: {
   communication: MyRoleCommunication;
   isEnglish: boolean;
@@ -314,6 +317,8 @@ function ConfirmationStep({
   clarifying: boolean;
   onAcknowledge: () => void;
   onClarify: () => void;
+  acknowledgeError: string | null;
+  clarificationError: string | null;
 }) {
   const acknowledged = communication.status === 'Acknowledged';
   return (
@@ -333,6 +338,7 @@ function ConfirmationStep({
             {acknowledging ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />}
             {isEnglish ? 'I received and reviewed this change' : 'Recibí y revisé este cambio'}
           </button>
+          {acknowledgeError ? <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-200">{acknowledgeError}</p> : null}
         </section>
       )}
 
@@ -350,6 +356,7 @@ function ConfirmationStep({
           <button disabled={clarifying} onClick={onClarify} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">
             <MessageCircle className="h-4 w-4" /> {isEnglish ? 'Request follow-up' : 'Solicitar seguimiento'}
           </button>
+          {clarificationError ? <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-200">{clarificationError}</p> : null}
         </section>
       ) : (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-100">
