@@ -69,7 +69,7 @@ public sealed class GeneratedSubjectRecommendationsResult
 /// Output is a "pending" template — it does NOT generate Engrams itself. Each recommendation is
 /// saved with GenerationStatus = 'PendingEngramGeneration' and later handed off to HumanOS Studio
 /// (ArquitectoAgent / NewCapabilityPage pipeline) for full Engram generation.
-/// Equipped with a 'search_the_web' tool (backed by <see cref="PerplexitySearchService"/>) so it
+/// Equipped with a 'search_the_web' tool (backed by <see cref="WebGroundingSearchService"/>) so it
 /// can research current, real-world information — in the target generation language — to make
 /// courses a modern, AI-era complement to standard school curricula rather than a plain copy.
 /// </summary>
@@ -144,9 +144,9 @@ public sealed class SubjectCapabilityRecommenderAgent
         """;
 
     private readonly IChatClient? _chatClient;
-    private readonly PerplexitySearchService _web;
+    private readonly WebGroundingSearchService _web;
 
-    public SubjectCapabilityRecommenderAgent(IConfiguration configuration, PerplexitySearchService web)
+    public SubjectCapabilityRecommenderAgent(IConfiguration configuration, WebGroundingSearchService web)
     {
         _web = web;
 

@@ -149,5 +149,11 @@ public sealed class ChangeNarrativeVersion
 
     public ICollection<OutcomeMetric> OutcomeMetrics { get; set; } = [];
 
+    public ICollection<AdoptionPlan> AdoptionPlans { get; set; } = [];
+
+    public ICollection<MetricEvidencePlan> MetricEvidencePlans { get; set; } = [];
+
     public ICollection<ChangeDecision> ChangeDecisions { get; set; } = [];
+
+    public ICollection<ChangeCultureContext> CultureContexts { get; set; } = [];
 }

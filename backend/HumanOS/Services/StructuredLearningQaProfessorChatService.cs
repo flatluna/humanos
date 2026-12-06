@@ -70,15 +70,18 @@ public sealed class StructuredLearningQaProfessorChatService
         var courseId = step.Section.Document?.StructuredLearningDocumentId;
         var engramId = step.Section.StructuredLearningDocumentSectionId.ToString();
 
-        var learnerContext = await _learnerContextBuilder.BuildLearnerContextBlockAsync(
-            personId,
-            courseId,
-            engramId,
-            cancellationToken,
-            engramTitle: step.Section.SubchapterTitle);
+        var learnerContext = step.StepType == StructuredLearningStepType.DeepDive
+            ? await _learnerContextBuilder.BuildCompactLearnerContextBlockAsync(personId, cancellationToken)
+            : await _learnerContextBuilder.BuildLearnerContextBlockAsync(
+                personId,
+                courseId,
+                engramId,
+                cancellationToken,
+                engramTitle: step.Section.SubchapterTitle);
 
         var card = ResolveExampleCard(step, exampleCardIndex);
-        var prompt = BuildPrompt(step, card, learnerContext, history, message);
+        var applyYourKnowledgeCard = ResolveApplyYourKnowledgeCard(step, exampleCardIndex);
+        var prompt = BuildPrompt(step, card, applyYourKnowledgeCard, learnerContext, history, message);
         var answer = await _agent.AnswerAsync(prompt, cancellationToken);
 
         await _usageService.RecordTextUsageAsync(
@@ -90,7 +93,13 @@ public sealed class StructuredLearningQaProfessorChatService
             answer.InputTokens,
             answer.OutputTokens,
             cancellationToken,
-            stepType: step.StepType.ToString());
+            stepType: step.StepType.ToString(),
+            questionText: message,
+            responseText: answer.Text,
+            questionTextTokens: StructuredLearningQaProfessorAgent.CountTextTokens(message),
+            responseTextTokens: answer.ResponseTextTokens,
+            reasoningOutputTokens: answer.ReasoningOutputTokens,
+            cachedInputTokens: answer.CachedInputTokens);
 
         return answer.Text;
     }
@@ -115,9 +124,42 @@ public sealed class StructuredLearningQaProfessorChatService
         }
     }
 
+    /// <summary>Apply Your Knowledge cards only (2026-11) — mirrors
+    /// <see cref="ResolveExampleCard"/> for DeepDive: grounds the text
+    /// Professor in ONE specific situation (Title/ProblemStatement/
+    /// SolutionText/ReflectionPrompt) instead of the whole step's Content,
+    /// so the student can ask follow-up questions about exactly the
+    /// situation they're looking at. Returns null (falls back to the
+    /// DeepDive ExampleCard path, then full step.Content) if the step
+    /// isn't an ApplyYourKnowledge step or the index/JSON is missing or
+    /// invalid.</summary>
+    private static StructuredLearningApplyYourKnowledgeCardDto? ResolveApplyYourKnowledgeCard(
+        StructuredLearningSectionStep step, int? exampleCardIndex)
+    {
+        if (exampleCardIndex is null
+            || step.StepType != StructuredLearningStepType.ApplyYourKnowledge
+            || string.IsNullOrWhiteSpace(step.StepDataJson))
+        {
+            return null;
+        }
+        try
+        {
+            var cards = JsonSerializer.Deserialize<List<StructuredLearningApplyYourKnowledgeCardDto>>(
+                step.StepDataJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            return cards is not null && exampleCardIndex >= 0 && exampleCardIndex < cards.Count
+                ? cards[exampleCardIndex.Value]
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static string BuildPrompt(
         StructuredLearningSectionStep step,
         ExampleCard? card,
+        StructuredLearningApplyYourKnowledgeCardDto? applyYourKnowledgeCard,
         string? learnerContext,
         IReadOnlyList<StructuredLearningQaChatHistoryEntry> history,
         string message)
@@ -135,7 +177,24 @@ public sealed class StructuredLearningQaProfessorChatService
         {
             sb.AppendLine($"Course: {step.Section.Document!.DocumentName}");
         }
-        if (card is not null)
+        if (applyYourKnowledgeCard is not null)
+        {
+            sb.AppendLine($"You are discussing ONE specific \"Apply Your Knowledge\" situation: \"{applyYourKnowledgeCard.Title}\".");
+            sb.AppendLine("SITUATION (your only source of truth):");
+            sb.AppendLine(applyYourKnowledgeCard.ProblemStatement);
+            if (!string.IsNullOrWhiteSpace(applyYourKnowledgeCard.SolutionText))
+            {
+                sb.AppendLine();
+                sb.AppendLine("MODEL SOLUTION (already shown to the student — help them understand it, do not just repeat it verbatim):");
+                sb.AppendLine(applyYourKnowledgeCard.SolutionText);
+            }
+            if (!string.IsNullOrWhiteSpace(applyYourKnowledgeCard.ReflectionPrompt))
+            {
+                sb.AppendLine();
+                sb.AppendLine($"REFLECTION PROMPT the student was asked: {applyYourKnowledgeCard.ReflectionPrompt}");
+            }
+        }
+        else if (card is not null)
         {
             sb.AppendLine($"You are discussing ONE specific example card: \"{card.Title}\".");
             sb.AppendLine("CARD CONTENT (your only source of truth):");

@@ -28,7 +28,7 @@ public sealed class StructuredLearningSectionAdditionService
     private readonly StructuredLearningPedagogyService _pedagogyService;
     private readonly StructuredLearningEntityExtractionService _entityExtraction;
     private readonly StructuredLearningConnectionExtractionService _connectionExtraction;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
     private readonly PdfImageDescriptionAgent _pdfImageDescription;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
@@ -40,7 +40,7 @@ public sealed class StructuredLearningSectionAdditionService
         StructuredLearningPedagogyService pedagogyService,
         StructuredLearningEntityExtractionService entityExtraction,
         StructuredLearningConnectionExtractionService connectionExtraction,
-        PerplexitySearchService perplexityService,
+        WebGroundingSearchService webGroundingService,
         PdfImageDescriptionAgent pdfImageDescription,
         IDbContextFactory<HumanOsDbContext> dbContextFactory,
         Microsoft.Extensions.Configuration.IConfiguration configuration)
@@ -50,7 +50,7 @@ public sealed class StructuredLearningSectionAdditionService
         _pedagogyService = pedagogyService;
         _entityExtraction = entityExtraction;
         _connectionExtraction = connectionExtraction;
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
         _pdfImageDescription = pdfImageDescription;
         _dbContextFactory = dbContextFactory;
         _illustrationStorage = new CapabilityGraphIllustrationStorageService(configuration);
@@ -153,11 +153,11 @@ public sealed class StructuredLearningSectionAdditionService
         var effectiveUsePerplexitySearch = usePerplexitySearch ?? ReadUsePerplexitySearch(document.ConfigSnapshotJson);
 
         string? webSearchFindings = null;
-        if (effectiveUsePerplexitySearch && _perplexityService.IsConfigured)
+        if (effectiveUsePerplexitySearch && _webGroundingService.IsConfigured)
         {
             try
             {
-                var searchResult = await _perplexityService.SearchAsync(
+                var searchResult = await _webGroundingService.SearchAsync(
                     $"{document.DocumentName} — {chapterTitle}: {instruction}", cancellationToken);
                 if (!string.IsNullOrWhiteSpace(searchResult.Answer))
                 {

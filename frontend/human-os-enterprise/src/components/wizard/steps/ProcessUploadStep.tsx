@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/auth/AuthContext';
+import { getTenantPeople, getDepartments } from '@/api/orgStructureApi';
 import {
   UploadCloud,
   FileText,
@@ -64,11 +66,15 @@ export function ProcessUploadStep({
   onVersionReverted,
 }: ProcessUploadStepProps) {
   const { t } = useTranslation();
+  const { user } = useAuth();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [processName, setProcessName] = useState('');
   const [processDescription, setProcessDescription] = useState('');
   const [processLanguage, setProcessLanguage] = useState('es');
+  const [documentType, setDocumentType] = useState<'BusinessProcess' | 'Policy'>('BusinessProcess');
+  const [authorPersonId, setAuthorPersonId] = useState(user?.personId ?? '');
+  const [departmentId, setDepartmentId] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadResult, setUploadResult] = useState<ProcessDocumentUploadResponse | null>(initialUploadResult || null);
@@ -90,6 +96,18 @@ export function ProcessUploadStep({
   const { data: existingProcesses = [] } = useQuery({
     queryKey: ['processDocuments', tenantId],
     queryFn: () => getProcessDocuments(tenantId),
+    enabled: !!tenantId,
+  });
+
+  const { data: tenantPeople = [] } = useQuery({
+    queryKey: ['tenant-people', tenantId],
+    queryFn: () => getTenantPeople(tenantId ?? ''),
+    enabled: !!tenantId,
+  });
+
+  const { data: departments = [] } = useQuery({
+    queryKey: ['departments', tenantId],
+    queryFn: () => getDepartments(tenantId ?? ''),
     enabled: !!tenantId,
   });
 
@@ -128,6 +146,12 @@ export function ProcessUploadStep({
     if (initialStructure) setStructure(initialStructure);
   }, [initialStructure]);
 
+  useEffect(() => {
+    if (!authorPersonId && user?.personId) {
+      setAuthorPersonId(user.personId);
+    }
+  }, [authorPersonId, user?.personId]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -161,6 +185,16 @@ export function ProcessUploadStep({
       return;
     }
 
+    if (!authorPersonId) {
+      setUploadError(t('processLearning.uploadStep.authorRequiredError'));
+      return;
+    }
+
+    if (!departmentId) {
+      setUploadError(t('processLearning.uploadStep.departmentRequiredError'));
+      return;
+    }
+
     setIsUploading(true);
     setUploadError(null);
 
@@ -168,6 +202,9 @@ export function ProcessUploadStep({
       const result = await uploadProcessDocument(selectedFile, {
         processName: trimmedName,
         processDescription: processDescription.trim() || undefined,
+        documentType,
+        authorPersonId,
+        departmentId: departmentId || undefined,
         organizationId: tenantId,
       });
 
@@ -333,7 +370,9 @@ export function ProcessUploadStep({
               <div className="md:col-span-2">
                 <div className="flex items-center justify-between">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-white/70">
-                    {t('processLearning.uploadStep.processNameLabel')} <span className="text-rose-500 font-bold">*</span>
+                    {t(documentType === 'Policy'
+                      ? 'processLearning.uploadStep.policyNameLabel'
+                      : 'processLearning.uploadStep.processNameLabel')} <span className="text-rose-500 font-bold">*</span>
                   </label>
                   <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">
                     Obligatorio & Único
@@ -347,7 +386,9 @@ export function ProcessUploadStep({
                     setProcessName(e.target.value);
                     if (uploadError) setUploadError(null);
                   }}
-                  placeholder={t('processLearning.uploadStep.processNamePlaceholder')}
+                  placeholder={t(documentType === 'Policy'
+                    ? 'processLearning.uploadStep.policyNamePlaceholder'
+                    : 'processLearning.uploadStep.processNamePlaceholder')}
                   disabled={isUploading}
                   className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm shadow-sm focus:outline-none focus:ring-2 transition-colors ${
                     isDuplicateName
@@ -362,7 +403,9 @@ export function ProcessUploadStep({
                   </p>
                 ) : (
                   <p className="mt-1 text-[11px] text-slate-400 dark:text-white/40">
-                    {t('processLearning.uploadStep.processNameHelp')}
+                    {t(documentType === 'Policy'
+                      ? 'processLearning.uploadStep.policyNameHelp'
+                      : 'processLearning.uploadStep.processNameHelp')}
                   </p>
                 )}
               </div>
@@ -380,6 +423,67 @@ export function ProcessUploadStep({
                   <option value="es">Español (es)</option>
                   <option value="en">English (en)</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-white/50">
+                  {t('processLearning.uploadStep.departmentLabel')} <span className="font-bold text-rose-500">*</span>
+                </label>
+                <select
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                  disabled={isUploading || departments.length === 0}
+                  required
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                >
+                  <option value="">{t('processLearning.uploadStep.departmentPlaceholder')}</option>
+                  {departments.map((dept) => (
+                    <option key={dept.departmentId} value={dept.departmentId}>
+                      {dept.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-400 dark:text-white/40">
+                  {t('processLearning.uploadStep.departmentHelp')}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-white/50">
+                  {t('processLearning.uploadStep.documentTypeLabel')} <span className="font-bold text-rose-500">*</span>
+                </label>
+                <select
+                  value={documentType}
+                  onChange={(e) => setDocumentType(e.target.value as 'BusinessProcess' | 'Policy')}
+                  disabled={isUploading}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                >
+                  <option value="BusinessProcess">{t('processLearning.documentTypes.businessProcess')}</option>
+                  <option value="Policy">{t('processLearning.documentTypes.policy')}</option>
+                </select>
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-white/50">
+                  {t('processLearning.uploadStep.authorLabel')} <span className="font-bold text-rose-500">*</span>
+                </label>
+                <select
+                  value={authorPersonId}
+                  onChange={(e) => setAuthorPersonId(e.target.value)}
+                  disabled={isUploading || tenantPeople.length === 0}
+                  required
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                >
+                  <option value="">{t('processLearning.uploadStep.authorPlaceholder')}</option>
+                  {tenantPeople.filter((person) => person.isActive).map((person) => (
+                    <option key={person.personId} value={person.personId}>
+                      {person.displayName || person.email || person.personId}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-400 dark:text-white/40">
+                  {t('processLearning.uploadStep.authorHelp')}
+                </p>
               </div>
 
               <div className="md:col-span-3">
@@ -409,7 +513,7 @@ export function ProcessUploadStep({
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={!selectedFile || isUploading || !trimmedName || isDuplicateName}
+                disabled={!selectedFile || isUploading || !trimmedName || !authorPersonId || !departmentId || isDuplicateName}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand-500/25 transition hover:from-brand-500 hover:to-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isUploading ? (

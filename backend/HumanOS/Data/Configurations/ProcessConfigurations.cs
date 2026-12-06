@@ -12,6 +12,7 @@ public sealed class ProcessDocumentRecordConfiguration : IEntityTypeConfiguratio
         builder.HasKey(x => x.ProcessDocumentId);
 
         builder.Property(x => x.Title).HasMaxLength(250).IsRequired();
+        builder.Property(x => x.DocumentType).HasMaxLength(30).HasDefaultValue("BusinessProcess").IsRequired();
         builder.Property(x => x.Code).HasMaxLength(50);
         builder.Property(x => x.Version).HasMaxLength(20).HasDefaultValue("1.0");
         builder.Property(x => x.Status).HasMaxLength(50).HasDefaultValue("Draft");
@@ -37,6 +38,16 @@ public sealed class ProcessDocumentRecordConfiguration : IEntityTypeConfiguratio
             .WithMany()
             .HasForeignKey(x => x.OwnerPersonId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(x => x.AuthorPerson)
+            .WithMany()
+            .HasForeignKey(x => x.AuthorPersonId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasOne(x => x.CreatedByPerson)
+            .WithMany()
+            .HasForeignKey(x => x.CreatedByPersonId)
+            .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasMany(x => x.Chapters)
             .WithOne(c => c.ProcessDocument)

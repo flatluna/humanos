@@ -772,7 +772,7 @@ function SectionViewer({ section }: { section: StructuredLearningDocumentDetail[
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] p-3 text-xs text-emerald-200">
               <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
                 <Globe className="h-4 w-4 text-emerald-400" />
-                <span>Perplexity AI Sources ({section.WebSearchSources.length})</span>
+                <span>Web IQ Sources ({section.WebSearchSources.length})</span>
                 <span className="ml-auto rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300 font-mono">
                   API Data
                 </span>

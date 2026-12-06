@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Loader2, ArrowRight } from 'lucide-react';
 import { getActiveCapabilityGraphRun, type PdfCapabilityGraphRunStatus } from '../lib/api/pdfPipelineApi';
 import { getActiveTraditionalCourseRun, type TraditionalCourseRunStatus } from '../lib/api/traditionalCourseApi';
-import { getActiveStructuredLearningPedagogyRun, type StructuredLearningPedagogyRunStatus } from '../lib/api/structuredLearningApi';
+import { getActiveStructuredLearningPedagogyRun, cancelStructuredLearningPedagogy, type StructuredLearningPedagogyRunStatus } from '../lib/api/structuredLearningApi';
 
 const POLL_INTERVAL_MS = 4000;
 
@@ -24,7 +24,18 @@ export default function ActiveRunBanner() {
   const [activeGraphRun, setActiveGraphRun] = useState<PdfCapabilityGraphRunStatus | null>(null);
   const [activeTraditionalRun, setActiveTraditionalRun] = useState<TraditionalCourseRunStatus | null>(null);
   const [activeStructuredLearningRun, setActiveStructuredLearningRun] = useState<StructuredLearningPedagogyRunStatus | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
+
+  async function handleCancelStructuredLearningRun() {
+    if (!activeStructuredLearningRun || cancelling) return;
+    setCancelling(true);
+    try {
+      await cancelStructuredLearningPedagogy(activeStructuredLearningRun.RunId);
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -112,12 +123,22 @@ export default function ActiveRunBanner() {
                 </span>
               </span>
             </div>
-            <Link
-              to={`/structured-learning/${activeStructuredLearningRun.DocumentId}`}
-              className="flex flex-none items-center gap-1 font-medium text-brand-300 hover:text-brand-200"
-            >
-              {t('activeRunBanner.viewProgress')} <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex flex-none items-center gap-3">
+              <button
+                type="button"
+                onClick={handleCancelStructuredLearningRun}
+                disabled={cancelling}
+                className="font-medium text-red-300 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {cancelling ? t('activeRunBanner.cancelling', 'Deteniendo…') : t('activeRunBanner.cancel', 'Detener')}
+              </button>
+              <Link
+                to={`/structured-learning/${activeStructuredLearningRun.DocumentId}`}
+                className="flex items-center gap-1 font-medium text-brand-300 hover:text-brand-200"
+              >
+                {t('activeRunBanner.viewProgress')} <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       )}

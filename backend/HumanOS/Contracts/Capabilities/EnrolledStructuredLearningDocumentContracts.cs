@@ -17,6 +17,9 @@ public sealed class EnrolledStructuredLearningDocumentResponse
     public DateTime EnrolledDate { get; set; }
     /// <summary>"es"/"en" — see StructuredLearningLanguageHeuristic.</summary>
     public string Language { get; set; } = "es";
+    /// <summary>True when this course was generated from a video (Engrams/Video pipeline)
+    /// rather than a PDF/process document (see StructuredLearningDocument.SourceVideoId).</summary>
+    public bool IsVideoSourced { get; set; }
 }
 
 /// <summary>Response for POST/DELETE .../enroll on a Structured Learning

@@ -1,0 +1,1 @@
+export { RoleCommunicationsPage } from './RoleCommunicationsPage';

@@ -40,6 +40,7 @@ public sealed class ChangeScopeService
         CancellationToken cancellationToken = default)
     {
         ValidateRequest(request);
+        await ValidateCurrentStateAsync(request, cancellationToken);
 
         var initiative = await _dbContext.Set<TransformationInitiative>()
             .SingleOrDefaultAsync(x => x.InitiativeId == initiativeId && !x.IsDeleted, cancellationToken)
@@ -69,8 +70,10 @@ public sealed class ChangeScopeService
             InclusionTypeId = inclusionTypeId,
             ChangeTypeId = request.ChangeTypeId,
             ScopeStatement = request.ScopeStatement.Trim(),
+            CurrentStateStatement = NullIfBlank(request.CurrentStateStatement),
             InformationConfidenceTypeId = confidenceTypeId,
             ContributorRoleTypeId = request.ContributorRoleTypeId,
+            ChangeItemId = request.ChangeItemId,
             CreatedAtUtc = now,
             CreatedByPersonId = actingPersonId,
             UpdatedAtUtc = now,
@@ -95,6 +98,7 @@ public sealed class ChangeScopeService
         CancellationToken cancellationToken = default)
     {
         ValidateRequest(request);
+        await ValidateCurrentStateAsync(request, cancellationToken);
 
         var row = await _dbContext.Set<ChangeScope>()
             .SingleOrDefaultAsync(x => x.ChangeScopeId == changeScopeId && !x.IsDeleted, cancellationToken)
@@ -108,8 +112,10 @@ public sealed class ChangeScopeService
         row.InclusionTypeId = request.InclusionTypeId ?? row.InclusionTypeId;
         row.ChangeTypeId = request.ChangeTypeId;
         row.ScopeStatement = request.ScopeStatement.Trim();
+        row.CurrentStateStatement = NullIfBlank(request.CurrentStateStatement);
         row.InformationConfidenceTypeId = request.InformationConfidenceTypeId ?? row.InformationConfidenceTypeId;
         row.ContributorRoleTypeId = request.ContributorRoleTypeId;
+        row.ChangeItemId = request.ChangeItemId;
         row.UpdatedAtUtc = now;
         row.UpdatedByPersonId = actingPersonId;
 
@@ -149,10 +155,22 @@ public sealed class ChangeScopeService
 
     private async Task<Guid?> GetDraftNarrativeVersionIdAsync(Guid initiativeId, CancellationToken cancellationToken)
     {
-        return await _dbContext.Set<TransformationInitiative>()
+        var initiative = await _dbContext.Set<TransformationInitiative>()
             .Where(x => x.InitiativeId == initiativeId && !x.IsDeleted)
-            .Select(x => x.CurrentDraftNarrativeVersionId)
+            .Select(x => new
+            {
+                x.CurrentDraftNarrativeVersionId,
+                x.CurrentApprovedNarrativeVersionId,
+            })
             .SingleOrDefaultAsync(cancellationToken);
+        if (initiative is null) return null;
+        if (initiative.CurrentDraftNarrativeVersionId is Guid draftId) return draftId;
+        if (initiative.CurrentApprovedNarrativeVersionId is Guid approvedId) return approvedId;
+        return await _dbContext.Set<ChangeNarrativeVersion>()
+            .Where(x => x.InitiativeId == initiativeId && !x.IsDeleted)
+            .OrderByDescending(x => x.VersionNumber)
+            .Select(x => (Guid?)x.ChangeNarrativeVersionId)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task<ChangeScopeResponse?> GetByIdAsync(Guid changeScopeId, CancellationToken cancellationToken)
@@ -189,7 +207,37 @@ public sealed class ChangeScopeService
         {
             throw new InvalidOperationException("ScopeStatement must be at most 1,000 characters.");
         }
+
+        if (request.CurrentStateStatement?.Trim().Length > 2000)
+        {
+            throw new InvalidOperationException("CurrentStateStatement must be at most 2,000 characters.");
+        }
     }
+
+    /// <summary>CurrentStateStatement only applies to Process/Policy scope
+    /// elements (see <see cref="ChangeScope.CurrentStateStatement"/> remarks);
+    /// other scope types don't have a current/future state of their own.</summary>
+    private async Task ValidateCurrentStateAsync(SaveChangeScopeRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.CurrentStateStatement))
+        {
+            return;
+        }
+
+        var scopeTypeCode = await _dbContext.Set<ScopeType>()
+            .Where(x => x.TypeId == request.ScopeTypeId)
+            .Select(x => x.Code)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (scopeTypeCode != ScopeTypeCode.Process && scopeTypeCode != ScopeTypeCode.Policy)
+        {
+            throw new InvalidOperationException(
+                "CurrentStateStatement only applies when ScopeTypeId is Process or Policy.");
+        }
+    }
+
+    private static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static AuditEvent BuildAuditEvent(
         Guid tenantId, Guid correlationId, Guid actingPersonId, Guid entityId,
@@ -220,8 +268,10 @@ public sealed class ChangeScopeService
             row.InclusionTypeId,
             row.ChangeTypeId,
             row.ScopeStatement,
+            row.CurrentStateStatement,
             row.InformationConfidenceTypeId,
             row.ContributorRoleTypeId,
+            row.ChangeItemId,
             row.IsDeleted,
         });
     }
@@ -242,10 +292,12 @@ public sealed class ChangeScopeService
             ChangeTypeId = r.ChangeTypeId,
             ChangeTypeCode = x.ChangeTypeCode,
             ScopeStatement = r.ScopeStatement,
+            CurrentStateStatement = r.CurrentStateStatement,
             InformationConfidenceTypeId = r.InformationConfidenceTypeId,
             InformationConfidenceCode = x.InformationConfidenceCode,
             ContributorRoleTypeId = r.ContributorRoleTypeId,
             ContributorRoleTypeCode = x.ContributorRoleTypeCode,
+            ChangeItemId = r.ChangeItemId,
             CreatedAtUtc = r.CreatedAtUtc,
             UpdatedAtUtc = r.UpdatedAtUtc,
         };

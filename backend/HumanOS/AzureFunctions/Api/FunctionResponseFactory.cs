@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Azure.Functions.Worker.Http;
 
 namespace HumanOS.AzureFunctions.Api;
@@ -18,7 +19,11 @@ public static class FunctionResponseFactory
     /// characters without escaping them to \uXXXX sequences.</summary>
     private static readonly JsonSerializerOptions CamelCaseOptions = new(JsonSerializerDefaults.Web)
     {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        // Serialize enums as strings (e.g. "Demonstrated") instead of raw ints — the only enum
+        // emitted in a response today is StructuredLearningWorkplacePracticeCriterionStatus, and
+        // the frontend (STATUS_STYLE lookups) indexes by the PascalCase string name, not by number.
+        Converters = { new JsonStringEnumConverter() }
     };
 
     public static async Task<HttpResponseData> ErrorResponseAsync(

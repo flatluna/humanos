@@ -72,7 +72,8 @@ public sealed class GetStudentStructuredLearningDocumentsFunction
                         .FirstOrDefault())
                     .OrderBy(i => i.CreatedDate)
                     .Select(i => (Guid?)i.StructuredLearningIllustrationId)
-                    .FirstOrDefault()
+                    .FirstOrDefault(),
+                d.SourceVideoId,
             })
             .OrderByDescending(d => d.CreatedDate)
             .ToListAsync(cancellationToken);
@@ -90,6 +91,10 @@ public sealed class GetStudentStructuredLearningDocumentsFunction
             d.CreatedDate,
             d.CoverIllustrationId,
             Language = StructuredLearningLanguageHeuristic.Resolve(d.ConfigSnapshotJson, d.ExecutiveSummary ?? d.DocumentName),
+            // Non-null => this course was generated from a video (via Engrams/Video pipeline)
+            // rather than a PDF/process document — lets the student catalog group/label it
+            // separately (2026-11-30).
+            IsVideoSourced = !string.IsNullOrWhiteSpace(d.SourceVideoId),
         });
 
         return await FunctionResponseFactory.SuccessResponseAsync(request, response, cancellationToken: cancellationToken);

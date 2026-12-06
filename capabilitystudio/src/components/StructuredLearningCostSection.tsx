@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Clock, ChevronDown, ChevronRight } from 'lucide-react';
+import { Clock, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   getStructuredLearningCostDetail,
   getStructuredLearningCostPerEngram,
@@ -24,14 +24,18 @@ export default function StructuredLearningCostSection({ documentId }: { document
   const [perEngramOpen, setPerEngramOpen] = useState(false);
   const [perEngram, setPerEngram] = useState<StructuredLearningEngramCost[] | null>(null);
   const [perEngramError, setPerEngramError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    setRefreshing(true);
     getStructuredLearningCostDetail(documentId)
       .then((result) => { if (!cancelled) setDetail(result); })
-      .catch((err) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err)); });
+      .catch((err) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err)); })
+      .finally(() => { if (!cancelled) setRefreshing(false); });
     return () => { cancelled = true; };
-  }, [documentId]);
+  }, [documentId, refreshKey]);
 
   useEffect(() => {
     if (!perEngramOpen || perEngram) return;
@@ -42,6 +46,15 @@ export default function StructuredLearningCostSection({ documentId }: { document
     return () => { cancelled = true; };
   }, [perEngramOpen, perEngram, documentId]);
 
+  // Manual refresh (2026-12-02) — this panel only fetches once on mount, so
+  // totals go stale after generating/adding visual aids ("Apoyos visuales")
+  // or editing Engrams elsewhere without a full page reload. Also forces
+  // the per-Engram breakdown (if already opened) to refetch.
+  const handleRefresh = () => {
+    setRefreshKey((k) => k + 1);
+    setPerEngram(null);
+  };
+
   if (loadError || (detail && detail.Steps.length === 0)) {
     return null;
   }
@@ -51,6 +64,15 @@ export default function StructuredLearningCostSection({ documentId }: { document
       <div className="flex items-center gap-2">
         <Clock className="h-4 w-4 text-amber-400" />
         <h3 className="text-sm font-semibold text-white">{t('structuredLearningRunProgress.costTitle')}</h3>
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+          title={t('structuredLearningRunProgress.costRefreshTooltip')}
+          className="rounded-md border border-white/10 p-1 text-slate-400 hover:bg-white/5 hover:text-amber-300 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+        </button>
         {detail && (
           <span className="ml-auto text-xs text-amber-300">
             {formatMs(detail.TotalElapsedMilliseconds)} · {detail.TotalTokens.toLocaleString()} Tokens
@@ -74,6 +96,8 @@ export default function StructuredLearningCostSection({ documentId }: { document
               <th className="pb-1.5 pr-3 font-medium text-right">{t('structuredLearningRunProgress.costColumnOut')}</th>
               <th className="pb-1.5 pr-3 font-medium text-right">{t('structuredLearningRunProgress.costColumnImages')}</th>
               <th className="pb-1.5 pr-3 font-medium text-right">{t('structuredLearningRunProgress.costColumnVideos')}</th>
+              <th className="pb-1.5 pr-3 font-medium text-right">Practice cases</th>
+              <th className="pb-1.5 pr-3 font-medium text-right">Practice attempts</th>
               <th className="pb-1.5 font-medium text-right">{t('structuredLearningRunProgress.costColumnCost')}</th>
             </tr>
           </thead>
@@ -137,6 +161,8 @@ export default function StructuredLearningCostSection({ documentId }: { document
                         <td className="py-1.5 pr-3 text-right tabular-nums">{row.OutputTokens.toLocaleString()}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{row.ImagesGeneratedCount > 0 ? row.ImagesGeneratedCount : '—'}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{row.VideosGeneratedCount > 0 ? row.VideosGeneratedCount : '—'}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{row.PracticeCaseCount}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{row.PracticeAttemptCount}</td>
                         <td className="py-1.5 text-right tabular-nums text-amber-300">${row.TotalCostUsd.toFixed(4)}</td>
                       </tr>
                     ))}

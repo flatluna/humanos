@@ -28,6 +28,9 @@ public sealed class StructuredLearningDocumentSummaryDto
 
     public string? TargetSkill { get; set; }
 
+    /// <summary>Azure AI Video Indexer id when this course was generated from video.</summary>
+    public string? SourceVideoId { get; set; }
+
     /// <summary>"YoungLearner" (EngramsIQ Family market — parents/kids/young
     /// people educating at home) or "Standard"/null (Enterprise). Lets the
     /// catalog card show which market this course belongs to (2026-10-08).</summary>
@@ -116,6 +119,7 @@ public sealed class GetStructuredLearningDocumentsFunction
                     .FirstOrDefault(),
                 d.Category,
                 d.TargetSkill,
+                d.SourceVideoId,
                 d.PedagogicalAudience,
                 d.ConfigSnapshotJson,
                 d.IsGlobal,
@@ -161,6 +165,7 @@ public sealed class GetStructuredLearningDocumentsFunction
             CoverIllustrationId = d.CoverIllustrationId,
             Category = d.Category,
             TargetSkill = d.TargetSkill,
+            SourceVideoId = d.SourceVideoId,
             PedagogicalAudience = d.PedagogicalAudience,
             Language = HumanOS.Services.StructuredLearningLanguageHeuristic.Resolve(d.ConfigSnapshotJson, d.ExecutiveSummary ?? d.DocumentName),
             IsGlobal = d.IsGlobal,

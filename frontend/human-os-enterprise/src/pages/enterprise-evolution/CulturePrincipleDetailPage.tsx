@@ -26,12 +26,14 @@ const inputClass =
 const labelClass = 'block text-xs font-medium text-slate-500 dark:text-white/50';
 
 const STATUS_OPTIONS: CulturePrincipleStatus[] = ['Draft', 'Approved', 'Superseded', 'Retired'];
+// Simplified taxonomy for new records. Legacy values (LeadershipExpectation,
+// EmployeeExpectation, AITransformationImplication) are preserved on existing
+// rows and still render correctly, but are no longer offered when adding new behaviors.
 const BEHAVIOR_TYPE_OPTIONS: CulturePrincipleBehaviorType[] = [
   'ExpectedBehavior',
   'BehaviorToAvoid',
-  'LeadershipExpectation',
-  'EmployeeExpectation',
-  'AITransformationImplication',
+  'LeadershipBehavior',
+  'AIImplication',
 ];
 
 const emptyBehaviorForm = {
@@ -565,7 +567,12 @@ export function CulturePrincipleDetailPage() {
                     }
                     className={inputClass}
                   >
-                    {BEHAVIOR_TYPE_OPTIONS.map((bt) => (
+                    {/* Include the current value even if it's a legacy type no longer offered for new records,
+                        so editing an existing row doesn't silently change its type. */}
+                    {(BEHAVIOR_TYPE_OPTIONS.includes(behaviorForm.behaviorType)
+                      ? BEHAVIOR_TYPE_OPTIONS
+                      : [behaviorForm.behaviorType, ...BEHAVIOR_TYPE_OPTIONS]
+                    ).map((bt) => (
                       <option key={bt} value={bt}>
                         {t(`enterpriseEvolution.culturePrinciples.behaviorType.${bt}` as const)}
                       </option>

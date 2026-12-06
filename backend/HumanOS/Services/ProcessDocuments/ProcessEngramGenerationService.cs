@@ -23,18 +23,30 @@ public sealed class ProcessEngramGenerationService
     private readonly StructuredLearningPedagogyOrchestrator _pedagogyOrchestrator;
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
     private readonly HumanOS.Storage.CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly HumanOS.Agents.Studio.StructuredLearningEngramGapRestructureAgent _gapRestructureAgent;
+    private readonly StructuredLearningKnowledgeFactGenerationService _knowledgeFactGeneration;
+    private readonly StructuredLearningEntityExtractionService _entityExtraction;
+    private readonly StructuredLearningConnectionExtractionService _connectionExtraction;
     private readonly GptEncoding _tokenEncoding = GptEncoding.GetEncoding("cl100k_base");
 
     public ProcessEngramGenerationService(
         CapabilityEmbeddingService embeddingService,
         StructuredLearningPedagogyOrchestrator pedagogyOrchestrator,
         IDbContextFactory<HumanOsDbContext> dbContextFactory,
-        HumanOS.Storage.CapabilityGraphIllustrationStorageService illustrationStorage)
+        HumanOS.Storage.CapabilityGraphIllustrationStorageService illustrationStorage,
+        HumanOS.Agents.Studio.StructuredLearningEngramGapRestructureAgent gapRestructureAgent,
+        StructuredLearningKnowledgeFactGenerationService knowledgeFactGeneration,
+        StructuredLearningEntityExtractionService entityExtraction,
+        StructuredLearningConnectionExtractionService connectionExtraction)
     {
         _embeddingService = embeddingService;
         _pedagogyOrchestrator = pedagogyOrchestrator;
         _dbContextFactory = dbContextFactory;
         _illustrationStorage = illustrationStorage;
+        _gapRestructureAgent = gapRestructureAgent;
+        _knowledgeFactGeneration = knowledgeFactGeneration;
+        _entityExtraction = entityExtraction;
+        _connectionExtraction = connectionExtraction;
     }
 
     public bool IsConfigured => _embeddingService.IsConfigured;
@@ -449,6 +461,243 @@ public sealed class ProcessEngramGenerationService
         {
             UpdatedCount = updatedCount,
             PedagogyRunId = runStatus.RunId,
+            IncludeKnowledgeGraphEntities = document.IncludeKnowledgeGraphEntities,
+            IncludeKnowledgeGraphConnections = document.IncludeKnowledgeGraphConnections,
+        };
+    }
+
+    /// <summary>Preview-only (no DB writes): reads every current Engram of the given course plus
+    /// an already-generated Gap Analysis' detected changes, and asks
+    /// <see cref="HumanOS.Agents.Studio.StructuredLearningEngramGapRestructureAgent"/> to propose
+    /// which Engrams stay Unchanged, which need their content Modified, which should be Removed,
+    /// and which brand-new Engrams are needed for Added process content with no existing match —
+    /// the Deploy-step "Studio course impact" panel's follow-up action (2026-12-03). Throws if the
+    /// agent isn't configured; callers should check <see cref="IsConfigured"/>-equivalent on the
+    /// injected agent first if they want a friendlier error.</summary>
+    public async Task<HumanOS.Agents.Studio.EngramGapRestructureResponse> BuildGapRestructureProposalAsync(
+        Guid studioDocumentId,
+        IReadOnlyList<HumanOS.Contracts.EnterpriseEvolution.GapAnalysisChange> changes,
+        string languageCode,
+        CancellationToken cancellationToken)
+    {
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var sections = await dbContext.StructuredLearningDocumentSections
+            .AsNoTracking()
+            .Where(s => s.StructuredLearningDocumentId == studioDocumentId)
+            .OrderBy(s => s.SortOrder)
+            .Select(s => new HumanOS.Agents.Studio.EngramGapRestructureInputSection
+            {
+                SectionId = s.StructuredLearningDocumentSectionId,
+                SortOrder = s.SortOrder,
+                ChapterTitle = s.ChapterTitle,
+                SubchapterTitle = s.SubchapterTitle,
+                Text = s.Text,
+            })
+            .ToListAsync(cancellationToken);
+
+        var result = await _gapRestructureAgent.ProposeAsync(
+            changes.Select(c => (c.Topic, c.StatusCode, c.ChangeSummary)).ToList(),
+            sections,
+            languageCode,
+            cancellationToken);
+
+        // The agent only returns each existing item's SectionId, not an echo of its input text —
+        // stamp the original stored text back on here so the reviewer can diff it against
+        // ProposedText instead of having to re-read the whole drafted replacement to spot the change.
+        var textBySectionId = sections.ToDictionary(s => s.SectionId, s => s.Text);
+        foreach (var item in result.Response.Items)
+        {
+            if (item.SectionId.HasValue && textBySectionId.TryGetValue(item.SectionId.Value, out var originalText))
+            {
+                item.OriginalText = originalText;
+            }
+        }
+
+        return result.Response;
+    }
+
+    /// <summary>Result of <see cref="ApplyGapRestructureAsync"/>: how many Engrams were updated
+    /// in-place (Modified), created brand-new (New), and soft-removed (Removed), plus the single
+    /// pedagogy run kicked off to (re)generate Teaching/Recall/Assessment/Workplace/Hypothesis and,
+    /// if enabled for this course, Knowledge Graph entities/connections — for ALL touched (Modified
+    /// + New) Engrams in one batch, mirroring <see cref="Fase1ApplyResult"/>'s shape so the frontend
+    /// can reuse the exact same progress-polling UI (2026-12-03).</summary>
+    public sealed class GapRestructureApplyResult
+    {
+        public int ModifiedCount { get; init; }
+        public int NewCount { get; init; }
+        public int RemovedCount { get; init; }
+        public Guid? PedagogyRunId { get; init; }
+        public bool IncludeKnowledgeGraphEntities { get; init; }
+        public bool IncludeKnowledgeGraphConnections { get; init; }
+    }
+
+    /// <summary>Applies the reviewer-approved subset of a gap-restructure proposal (see
+    /// <see cref="BuildGapRestructureProposalAsync"/>): Modified items get their text/embedding
+    /// replaced in place, New items become brand-new sections appended at the end, Removed items are
+    /// soft-flagged (<see cref="StructuredLearningDocumentSection.IsRemovedAfterProcessUpdate"/> —
+    /// never hard-deleted, so prior learner evidence stays auditable), then ONE pedagogy run is
+    /// started covering every Modified + New Engram together. Unchanged/rejected items are ignored
+    /// entirely. Throws <see cref="StructuredLearningPedagogyOrchestrator.ActiveRunConflictException"/>
+    /// verbatim if a run is already in progress, same as <see cref="ApplyFase1SectionUpdatesAsync"/>.</summary>
+    public async Task<GapRestructureApplyResult> ApplyGapRestructureAsync(
+        Guid studioDocumentId,
+        IReadOnlyList<HumanOS.Agents.Studio.EngramGapRestructureItemDto> approvedItems,
+        CancellationToken cancellationToken,
+        string? processVersion = null)
+    {
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var document = await dbContext.StructuredLearningDocuments
+            .FirstOrDefaultAsync(d => d.StructuredLearningDocumentId == studioDocumentId, cancellationToken);
+        if (document == null)
+        {
+            return new GapRestructureApplyResult { ModifiedCount = 0, NewCount = 0, RemovedCount = 0 };
+        }
+
+        var modifiedItems = approvedItems
+            .Where(i => i.Action == HumanOS.Agents.Studio.EngramGapRestructureAction.Modified && i.SectionId.HasValue && !string.IsNullOrWhiteSpace(i.ProposedText))
+            .ToList();
+        var removedItems = approvedItems
+            .Where(i => i.Action == HumanOS.Agents.Studio.EngramGapRestructureAction.Removed && i.SectionId.HasValue)
+            .ToList();
+        var newItems = approvedItems
+            .Where(i => i.Action == HumanOS.Agents.Studio.EngramGapRestructureAction.New && !string.IsNullOrWhiteSpace(i.ProposedText))
+            .ToList();
+
+        var touchedSectionIds = modifiedItems.Select(i => i.SectionId!.Value)
+            .Concat(removedItems.Select(i => i.SectionId!.Value))
+            .ToList();
+        var sectionsById = touchedSectionIds.Count == 0
+            ? new Dictionary<Guid, StructuredLearningDocumentSection>()
+            : await dbContext.StructuredLearningDocumentSections
+                .Where(s => touchedSectionIds.Contains(s.StructuredLearningDocumentSectionId))
+                .ToDictionaryAsync(s => s.StructuredLearningDocumentSectionId, cancellationToken);
+
+        var modifiedCount = 0;
+        foreach (var item in modifiedItems)
+        {
+            if (!sectionsById.TryGetValue(item.SectionId!.Value, out var section)) continue;
+
+            var newText = item.ProposedText!;
+            section.PreviousText = section.Text;
+            section.PreviousProcessVersionApplied = section.SourceProcessVersionApplied;
+
+            section.Text = newText;
+            section.TotalCharacters = newText.Length;
+            section.TotalTokens = _tokenEncoding.Encode(newText).Count;
+            section.Embedding = new SqlVector<float>(await _embeddingService.GenerateEmbeddingAsync(newText, cancellationToken));
+            section.IsStaleAfterProcessUpdate = false;
+            section.PedagogyStatus = StructuredLearningPedagogyStatus.NotStarted;
+            section.SourceProcessVersionApplied = processVersion;
+            modifiedCount++;
+        }
+
+        var removedCount = 0;
+        foreach (var item in removedItems)
+        {
+            if (!sectionsById.TryGetValue(item.SectionId!.Value, out var section)) continue;
+            section.IsRemovedAfterProcessUpdate = true;
+            removedCount++;
+        }
+
+        var nextSortOrder = (await dbContext.StructuredLearningDocumentSections
+            .Where(s => s.StructuredLearningDocumentId == studioDocumentId)
+            .Select(s => (int?)s.SortOrder)
+            .MaxAsync(cancellationToken) ?? -1) + 1;
+
+        // Idempotency guard (2026-12-04): a prior Apply attempt may have already inserted this
+        // exact "New" item (e.g. the reviewer retried after the run failed partway through before
+        // Knowledge Facts existed) — re-approving the SAME cached proposal must not create a
+        // second duplicate Engram for it. Match on Chapter+Title, the same identity a New item is
+        // defined by.
+        var existingTitlesByChapter = (await dbContext.StructuredLearningDocumentSections
+            .Where(s => s.StructuredLearningDocumentId == studioDocumentId && !s.IsRemovedAfterProcessUpdate)
+            .Select(s => new { s.ChapterTitle, s.SubchapterTitle })
+            .ToListAsync(cancellationToken))
+            .Select(s => ((s.ChapterTitle ?? string.Empty), (s.SubchapterTitle ?? string.Empty)))
+            .ToHashSet();
+
+        var newCount = 0;
+        var newSectionIds = new List<Guid>();
+        foreach (var item in newItems)
+        {
+            if (existingTitlesByChapter.Contains(((item.ChapterTitle ?? string.Empty), (item.Title ?? string.Empty))))
+            {
+                // Already applied in a previous attempt — skip to avoid a duplicate Engram.
+                continue;
+            }
+
+            var text = item.ProposedText!;
+            var embedding = await _embeddingService.GenerateEmbeddingAsync(text, cancellationToken);
+            var newSectionId = Guid.NewGuid();
+            dbContext.StructuredLearningDocumentSections.Add(new StructuredLearningDocumentSection
+            {
+                StructuredLearningDocumentSectionId = newSectionId,
+                StructuredLearningDocumentId = document.StructuredLearningDocumentId,
+                TenantId = document.TenantId,
+                SortOrder = nextSortOrder++,
+                ChapterTitle = item.ChapterTitle,
+                Capability = item.ChapterTitle,
+                SubchapterTitle = item.Title,
+                Text = text,
+                TotalCharacters = text.Length,
+                TotalTokens = _tokenEncoding.Encode(text).Count,
+                Embedding = new SqlVector<float>(embedding),
+                CreatedDate = DateTime.UtcNow,
+                SourceProcessVersionApplied = processVersion,
+            });
+            newSectionIds.Add(newSectionId);
+            newCount++;
+        }
+
+        if (modifiedCount == 0 && removedCount == 0 && newCount == 0)
+        {
+            return new GapRestructureApplyResult { ModifiedCount = 0, NewCount = 0, RemovedCount = 0 };
+        }
+
+        document.ContentUpdatedAtUtc = DateTime.UtcNow;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Knowledge Facts generation derives every fact from this Engram's own Knowledge Graph
+        // entities/connections (see StructuredLearningKnowledgeFactGenerationService) — a brand-new
+        // "New" Engram has neither yet, so without extracting them first, Knowledge Fact generation
+        // silently succeeds with zero facts (not an error), which then fails Pedagogy's hard gate
+        // anyway. Modified Engrams got new Text too, so their existing graph is now stale and must
+        // be re-extracted as well. Run entities -> connections -> Knowledge Facts, in that order, for
+        // every touched (Modified + New) Engram before Pedagogy starts (2026-12-04).
+        var touchedForGraph = modifiedItems.Select(i => i.SectionId!.Value).Concat(newSectionIds).ToList();
+        foreach (var sectionId in touchedForGraph)
+        {
+            await _entityExtraction.ExtractForSectionAsync(sectionId, cancellationToken);
+            await _connectionExtraction.ExtractForSectionAsync(sectionId, cancellationToken);
+        }
+
+        // Knowledge Facts must exist for every touched (Modified + New) Engram BEFORE Pedagogy can
+        // start (StructuredLearningPedagogyOrchestrator.Start hard-gates on this) — generate them
+        // here, one Engram at a time, so the whole regeneration pipeline (Knowledge Facts ->
+        // Teaching/Recall/Assessment/Knowledge Graph) runs end to end for every changed/new Engram
+        // instead of failing with MissingKnowledgeFactsException (2026-12-04).
+        var touchedForFacts = touchedForGraph;
+        foreach (var sectionId in touchedForFacts)
+        {
+            await _knowledgeFactGeneration.GenerateValidateAndPersistAsync(sectionId, cancellationToken);
+        }
+
+        Guid? pedagogyRunId = null;
+        if (modifiedCount > 0 || newCount > 0)
+        {
+            // Must not silently swallow a conflict — the reviewer needs to know their apply didn't
+            // kick off regeneration so they don't think it silently finished.
+            var runStatus = _pedagogyOrchestrator.Start(studioDocumentId, document.CourseLanguageCode);
+            pedagogyRunId = runStatus.RunId;
+        }
+
+        return new GapRestructureApplyResult
+        {
+            ModifiedCount = modifiedCount,
+            NewCount = newCount,
+            RemovedCount = removedCount,
+            PedagogyRunId = pedagogyRunId,
             IncludeKnowledgeGraphEntities = document.IncludeKnowledgeGraphEntities,
             IncludeKnowledgeGraphConnections = document.IncludeKnowledgeGraphConnections,
         };

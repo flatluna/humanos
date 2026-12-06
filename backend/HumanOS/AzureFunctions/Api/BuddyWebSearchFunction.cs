@@ -17,7 +17,7 @@ public sealed class BuddyWebSearchRequest
 /// The browser can't call Perplexity directly (no API key reaches the client), so the
 /// Realtime data-channel tool call is answered by the frontend POSTing the model's own
 /// search query here, and this backend does the real lookup via
-/// <see cref="PerplexitySearchService"/> (Sonar model) — the same live-web-grounding
+/// <see cref="WebGroundingSearchService"/> (Sonar model) — the same live-web-grounding
 /// service already used by the Structured Learning pipeline — never invented, never
 /// proxying anything the model can't already justify from real search results.
 /// </summary>
@@ -25,11 +25,11 @@ public sealed class BuddyWebSearchFunction
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
 
-    public BuddyWebSearchFunction(PerplexitySearchService perplexityService)
+    public BuddyWebSearchFunction(WebGroundingSearchService webGroundingService)
     {
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
     }
 
     [Function("BuddyWebSearch")]
@@ -38,13 +38,13 @@ public sealed class BuddyWebSearchFunction
         HttpRequestData request,
         CancellationToken cancellationToken)
     {
-        if (!_perplexityService.IsConfigured)
+        if (!_webGroundingService.IsConfigured)
         {
             return await FunctionResponseFactory.ErrorResponseAsync(
                 request,
                 HttpStatusCode.ServiceUnavailable,
                 "WebSearchNotConfigured",
-                "Buddy's web search is not configured (missing PerplexityApiKey setting).",
+                "Buddy's web search is not configured (missing AzureAIFoundryProjectEndpoint/WebGroundingDeploymentName/BingGroundingConnectionId settings).",
                 cancellationToken);
         }
 
@@ -67,7 +67,7 @@ public sealed class BuddyWebSearchFunction
 
         try
         {
-            var result = await _perplexityService.SearchAsync(body.Query.Trim(), cancellationToken);
+            var result = await _webGroundingService.SearchAsync(body.Query.Trim(), cancellationToken);
 
             return await FunctionResponseFactory.SuccessResponseAsync(
                 request,

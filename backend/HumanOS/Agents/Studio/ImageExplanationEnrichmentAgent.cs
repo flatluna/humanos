@@ -10,7 +10,7 @@ namespace HumanOS.Agents.Studio;
 /// ImageExplanationEnrichmentAgent (2026-11-12) — second pass of the attached-image
 /// "Explain with AI" flow (see <see cref="AttachedImageExplanationAgent"/> for the first,
 /// vision pass). Takes the already-correct, purely-visual Title/Description written by
-/// that first pass, plus live web research findings from <see cref="HumanOS.Services.PerplexitySearchService"/>
+/// that first pass, plus live web research findings from <see cref="HumanOS.Services.WebGroundingSearchService"/>
 /// about the same subject, and REWRITES the description to weave in real external facts,
 /// data, or context the image alone doesn't show — so the final explanation doesn't just
 /// restate what's visible, it genuinely teaches more. Text-only (no image re-sent), so it's

@@ -196,6 +196,18 @@ public sealed class StructuredLearningEngramCostResponse
 
     public decimal VideoCostUsd { get; set; }
 
+    public int PracticeCaseCount { get; set; }
+
+    public int PracticeAttemptCount { get; set; }
+
+    public int PracticeVoiceSessionCount { get; set; }
+
+    public int PracticeVoiceDurationSeconds { get; set; }
+
+    public int PracticeImagesGeneratedCount { get; set; }
+
+    public decimal PracticeCostUsd { get; set; }
+
     /// <summary>LlmCostUsd + ImageCostUsd + VideoCostUsd — the real all-in
     /// cost of this single engram, usable to bill it to a client.</summary>
     public decimal TotalCostUsd { get; set; }

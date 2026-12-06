@@ -43,6 +43,11 @@ public sealed class ChangeImpactConfiguration : IEntityTypeConfiguration<ChangeI
         builder.Property(x => x.ReasoningStatement)
             .HasMaxLength(500);
 
+        builder.Property(x => x.ReviewStatus)
+            .HasMaxLength(10)
+            .HasDefaultValue(ChangeImpactReviewStatus.Accepted)
+            .IsRequired();
+
         builder.Property(x => x.CreatedAtUtc)
             .HasColumnType("datetime2(7)")
             .HasDefaultValueSql("SYSUTCDATETIME()")
@@ -162,6 +167,10 @@ public sealed class ChangeImpactConfiguration : IEntityTypeConfiguration<ChangeI
             table.HasCheckConstraint(
                 "CK_ChangeImpact_ConfidenceLevel",
                 "[ConfidenceLevel] IS NULL OR [ConfidenceLevel] IN ('HIGH', 'MEDIUM', 'LOW')");
+
+            table.HasCheckConstraint(
+                "CK_ChangeImpact_ReviewStatus",
+                "[ReviewStatus] IN ('Proposed', 'Accepted', 'Rejected')");
 
             table.HasCheckConstraint(
                 "CK_ChangeImpact_DeletedState",

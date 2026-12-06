@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Plus, LayoutGrid, GraduationCap, Coins, LogOut, ArrowLeft, Menu, X, Tags, Bot, UserCircle2, Sparkles, Network, FlaskConical, Video, BookOpen, FileVideo, ListVideo } from 'lucide-react';
+import { Plus, LayoutGrid, GraduationCap, Coins, LogOut, ArrowLeft, Menu, X, Tags, Bot, UserCircle2, Sparkles, Network, FlaskConical, Video, BookOpen, FileVideo, ListVideo, Clapperboard } from 'lucide-react';
 import ActiveRunBanner from './ActiveRunBanner';
 import ThemeSwitcher from './ThemeSwitcher';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -21,7 +21,6 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [identityModalOpen, setIdentityModalOpen] = useState(false);
-  const [tenantIdCopied, setTenantIdCopied] = useState(false);
   // Legacy NGO-membership fallback only — the launch session JWT (user.*)
   // always carries the real, current tenant/company claims and must win
   // whenever present (2026-10-06: these used to take priority and could
@@ -32,10 +31,14 @@ export default function Layout() {
   const backToMainAppUrl = user?.returnUrl ?? (user?.tenantId ? HUMAN_OS_ENTERPRISE_URL : HUMAN_OS_WEB_URL);
   const backToAppName = user?.tenantName || inheritedTenantName || user?.sourceApplication;
   const backToAppLabel = backToAppName ? t('nav.backToApp', { appName: backToAppName }) : t('nav.backToHumanOS');
+  // Tec de Monterrey demo partnership (2026-11-30): shows their logo + a
+  // "DEMO" badge in the header so this pilot session is visually identifiable
+  // for the client, without affecting any other tenant's Studio header.
+  const isTecDeMonterrey = /tecnol[oó]gico de monterrey|\bitesm\b/i.test(backToAppName ?? '');
 
   return (
     <div className="min-h-full flex flex-col bg-slate-950">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/95 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-indigo-400/20 bg-slate-900/95 shadow-[0_1px_0_0_rgba(129,140,248,0.15),0_4px_24px_-4px_rgba(0,0,0,0.5)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-[120rem] items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             {/* Mobile hamburger (opens drawer) */}
@@ -63,12 +66,12 @@ export default function Layout() {
               <span className="font-black text-xl sm:text-2xl tracking-tight text-white group-hover:text-brand-300 transition-colors">
                 Engrams<span className="text-brand-400">IQ</span>
               </span>
-              <div className="hidden sm:block leading-tight border-l border-white/15 pl-3">
-                <div className="flex items-center gap-1.5 font-bold tracking-wider text-white text-xs sm:text-sm">
+              <div className="hidden shrink-0 sm:block leading-tight border-l border-white/15 pl-3">
+                <div className="flex items-center gap-1.5 whitespace-nowrap font-bold tracking-wider text-white text-xs sm:text-sm">
                   <span>STUDIO</span>
                   <Sparkles className="h-3.5 w-3.5 text-brand-400 drop-shadow-[0_0_8px_rgba(96,165,250,0.6)]" />
                 </div>
-                <div className="italic text-[11px] sm:text-xs font-semibold text-brand-400">Human intelligence, strengthened by AI</div>
+                <div className="whitespace-nowrap italic text-[11px] sm:text-xs font-semibold text-brand-400">Human intelligence, strengthened by AI</div>
               </div>
             </Link>
             {/* Shows which parent app launched this session so a reviewer
@@ -133,29 +136,26 @@ export default function Layout() {
           </nav>
 
           <div className="flex items-center gap-1 sm:gap-2">
+            {isTecDeMonterrey && (
+              <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#fff] px-2.5 py-1.5 shadow-md shadow-black/20 sm:flex">
+                <img
+                  src="/TecDeMonterreyLogo.png"
+                  alt="Tecnológico de Monterrey"
+                  className="h-7 w-7"
+                />
+                <span className="inline-flex items-center rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                  Demo
+                </span>
+              </div>
+            )}
             <a
               href={backToMainAppUrl}
               title={backToAppLabel}
-              className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
+              className="flex max-w-[11rem] items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
             >
-              <ArrowLeft className="h-4 w-4" />
-              <span className="hidden md:inline">{backToAppLabel}</span>
+              <ArrowLeft className="h-4 w-4 flex-shrink-0" />
+              <span className="hidden truncate md:inline">{backToAppLabel}</span>
             </a>
-            {(user?.tenantId ?? inheritedTenantId) && (
-              <button
-                type="button"
-                onClick={() => {
-                  const tenantId = user?.tenantId ?? inheritedTenantId ?? '';
-                  void navigator.clipboard?.writeText(tenantId);
-                  setTenantIdCopied(true);
-                  window.setTimeout(() => setTenantIdCopied(false), 1500);
-                }}
-                title={`${t('common.identityTenantId')}: ${user?.tenantId ?? inheritedTenantId}`}
-                className="hidden items-center gap-1.5 rounded-lg border border-white/10 px-2 py-1.5 font-mono text-[11px] text-slate-400 transition-colors hover:bg-white/5 hover:text-white sm:flex"
-              >
-                <span className="truncate max-w-[7rem]">{tenantIdCopied ? t('common.copied') : (user?.tenantId ?? inheritedTenantId)}</span>
-              </button>
-            )}
             <LanguageSwitcher />
             <span className="hidden sm:block">
               <ThemeSwitcher />
@@ -185,13 +185,13 @@ export default function Layout() {
         </div>
       </header>
 
-      <aside className={`fixed inset-y-0 left-0 z-50 border-r border-white/10 bg-[#15132d]/95 px-4 py-5 backdrop-blur-xl transition-all duration-200 lg:top-[57px] lg:h-[calc(100vh-57px)] lg:translate-x-0 ${sidebarCollapsed ? 'w-20' : 'w-64'} ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-50 border-r border-indigo-500/10 bg-gradient-to-b from-[#15132d] via-[#120f28] to-[#0d0b20]/95 px-4 py-5 shadow-[4px_0_24px_-8px_rgba(0,0,0,0.5)] backdrop-blur-xl transition-all duration-200 lg:top-[65px] lg:h-[calc(100vh-65px)] lg:translate-x-0 ${sidebarCollapsed ? 'w-20' : 'w-64'} ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center justify-between pb-3 lg:hidden">
           <div className="flex items-center gap-2.5">
-            <span className="font-black text-lg tracking-tight text-white">
+            <span className="font-black text-lg tracking-tight text-[#fff]">
               Engrams<span className="text-brand-400">IQ</span>
             </span>
-            <div className="flex items-center gap-1.5 font-bold text-xs tracking-wider text-white border-l border-white/15 pl-2">
+            <div className="flex items-center gap-1.5 font-bold text-xs tracking-wider text-[#fff] border-l border-white/15 pl-2">
               <span>STUDIO</span>
               <Sparkles className="h-3 w-3 text-brand-400" />
             </div>
@@ -218,11 +218,12 @@ export default function Layout() {
           <SidebarLink collapsed={sidebarCollapsed} to="/ai-agents" label={t('nav.aiAgents')} color="text-indigo-400" activeColor="bg-gradient-to-r from-indigo-500 to-violet-500 shadow-md shadow-indigo-500/30" onNavigate={() => setSidebarOpen(false)}><Bot className="h-5 w-5" /></SidebarLink>
           <SidebarLink collapsed={sidebarCollapsed} to="/video-productions" label={t('nav.videoProductions')} color="text-indigo-400" activeColor="bg-gradient-to-r from-indigo-500 to-violet-500 shadow-md shadow-indigo-500/30" onNavigate={() => setSidebarOpen(false)}><Video className="h-5 w-5" /></SidebarLink>
           <SidebarLink collapsed={sidebarCollapsed} to="/videos-in-progress" label={t('nav.videosInProgress')} color="text-indigo-400" activeColor="bg-gradient-to-r from-indigo-500 to-violet-500 shadow-md shadow-indigo-500/30" onNavigate={() => setSidebarOpen(false)}><ListVideo className="h-5 w-5" /></SidebarLink>
+          <SidebarLink collapsed={sidebarCollapsed} to="/courses-from-videos" label={t('nav.videoCourses')} color="text-indigo-400" activeColor="bg-gradient-to-r from-indigo-500 to-violet-500 shadow-md shadow-indigo-500/30" onNavigate={() => setSidebarOpen(false)}><Clapperboard className="h-5 w-5" /></SidebarLink>
           <SidebarLink collapsed={sidebarCollapsed} to="/labs" label={t('nav.labs')} color="text-indigo-400" activeColor="bg-gradient-to-r from-indigo-500 to-violet-500 shadow-md shadow-indigo-500/30" onNavigate={() => setSidebarOpen(false)}><FlaskConical className="h-5 w-5" /></SidebarLink>
         </nav>
-        <div className="mt-8 border-t border-white/10 pt-4">
-          {!sidebarCollapsed && <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#fff]">Create</p>}
-          <div className="mt-2.5 space-y-2">
+        <div className="mt-8 rounded-2xl border border-[#2a2752] bg-[#1b1838] p-3 pt-4 shadow-inner">
+          {!sidebarCollapsed && <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-300/70">Create</p>}
+          <div className="mt-2 space-y-2">
             <NewLearningPathButton collapsed={sidebarCollapsed} onNavigate={() => setSidebarOpen(false)} />
             <NewLearningFromVideoButton collapsed={sidebarCollapsed} onNavigate={() => setSidebarOpen(false)} />
             {user?.sourceAppType !== 'Enterprise' && user?.sourceAppType !== 'University' && (
@@ -233,13 +234,12 @@ export default function Layout() {
       </aside>
       {sidebarOpen && <button type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-40 bg-black/50 lg:hidden" />}
 
-      <ActiveRunBanner />
-
       <main className={`relative flex-1 transition-all duration-200 ${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
+        <ActiveRunBanner />
         <div className="mx-auto max-w-[120rem]"><Outlet /></div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-400">
+      <footer className="border-t border-white/10 bg-slate-950 py-6 text-center text-xs text-slate-500">
         {t('nav.footer')}
       </footer>
 
@@ -428,4 +428,3 @@ function NewAcademicLearningButton({
     </Link>
   );
 }
-

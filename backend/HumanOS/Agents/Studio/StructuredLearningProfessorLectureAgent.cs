@@ -72,6 +72,11 @@ public sealed class StructuredLearningProfessorLectureAgent
              placed in the scene, or any other meta-commentary about how/why the image was produced. The
              Illustration Description may contain leftover image-generation instructions about those things —
              if so, silently ignore that part entirely and speak only about the real educational content.
+           - APPROVED SOURCE IMAGE SEQUENCE: when multiple attached source images are provided, treat them
+             as the authoritative visual sequence chosen by the course designer. Anchor the narration to
+             the concepts shown across that sequence in order and never propose replacing them with generic
+             generated artwork. Scene boundaries should create natural audio transitions that can carry the
+             learner from one approved image to the next without changing the approved teaching meaning.
         6. PROFESSORIAL WRAP-UP:
            - Conclude the class with an inspiring, coherent synthesis of the breakthrough idea and invite the students
              to proceed to the next step.

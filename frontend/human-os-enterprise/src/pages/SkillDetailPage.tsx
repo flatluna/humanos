@@ -336,11 +336,18 @@ export function SkillDetailPage() {
             </div>
           </div>
           <a
-            href={
-              currentSkill.matchedCourseType === 'graph'
-                ? `http://localhost:3010/capabilities/${currentSkill.matchedCapabilityId}`
-                : `http://localhost:3010/structured-learning/${currentSkill.matchedCapabilityId}`
-            }
+            href={(() => {
+              const studioPath =
+                currentSkill.matchedCourseType === 'graph'
+                  ? `/capabilities/${currentSkill.matchedCapabilityId}`
+                  : `/structured-learning/${currentSkill.matchedCapabilityId}`;
+              // Studio no longer supports being opened with a bare URL (2026-08-19) —
+              // it requires a signed launch session minted by this endpoint, same
+              // pattern as enterprise-evolution/ProjectPlanPage.tsx's CapabilityLink.
+              return user
+                ? `http://localhost:7071/api/humanos/studio-launch?oid=${encodeURIComponent(user.oid)}&tid=${encodeURIComponent(user.tid)}&email=${encodeURIComponent(user.email)}&returnTo=${encodeURIComponent(studioPath)}`
+                : `http://localhost:3010${studioPath}`;
+            })()}
             target="_blank"
             rel="noreferrer"
             className="inline-flex shrink-0 items-center gap-1.5 self-start sm:self-auto rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"

@@ -18,7 +18,7 @@ public sealed class ChangeDecision
     /// <summary>Exact narrative version that was reviewed.</summary>
     public Guid NarrativeVersionId { get; set; }
 
-    public short DecisionTypeId { get; set; }
+    public short? DecisionTypeId { get; set; }
 
     /// <summary>Same-tenant human actor who recorded the decision in the system.</summary>
     public Guid DecisionMakerTenantUserPersonId { get; set; }
@@ -30,12 +30,18 @@ public sealed class ChangeDecision
     public DateTime DecisionAtUtc { get; set; }
 
     /// <summary>Required explanation for the decision.</summary>
-    public string DecisionReason { get; set; } = null!;
+    public string? DecisionReason { get; set; }
 
     /// <summary>Required when <see cref="DecisionTypeId"/> is CONDITIONALLY_APPROVE.</summary>
     public string? Conditions { get; set; }
 
     public DateOnly? ConditionsDueDate { get; set; }
+
+    public string? ReadinessStatusAtDecisionCode { get; set; }
+
+    public bool? ResubmissionAllowed { get; set; }
+
+    public bool IsDraft { get; set; }
 
     /// <summary>Prior decision this one replaces.</summary>
     public Guid? SupersedesDecisionId { get; set; }
@@ -65,7 +71,7 @@ public sealed class ChangeDecision
 
     public ChangeNarrativeVersion NarrativeVersion { get; set; } = null!;
 
-    public ChangeDecisionType DecisionType { get; set; } = null!;
+    public ChangeDecisionType? DecisionType { get; set; }
 
     public HumanOS.Models.People.Person DecisionMakerTenantUserPerson { get; set; } = null!;
 
@@ -78,4 +84,6 @@ public sealed class ChangeDecision
     public HumanOS.Models.People.Person UpdatedByPerson { get; set; } = null!;
 
     public HumanOS.Models.People.Person? DeletedByPerson { get; set; }
+
+    public ICollection<ChangeDecisionItem> Items { get; set; } = [];
 }

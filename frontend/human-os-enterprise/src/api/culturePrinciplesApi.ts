@@ -79,6 +79,9 @@ export async function deleteCulturePrinciple(principleId: string): Promise<void>
 export type CulturePrincipleBehaviorType =
   | 'ExpectedBehavior'
   | 'BehaviorToAvoid'
+  | 'LeadershipBehavior'
+  | 'AIImplication'
+  // Legacy values, superseded by the simplified taxonomy above but kept for existing records.
   | 'LeadershipExpectation'
   | 'EmployeeExpectation'
   | 'AITransformationImplication';

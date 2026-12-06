@@ -185,7 +185,16 @@ public sealed class StructuredLearningChatService
                 ModelName = chatResult.TokenUsage.ModelName,
                 StepType = "AiAgentChat",
                 InputTokens = chatResult.TokenUsage.InputTokens,
+                CachedInputTokens = chatResult.TokenUsage.CachedInputTokens,
                 OutputTokens = chatResult.TokenUsage.OutputTokens,
+                QuestionText = userMessage,
+                ResponseText = answer.Message,
+                QuestionTextTokens = HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent.CountTextTokens(userMessage),
+                ResponseTextTokens = HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent.CountTextTokens(answer.Message),
+                ReasoningOutputTokens = Math.Max(
+                    0,
+                    chatResult.TokenUsage.OutputTokens
+                        - HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent.CountTextTokens(answer.Message)),
                 CreatedDate = DateTime.UtcNow,
             });
             await usageContext.SaveChangesAsync(cancellationToken);

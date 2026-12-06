@@ -24,6 +24,8 @@ public sealed class PostStructuredLearningVoiceSdpRequest
 public sealed class PostStructuredLearningVoiceSdpResponse
 {
     public string Sdp { get; set; } = string.Empty;
+
+    public string? CallId { get; set; }
 }
 
 /// <summary>
@@ -105,11 +107,11 @@ public sealed class PostStructuredLearningVoiceSdpFunction
 
         try
         {
-            var answerSdp = await _observerService.NegotiateAndObserveAsync(
+            var (answerSdp, callId) = await _observerService.NegotiateAndObserveAsync(
                 body.ClientSecret, body.Sdp, body.UsesTools, context, cancellationToken);
 
             return await FunctionResponseFactory.SuccessResponseAsync(
-                request, new PostStructuredLearningVoiceSdpResponse { Sdp = answerSdp }, cancellationToken: cancellationToken);
+                request, new PostStructuredLearningVoiceSdpResponse { Sdp = answerSdp, CallId = callId }, cancellationToken: cancellationToken);
         }
         catch (InvalidOperationException ex)
         {

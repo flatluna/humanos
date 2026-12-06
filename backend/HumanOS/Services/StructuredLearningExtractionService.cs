@@ -165,6 +165,17 @@ public sealed class StructuredLearningCreationOptions
     /// When true, grounds each engram in real-time Perplexity web results
     /// and records source citations in the engram metadata.</summary>
     public bool UsePerplexitySearch { get; set; }
+
+    /// <summary>Free-text name of the professor/author creating this course
+    /// (2026-11-30) — see StructuredLearningDocument.AuthorName's own doc
+    /// comment. Distinct from CreatedByEmail/CreatedByOid (the signed-in
+    /// account), since a Studio admin may upload content on a professor's
+    /// behalf.</summary>
+    public string? AuthorName { get; set; }
+
+    /// <summary>See StructuredLearningDocument.ContentOwnershipDisclosureAccepted's
+    /// own doc comment.</summary>
+    public bool ContentOwnershipDisclosureAccepted { get; set; }
 }
 
 public sealed class StructuredLearningExtractionService
@@ -186,6 +197,7 @@ public sealed class StructuredLearningExtractionService
     private readonly DocumentContextAgent _documentContext;
     private readonly GraphIllustrationImageService _imageService;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly CapabilityMaterialStorageService _materialStorage;
     private readonly StructuredLearningEntityExtractionService _entityExtraction;
     private readonly StructuredLearningConnectionExtractionService _connectionExtraction;
     private readonly StructuredLearningKnowledgeFactGenerationService _knowledgeFactGeneration;
@@ -193,7 +205,7 @@ public sealed class StructuredLearningExtractionService
     private readonly DocumentClassificationEngine _documentClassification;
     private readonly SectionContentExpansionAgent _contentExpansion;
     private readonly WebGroundingService _webGrounding;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
     private readonly IConfiguration _configuration;
     private readonly GptEncoding _tokenEncoding = GptEncoding.GetEncoding("cl100k_base");
@@ -212,7 +224,7 @@ public sealed class StructuredLearningExtractionService
         DocumentClassificationEngine documentClassification,
         SectionContentExpansionAgent contentExpansion,
         WebGroundingService webGrounding,
-        PerplexitySearchService perplexityService,
+        WebGroundingSearchService webGroundingService,
         IDbContextFactory<HumanOsDbContext> dbContextFactory,
         IConfiguration configuration)
     {
@@ -223,6 +235,7 @@ public sealed class StructuredLearningExtractionService
         _documentContext = documentContext;
         _imageService = imageService;
         _illustrationStorage = new CapabilityGraphIllustrationStorageService(configuration);
+        _materialStorage = new CapabilityMaterialStorageService(configuration);
         _entityExtraction = entityExtraction;
         _connectionExtraction = connectionExtraction;
         _knowledgeFactGeneration = knowledgeFactGeneration;
@@ -230,7 +243,7 @@ public sealed class StructuredLearningExtractionService
         _documentClassification = documentClassification;
         _contentExpansion = contentExpansion;
         _webGrounding = webGrounding;
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
         _dbContextFactory = dbContextFactory;
         _configuration = configuration;
     }
@@ -308,8 +321,25 @@ public sealed class StructuredLearningExtractionService
             plainPages = PdfTextExtractor.ExtractPagesWithImages(stream);
         }
 
+        // Best-effort: retain the original, as-uploaded PDF so a reviewer can always
+        // re-open "what actually generated this course" (2026-11-18, lighter-weight
+        // analogue of ProcessDocument's enriched-PDF retention). Never block course
+        // creation if Data Lake storage isn't configured or the upload fails.
+        string? sourceDocumentStoragePath = null;
+        try
+        {
+            using var pdfStream = new MemoryStream(pdfBytes);
+            sourceDocumentStoragePath = await _materialStorage.UploadAsync(
+                tenantId, fileName, pdfStream, "application/pdf", cancellationToken);
+        }
+        catch
+        {
+            sourceDocumentStoragePath = null;
+        }
+
         return await RunFromDocumentTextAsync(
-            extraction.CombinedText, documentName, plainPages, tenantId, sessionId, approvedOutline, reportProgress, cancellationToken, creationOptions);
+            extraction.CombinedText, documentName, plainPages, tenantId, sessionId, approvedOutline, reportProgress, cancellationToken, creationOptions,
+            sourceDocumentFileName: fileName, sourceDocumentStoragePath: sourceDocumentStoragePath);
     }
 
     /// <summary>Entry point for the "Texto/idea" source (no PDF) — no page
@@ -355,7 +385,9 @@ public sealed class StructuredLearningExtractionService
         Action<string> reportProgress,
         CancellationToken cancellationToken,
         StructuredLearningCreationOptions? creationOptions = null,
-        List<CapabilityOutlineChapterDto>? fullOutlineForBoundaries = null)
+        List<CapabilityOutlineChapterDto>? fullOutlineForBoundaries = null,
+        string? sourceDocumentFileName = null,
+        string? sourceDocumentStoragePath = null)
     {
         if (string.IsNullOrWhiteSpace(documentText))
         {
@@ -479,6 +511,8 @@ public sealed class StructuredLearningExtractionService
             IsGlobal = creationOptions?.IsGlobal ?? false,
             SessionId = sessionId,
             DocumentName = documentName,
+            SourceDocumentFileName = sourceDocumentFileName,
+            SourceDocumentStoragePath = sourceDocumentStoragePath,
             SourceCapabilityCode = creationOptions?.SourceCapabilityCode,
             CreatedDate = DateTime.UtcNow,
             DetectedDocumentType = detectedDocumentType,
@@ -509,7 +543,16 @@ public sealed class StructuredLearningExtractionService
             IncludeWorkplaceApplicationStep = creationOptions?.IncludeWorkplaceApplicationStep ?? true,
             IncludeHypothesisStep = creationOptions?.IncludeHypothesisStep ?? true,
             RecallGenerationMode = creationOptions?.RecallGenerationMode ?? StructuredLearningGenerationMode.Dynamic,
-            AssessmentGenerationMode = creationOptions?.AssessmentGenerationMode ?? StructuredLearningGenerationMode.Dynamic
+            AssessmentGenerationMode = creationOptions?.AssessmentGenerationMode ?? StructuredLearningGenerationMode.Dynamic,
+            // 2026-11-28 fix: the chosen course language was only ever written into
+            // ConfigSnapshotJson below (a write-only snapshot blob never read back
+            // for this purpose), never into this real column — every later feature
+            // that reads document.CourseLanguageCode (Preview/Edit source text,
+            // RunAsync regeneration) saw null and silently fell back to English,
+            // even for Spanish-created courses.
+            CourseLanguageCode = string.IsNullOrWhiteSpace(creationOptions?.LanguageCode) ? null : creationOptions.LanguageCode,
+            AuthorName = string.IsNullOrWhiteSpace(creationOptions?.AuthorName) ? null : creationOptions.AuthorName,
+            ContentOwnershipDisclosureAccepted = creationOptions?.ContentOwnershipDisclosureAccepted ?? false
         };
         document.ConfigSnapshotJson = JsonSerializer.Serialize(new
         {
@@ -738,48 +781,54 @@ public sealed class StructuredLearningExtractionService
         // an edge can legitimately reference an entity that was only found
         // in an EARLIER section, and the extraction agent is only ever
         // given ONE section's own linked entities as its candidate list.
+        // NOTE (fixed 2026-11-27): this pass being skipped/disabled must
+        // NEVER skip the independent Knowledge Facts pass below — Facts
+        // only depend on entities, not on connections. This used to
+        // `return` here, which silently left Facts at 0 whenever
+        // connections were toggled off or unconfigured.
         if (!includeConnections || !_connectionExtraction.IsConfigured)
         {
             Console.WriteLine($"[KG-DEBUG] connections pass SKIPPED: includeConnections={includeConnections} isConfigured={_connectionExtraction.IsConfigured}"); // TEMP DEBUG (2026-08-15)
-            return;
         }
-
-        var connectionPassSucceeded = true;
-        var connectionsCompleted = 0;
-        await Parallel.ForEachAsync(sectionIds, parallelOptions, async (sectionId, ct) =>
+        else
         {
-            reportProgress($"Construyendo grafo de conocimiento (relaciones) {Interlocked.Increment(ref connectionsCompleted)}/{sectionIds.Count}");
-            try
+            var connectionPassSucceeded = true;
+            var connectionsCompleted = 0;
+            await Parallel.ForEachAsync(sectionIds, parallelOptions, async (sectionId, ct) =>
             {
-                await QuotaRetryPolicy.ExecuteAsync(
-                    () => _connectionExtraction.ExtractForSectionAsync(sectionId, ct),
-                    classify: ClassifyRateLimitException,
-                    ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                connectionPassSucceeded = false;
-                // The SDK's own ex.Message is often empty for 400s — the real
-                // reason lives in the raw HTTP response body (2026-10-06,
-                // diagnosing recurring "invalid_request_error" on specific
-                // sections). Pull it out so the next failure is actionable.
-                var rawDetail = ex.Message;
-                if (ex is System.ClientModel.ClientResultException clientEx)
+                reportProgress($"Construyendo grafo de conocimiento (relaciones) {Interlocked.Increment(ref connectionsCompleted)}/{sectionIds.Count}");
+                try
                 {
-                    try
-                    {
-                        var rawResponse = clientEx.GetRawResponse();
-                        if (rawResponse?.Content is not null)
-                        {
-                            rawDetail = rawResponse.Content.ToString();
-                        }
-                    }
-                    catch { /* best-effort diagnostics only */ }
+                    await QuotaRetryPolicy.ExecuteAsync(
+                        () => _connectionExtraction.ExtractForSectionAsync(sectionId, ct),
+                        classify: ClassifyRateLimitException,
+                        ct);
                 }
-                Console.WriteLine($"[KG-DEBUG] connection extraction FAILED for section {sectionId}: {ex}\n[KG-DEBUG] raw response body: {rawDetail}"); // TEMP DEBUG (2026-08-15, extended 2026-10-06)
-                reportProgress($"Relationship extraction skipped for a section; continuing ({ex.Message})");
-            }
-        });
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    connectionPassSucceeded = false;
+                    // The SDK's own ex.Message is often empty for 400s — the real
+                    // reason lives in the raw HTTP response body (2026-10-06,
+                    // diagnosing recurring "invalid_request_error" on specific
+                    // sections). Pull it out so the next failure is actionable.
+                    var rawDetail = ex.Message;
+                    if (ex is System.ClientModel.ClientResultException clientEx)
+                    {
+                        try
+                        {
+                            var rawResponse = clientEx.GetRawResponse();
+                            if (rawResponse?.Content is not null)
+                            {
+                                rawDetail = rawResponse.Content.ToString();
+                            }
+                        }
+                        catch { /* best-effort diagnostics only */ }
+                    }
+                    Console.WriteLine($"[KG-DEBUG] connection extraction FAILED for section {sectionId}: {ex}\n[KG-DEBUG] raw response body: {rawDetail}"); // TEMP DEBUG (2026-08-15, extended 2026-10-06)
+                    reportProgress($"Relationship extraction skipped for a section; continuing ({ex.Message})");
+                }
+            });
+        }
 
         if (!_knowledgeFactGeneration.IsConfigured)
         {
@@ -932,12 +981,12 @@ public sealed class StructuredLearningExtractionService
                     // Best-effort — proceed without grounding findings.
                 }
             }
-            else if (creationOptions.UsePerplexitySearch && _perplexityService.IsConfigured)
+            else if (creationOptions.UsePerplexitySearch && _webGroundingService.IsConfigured)
             {
                 try
                 {
                     var searchQuery = $"{item.LevelTitle}: {item.ChapterTitle}".Trim();
-                    var search = await _perplexityService.SearchAsync(searchQuery, cancellationToken);
+                    var search = await _webGroundingService.SearchAsync(searchQuery, cancellationToken);
                     if (!string.IsNullOrWhiteSpace(search.Answer))
                     {
                         groundingFindings = search.Answer;

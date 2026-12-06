@@ -78,4 +78,8 @@ public sealed class CulturePrinciple
     public Person? CreatedByPerson { get; set; }
 
     public ICollection<CulturePrincipleBehavior> Behaviors { get; set; } = [];
+
+    /// <summary>Per-initiative contextualizations of this principle — see
+    /// <see cref="ChangeNarrative.Models.ChangeCultureContext"/>.</summary>
+    public ICollection<ChangeNarrative.Models.ChangeCultureContext> ChangeCultureContexts { get; set; } = [];
 }

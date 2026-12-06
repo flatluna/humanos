@@ -18,11 +18,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
-import { getTenantPeople } from '@/api/orgStructureApi';
+import { getTenantPeople, getDepartments, type TenantPersonDto } from '@/api/orgStructureApi';
 import {
   getProcessDocuments,
   deleteProcessDocument,
   updateProcessDocumentOwner,
+  updateProcessDocumentMetadata,
   type ProcessDocumentListItemDto,
 } from '@/api/processDocumentsApi';
 
@@ -70,6 +71,12 @@ export function ProcessDocumentsListView({
     enabled: !!tenantId,
   });
 
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', tenantId],
+    queryFn: () => getDepartments(tenantId ?? ''),
+    enabled: !!tenantId,
+  });
+
   const ownerMutation = useMutation({
     mutationFn: ({ docId, ownerPersonId }: { docId: string; ownerPersonId: string | null }) =>
       updateProcessDocumentOwner(docId, ownerPersonId, tenantId),
@@ -78,6 +85,26 @@ export function ProcessDocumentsListView({
     },
     onError: (err: any) => {
       alert(t('processLearning.list.ownerUpdateError', { message: err?.response?.data?.message || err?.message }));
+    },
+  });
+
+  const metadataMutation = useMutation({
+    mutationFn: (params: {
+      docId: string;
+      documentType?: 'BusinessProcess' | 'Policy';
+      authorPersonId?: string | null;
+      departmentId?: string | null;
+    }) =>
+      updateProcessDocumentMetadata(
+        params.docId,
+        { documentType: params.documentType, authorPersonId: params.authorPersonId, departmentId: params.departmentId },
+        tenantId,
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['process-documents', tenantId] });
+    },
+    onError: (err: any) => {
+      alert(t('processLearning.list.metadataUpdateError', { message: err?.response?.data?.message || err?.message }));
     },
   });
 
@@ -229,12 +256,17 @@ export function ProcessDocumentsListView({
           {filteredProcesses.map((proc) => {
             const isAnalyzed = proc.status === 'Analyzed' || proc.status === 'Approved' || proc.status === 'Published';
             const formattedDate = proc.createdDate
-              ? new Date(proc.createdDate).toLocaleDateString(i18n.language.startsWith('es') ? 'es-ES' : 'en-US', {
+              ? new Date(proc.createdDate).toLocaleString(i18n.language.startsWith('es') ? 'es-ES' : 'en-US', {
                   day: 'numeric',
                   month: 'short',
                   year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
                 })
               : '—';
+            const createdBy = peopleQuery.data?.find((person) => person.personId === proc.createdByPersonId);
+            const displayPerson = (person?: TenantPersonDto) =>
+              person?.displayName || person?.email || t('processLearning.list.unknownPerson');
 
             return (
               <div
@@ -261,6 +293,21 @@ export function ProcessDocumentsListView({
                           v{proc.version}
                         </span>
                       )}
+                      <select
+                        value={proc.documentType}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          metadataMutation.mutate({
+                            docId: proc.processDocumentId,
+                            documentType: e.target.value as 'BusinessProcess' | 'Policy',
+                          })
+                        }
+                        disabled={metadataMutation.isPending}
+                        className="rounded-md border-0 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                      >
+                        <option value="BusinessProcess">{t('processLearning.documentTypes.businessProcess')}</option>
+                        <option value="Policy">{t('processLearning.documentTypes.policy')}</option>
+                      </select>
                       {proc.code && (
                         <span className="rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
                           {proc.code}
@@ -286,6 +333,57 @@ export function ProcessDocumentsListView({
                     <p className="mt-1 text-xs text-slate-500 dark:text-white/60 line-clamp-2">
                       {t('processLearning.list.cardDescription')}
                     </p>
+                  </div>
+
+                  <div className="mt-3 space-y-1 rounded-xl bg-slate-50 p-3 text-[11px] dark:bg-white/[0.03]">
+                    <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-slate-400 shrink-0">{t('processLearning.list.authorLabel')}</span>
+                      <select
+                        value={proc.authorPersonId ?? ''}
+                        onChange={(e) =>
+                          metadataMutation.mutate({
+                            docId: proc.processDocumentId,
+                            authorPersonId: e.target.value || null,
+                          })
+                        }
+                        disabled={metadataMutation.isPending}
+                        className="min-w-0 flex-1 truncate rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-right font-semibold text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-white/80"
+                      >
+                        <option value="">{t('processLearning.list.unknownPerson')}</option>
+                        {(peopleQuery.data ?? []).map((p) => (
+                          <option key={p.personId} value={p.personId}>
+                            {p.displayName ?? p.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-slate-400 shrink-0">{t('processLearning.list.departmentLabel')}</span>
+                      <select
+                        value={proc.departmentId ?? ''}
+                        onChange={(e) =>
+                          metadataMutation.mutate({
+                            docId: proc.processDocumentId,
+                            departmentId: e.target.value || null,
+                          })
+                        }
+                        disabled={metadataMutation.isPending}
+                        className="min-w-0 flex-1 truncate rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-right font-semibold text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-white/80"
+                      >
+                        <option value="">{t('processLearning.list.ownerPlaceholder')}</option>
+                        {(departmentsQuery.data ?? []).map((d) => (
+                          <option key={d.departmentId} value={d.departmentId}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-slate-400">{t('processLearning.list.createdByLabel')}</span>
+                      <span className="truncate font-semibold text-slate-700 dark:text-white/80">
+                        {displayPerson(createdBy)}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Metrics Pills */}

@@ -211,6 +211,14 @@ export function requestVoiceTutorSession(
         personName?: string;
         personId?: string;
       }
+    | {
+        /** "Ask about this image" voice path (ported from Studio) — a
+         * single StructuredLearningIllustration id. See
+         * VoiceTutorSessionFunction.RunImageQaAsync. */
+        illustrationId: string;
+        personName?: string;
+        personId?: string;
+      }
 ): Promise<VoiceTutorSessionDto> {
   return rPost<VoiceTutorSessionDto>(
     '/instructor-runtime/tutor/voice-session',
@@ -220,6 +228,7 @@ export function requestVoiceTutorSession(
       CapabilityGraphNodeId: 'capabilityGraphNodeId' in target ? target.capabilityGraphNodeId : undefined,
       StepType: 'capabilityGraphNodeId' in target ? target.stepType : undefined,
       StructuredLearningSectionStepId: 'structuredLearningSectionStepId' in target ? target.structuredLearningSectionStepId : undefined,
+      IllustrationId: 'illustrationId' in target ? target.illustrationId : undefined,
       PersonId: 'personId' in target ? target.personId : undefined,
       IsQaMode: 'isQaMode' in target ? target.isQaMode : undefined,
       AiAgentQuestion:
@@ -278,12 +287,14 @@ export function reportStructuredLearningVoiceUsage(
   structuredLearningSectionStepId: string,
   durationSeconds: number,
   personId?: string,
-  engramSessionId?: string
+  engramSessionId?: string,
+  voiceCallId?: string
 ): Promise<unknown> {
   return rPost(`/structured-learning/sections/steps/${structuredLearningSectionStepId}/voice-usage`, {
     PersonId: personId,
     DurationSeconds: durationSeconds,
     EngramSessionId: engramSessionId,
+    VoiceCallId: voiceCallId,
   });
 }
 
@@ -392,8 +403,8 @@ export function negotiateStructuredLearningVoiceSdp(
   usesTools: boolean,
   personId?: string,
   engramSessionId?: string
-): Promise<{ Sdp: string }> {
-  return rPost<{ Sdp: string }>(`/structured-learning/sections/steps/${structuredLearningSectionStepId}/voice-session/sdp`, {
+): Promise<{ Sdp: string; CallId?: string | null }> {
+  return rPost<{ Sdp: string; CallId?: string | null }>(`/structured-learning/sections/steps/${structuredLearningSectionStepId}/voice-session/sdp`, {
     ClientSecret: clientSecret,
     Sdp: sdp,
     UsesTools: usesTools,

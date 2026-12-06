@@ -52,7 +52,10 @@ public sealed class ProcessDocumentOrchestrator
         string userId,
         string organizationId,
         string? processName = null,
-        string? processDescription = null)
+        string? processDescription = null,
+        string documentType = "BusinessProcess",
+        Guid? authorPersonId = null,
+        Guid? departmentId = null)
     {
         var documentId = Guid.NewGuid().ToString("D").ToLowerInvariant();
         var status = new ProcessDocumentStatus
@@ -74,7 +77,10 @@ public sealed class ProcessDocumentOrchestrator
                     userId,
                     organizationId,
                     processName,
-                    processDescription);
+                    processDescription,
+                    documentType,
+                    authorPersonId,
+                    departmentId);
 
                 status.Status = "completed";
                 status.Result = result;

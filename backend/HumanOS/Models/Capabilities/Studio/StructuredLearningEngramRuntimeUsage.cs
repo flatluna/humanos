@@ -30,6 +30,10 @@ public sealed class StructuredLearningEngramRuntimeUsage
     /// before this FK existed.</summary>
     public Guid? StructuredLearningEngramSessionId { get; set; }
 
+    /// <summary>Azure Realtime call id used to merge duration/tokens from one
+    /// voice session even when browser and observer finish in either order.</summary>
+    public string? VoiceCallId { get; set; }
+
     /// <summary>"Voice", "Text", or "TextToSpeech".</summary>
     public string Channel { get; set; } = string.Empty;
 
@@ -43,11 +47,42 @@ public sealed class StructuredLearningEngramRuntimeUsage
     /// "gpt-realtime-mini" for Voice, "gpt-5-mini" for Text).</summary>
     public string? ModelName { get; set; }
 
+    /// <summary>Student's exact message for one Text Q&amp;A turn. Null for
+    /// Voice/TextToSpeech rows and usage recorded before transcript auditing.</summary>
+    public string? QuestionText { get; set; }
+
+    /// <summary>Agent's exact response for one Text Q&amp;A turn. Null for
+    /// Voice/TextToSpeech rows and usage recorded before transcript auditing.</summary>
+    public string? ResponseText { get; set; }
+
+    public int? QuestionTextTokens { get; set; }
+
+    public int? ResponseTextTokens { get; set; }
+
+    public int? ReasoningOutputTokens { get; set; }
+
     /// <summary>Input to the model, including context; from text response usage
     /// or Realtime response.done usage, not only the student's audio.</summary>
     public int InputTokens { get; set; }
 
+    /// <summary>Subset of InputTokens served from prompt cache.</summary>
+    public int CachedInputTokens { get; set; }
+
     public int OutputTokens { get; set; }
+
+    public int AudioInputTokens { get; set; }
+
+    public int CachedAudioInputTokens { get; set; }
+
+    public int AudioOutputTokens { get; set; }
+
+    public int TextInputTokens { get; set; }
+
+    public int CachedTextInputTokens { get; set; }
+
+    public int TextOutputTokens { get; set; }
+
+    public string? TranscriptionModel { get; set; }
 
     /// <summary>Characters billed by Azure Speech for TextToSpeech rows.</summary>
     public int CharacterCount { get; set; }

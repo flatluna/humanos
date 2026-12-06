@@ -56,11 +56,23 @@ public sealed class TransformationInitiative
     /// <summary>Department that originated the change (same tenant).</summary>
     public Guid? RequestingDepartmentId { get; set; }
 
+    /// <summary>Project Plan "Project start date".</summary>
     public DateOnly? ProposedStartDate { get; set; }
 
+    /// <summary>Project Plan "Primary go-live date".</summary>
     public DateOnly? TargetEffectiveDate { get; set; }
 
+    /// <summary>Project Plan "Target completion date" (Stabilize/Benefit close-out).</summary>
     public DateOnly? BenefitRealizationDate { get; set; }
+
+    /// <summary>FK to <see cref="ProjectDeliveryApproachCode"/>. Null until the Project
+    /// Plan step chooses one. Drives which milestone template (Sequential/Iterative/
+    /// Hybrid) the Project Planning Agent proposes.</summary>
+    public string? DeliveryApproachCode { get; set; }
+
+    /// <summary>Person accountable for the project timeline itself (distinct from the
+    /// change Sponsor/Transformation Lead). Null until assigned.</summary>
+    public Guid? ProjectOwnerPersonId { get; set; }
 
     /// <summary>FK to ref.SourceSystemType.</summary>
     public short SourceSystemTypeId { get; set; }
@@ -113,6 +125,8 @@ public sealed class TransformationInitiative
 
     public Person? TransformationLeadPerson { get; set; }
 
+    public Person? ProjectOwnerPerson { get; set; }
+
     public Department? RequestingDepartment { get; set; }
 
     public SourceSystemType SourceSystemType { get; set; } = null!;
@@ -132,4 +146,17 @@ public sealed class TransformationInitiative
     public ICollection<EvidenceItem> EvidenceItems { get; set; } = [];
 
     public ICollection<ChangeSponsor> ChangeSponsors { get; set; } = [];
+
+    public ICollection<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone> ProjectMilestones { get; set; } = [];
+}
+
+/// <summary>Seeded delivery-approach codes for <see cref="TransformationInitiative.DeliveryApproachCode"/>.
+/// "Sequential" intentionally replaces "Waterfall" as the primary label — the
+/// traditional waterfall approach is explained only in UI help text, never shown
+/// as a selectable option name.</summary>
+public static class ProjectDeliveryApproachCode
+{
+    public const string Sequential = "Sequential";
+    public const string Iterative = "Iterative";
+    public const string Hybrid = "Hybrid";
 }

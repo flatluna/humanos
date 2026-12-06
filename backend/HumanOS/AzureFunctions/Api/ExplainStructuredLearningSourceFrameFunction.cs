@@ -25,6 +25,11 @@ public sealed class ExplainStructuredLearningSourceFrameResponseDto
     /// beyond what's literally visible in the image (2026-11-12). Empty if web search wasn't
     /// configured or found nothing.</summary>
     public List<string> Citations { get; set; } = [];
+
+    /// <summary>True if this explanation's text was also fed into the Knowledge Graph entity
+    /// extractor for this Engram (2026-11-28, best-effort — false if extraction isn't
+    /// configured or failed; the explanation itself is still saved either way).</summary>
+    public bool KnowledgeGraphUpdated { get; set; }
 }
 
 /// <summary>
@@ -48,17 +53,26 @@ public sealed class ExplainStructuredLearningSourceFrameFunction
     private readonly HumanOsDbContext _dbContext;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
     private readonly HumanOS.Services.StructuredLearningProfessorLectureService _lectureService;
+    private readonly HumanOS.Services.StructuredLearningEntityExtractionService _entityExtraction;
+    private readonly HumanOS.Services.StructuredLearningConnectionExtractionService _connectionExtraction;
+    private readonly HumanOS.Services.StructuredLearningKnowledgeFactGenerationService _knowledgeFactGeneration;
     private readonly ILogger<ExplainStructuredLearningSourceFrameFunction> _logger;
 
     public ExplainStructuredLearningSourceFrameFunction(
         HumanOsDbContext dbContext,
         CapabilityGraphIllustrationStorageService illustrationStorage,
         HumanOS.Services.StructuredLearningProfessorLectureService lectureService,
+        HumanOS.Services.StructuredLearningEntityExtractionService entityExtraction,
+        HumanOS.Services.StructuredLearningConnectionExtractionService connectionExtraction,
+        HumanOS.Services.StructuredLearningKnowledgeFactGenerationService knowledgeFactGeneration,
         ILogger<ExplainStructuredLearningSourceFrameFunction> logger)
     {
         _dbContext = dbContext;
         _illustrationStorage = illustrationStorage;
         _lectureService = lectureService;
+        _entityExtraction = entityExtraction;
+        _connectionExtraction = connectionExtraction;
+        _knowledgeFactGeneration = knowledgeFactGeneration;
         _logger = logger;
     }
 
@@ -151,11 +165,65 @@ public sealed class ExplainStructuredLearningSourceFrameFunction
         }
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        // Knowledge Graph enrichment (2026-11-28, best-effort) — this explanation is
+        // genuinely new knowledge about the Engram that never existed in the source
+        // document text, so feed it to the entity extractor too. Never blocks or fails
+        // the explanation itself if the Knowledge Graph isn't configured or errors out.
+        var knowledgeGraphUpdated = false;
+        if (_entityExtraction.IsConfigured)
+        {
+            try
+            {
+                // Genuinely incremental entity extraction (2026-11-28, 2nd fix) —
+                // ExtractForSectionAsync's entity persistence does a FULL REPLACE of every
+                // entity link for sectionId (see StructuredLearningEntityExtractionService.
+                // PersistEntitiesAsync). The first attempt at fixing this fed it every
+                // explained image's combined text as additionalContext, hoping a bigger
+                // context would make the LLM re-mention everything — but re-extraction
+                // over a large combined block is NOT guaranteed to re-mention every
+                // previously-found entity, so entities from earlier images still got
+                // silently dropped on the next full-replace. ExtractIncrementalForSectionAsync
+                // scopes extraction to JUST this image's own text and only ADDS links,
+                // never removing any — mirrors the already-incremental connections flow below.
+                await _entityExtraction.ExtractIncrementalForSectionAsync(sectionId, outcome.Text, cancellationToken);
+                knowledgeGraphUpdated = true;
+
+                // Incremental Connections + Facts (2026-11-28) — unlike the
+                // from-scratch generation pipeline and the manual "Regenerate
+                // Graph and Knowledge Facts" button (both still use the full
+                // delete-then-regenerate methods, untouched), this flow only
+                // ADDS: it scopes the connection extractor to the entities
+                // actually mentioned in this image's own explanation text, so
+                // a single "Explain with AI" click never wipes/rebuilds the
+                // whole Engram's Knowledge Graph — just links the new
+                // concepts in. Much faster, and never touches pre-existing
+                // connections/facts.
+                if (_connectionExtraction.IsConfigured)
+                {
+                    var mentionedEntityIds = await _entityExtraction.FindEntitiesMentionedInTextAsync(sectionId, outcome.Text, cancellationToken);
+                    if (mentionedEntityIds.Count > 0)
+                    {
+                        var newConnectionIds = await _connectionExtraction.ExtractIncrementalForSectionAsync(
+                            sectionId, new HashSet<Guid>(mentionedEntityIds), cancellationToken, outcome.Text);
+                        if (newConnectionIds.Count > 0 && _knowledgeFactGeneration.IsConfigured)
+                        {
+                            await _knowledgeFactGeneration.GenerateIncrementalFactsForNewConnectionsAsync(sectionId, newConnectionIds, cancellationToken, outcome.Text);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to refresh the Knowledge Graph from attached image {IllustrationId}'s AI explanation in section {SectionId}.", illustrationId, sectionId);
+            }
+        }
+
         return await FunctionResponseFactory.SuccessResponseAsync(request, new ExplainStructuredLearningSourceFrameResponseDto
         {
             ExplanationText = outcome.Text,
             HasAudio = !string.IsNullOrWhiteSpace(outcome.AudioStoragePath),
-            Citations = [.. outcome.Citations]
+            Citations = [.. outcome.Citations],
+            KnowledgeGraphUpdated = knowledgeGraphUpdated
         }, HttpStatusCode.OK, cancellationToken: cancellationToken);
     }
 }

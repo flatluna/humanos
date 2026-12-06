@@ -104,6 +104,14 @@ public sealed class StructuredLearningDocumentSection
     /// match. Only ever set for process-sourced Engrams (2026-11-14).</summary>
     public bool IsStaleAfterProcessUpdate { get; set; }
 
+    /// <summary>True when a reviewer approved removing this Engram as part of a gap-restructure
+    /// proposal (<see cref="HumanOS.Agents.Studio.EngramGapRestructureItemDto.Action"/> ==
+    /// "Removed") — soft-delete only: the row and its full history/evidence stay in the database,
+    /// it is just excluded from the live course (Chapters/Engrams list, Studio "edit" view,
+    /// learner-facing catalog) and from future pedagogy runs, never hard-deleted, so prior learner
+    /// completions/evidence remain auditable (2026-12-03).</summary>
+    public bool IsRemovedAfterProcessUpdate { get; set; }
+
     /// <summary>The EngramsIQ Evolution process document's own <c>Version</c> label (e.g.
     /// "2.0") that was active the last time THIS section's content was generated or
     /// regenerated — set at initial chapter creation, at the stale-chapter refresh

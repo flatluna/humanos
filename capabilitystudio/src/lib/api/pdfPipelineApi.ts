@@ -1,4 +1,4 @@
-import { apiPost, apiGet } from './httpClient';
+import { apiPost, apiGet, apiPostPdf } from './httpClient';
 
 /** Human OS's only seeded Tenant ("Human OS") — same prototype default used
  * by humanstudio/src/lib/api/studioApi.ts until real auth/tenant context
@@ -313,12 +313,23 @@ export interface CapabilityOutlineNode {
    * convention as every other field on this interface — no camelCase
    * naming policy is applied to this JSON contract). */
   ImageDataUrls?: string[];
+  /** (2026-11-26) True (default) for genuine learner-facing teaching
+   * content. False for content the pipeline still captured verbatim (per
+   * its 100% completeness mandate — never silently dropped) but that the
+   * model flagged as authoring guidance, metadata, or other non-lesson
+   * filler; shown to the designer alongside `NonDidacticReason` so THEY
+   * decide whether to keep, repurpose, or remove it. */
+  IsDidacticContent?: boolean;
+  /** Required whenever `IsDidacticContent` is false — the model's own
+   * short explanation for why this node isn't real teaching content. */
+  NonDidacticReason?: string | null;
 }
 
 /** One proposed CHAPTER (becomes a graph "level") — see
  * {@link CapabilityOutlinePreviewResult}. */
 export interface CapabilityOutlineChapter {
   Title: string;
+  Description?: string;
   StartMarker: string;
   Nodes: CapabilityOutlineNode[];
   /** Sum of every node's TotalCharacters under this chapter. */
@@ -358,6 +369,93 @@ export interface CapabilityOutlinePreviewResult {
   TotalCharacters: number;
   /** Document-wide sum of every node's TotalTokens. */
   TotalTokens: number;
+  /** (2026-11-26) Set only when Source is "DirectGenerated" — the
+   * verbatim-fidelity/coverage guardrail report: shows whether every
+   * engram's content was verified as a real verbatim excerpt of the
+   * source (never silently dropped — corrected when possible, flagged
+   * when not), plus an overall source-word-coverage ratio. Null for the
+   * marker-based tiers, which fill engram Content in later. */
+  CoverageReport: CapabilityOutlineCoverageReport | null;
+}
+
+/** See CapabilityOutlinePreviewResult.CoverageReport's own doc comment. */
+export interface CapabilityOutlineCoverageReport {
+  TotalEngrams: number;
+  /** Verified as an exact/whitespace-normalized verbatim copy on the first try. */
+  VerbatimEngrams: number;
+  /** Initially failed verification but a correction attempt fixed it — kept with corrected content. */
+  CorrectedEngrams: number;
+  /** Still unverified even after a correction attempt — kept (never dropped), needs manual review. */
+  UnverifiedEngrams: number;
+  /** (2026-11-26) Whole source blocks the model originally assigned to NO engram at all,
+   * successfully turned into new, verified engrams by a follow-up gap-recovery pass. */
+  RecoveredEngrams: number;
+  /** (2026-11-26) Of RecoveredEngrams, how many the model recommended EXCLUDING (see
+   * CapabilityOutlineNode.IsDidacticContent) — still present in the course
+   * either way; the designer decides. */
+  EngramsRecommendedForExclusion: number;
+  /** No longer populated (2026-11-26) — every content gap is now always recovered as a
+   * real engram instead of being silently excluded, so this stays empty. Kept only for
+   * backward API compatibility. */
+  MissingSegments: CapabilityOutlineMissingSegment[];
+  SourceWordCount: number;
+  CapturedWordCount: number;
+  /** CapturedWordCount / SourceWordCount. */
+  CoverageRatio: number;
+  /** true only when UnverifiedEngrams === 0 AND MissingSegments is empty. */
+  IsComplete: boolean;
+}
+
+/** One contiguous source-text block with no engram of its own, and why. */
+export interface CapabilityOutlineMissingSegment {
+  Snippet: string;
+  WordCount: number;
+  Reason: string;
+}
+
+export interface EngramImprovementChapterEngram {
+  Index: number;
+  Title: string;
+  Content: string;
+  IsDidacticContent: boolean;
+  NonDidacticReason?: string | null;
+}
+
+export interface EngramImprovementCitation {
+  Title: string;
+  Url: string;
+}
+
+export interface EngramImprovementSuggestedImage {
+  Caption: string;
+  Prompt: string;
+  ImageDataUrl: string;
+  ImageModel?: string | null;
+}
+
+export interface EngramImprovementProposal {
+  IsRejected: boolean;
+  RejectionReason?: string | null;
+  ProposedContent: string;
+  ChangeSummary: string[];
+  Citations: EngramImprovementCitation[];
+  SuggestedImages: EngramImprovementSuggestedImage[];
+}
+
+export function proposeEngramImprovement(request: {
+  CourseName: string;
+  CourseSummary: string;
+  ChapterTitle: string;
+  ChapterDescription?: string;
+  ChapterEngrams: EngramImprovementChapterEngram[];
+  SelectedEngramIndex: number;
+  UserInstruction: string;
+  LanguageCode: 'es' | 'en';
+  UseBingSearch: boolean;
+  GenerateImages: boolean;
+  ImageCount: number;
+}): Promise<EngramImprovementProposal> {
+  return apiPost<EngramImprovementProposal>('/studio/engram-improvement/propose', request);
 }
 
 /** Mirrors HumanOS.Services.DocumentClassification.DocumentType's names. */
@@ -388,11 +486,25 @@ export type DocumentTypeName =
  * ResearchPaper). */
 export function previewCapabilityOutline(
   request:
-    | { fileName: string; contentBase64: string; documentType?: DocumentTypeName }
+    | { fileName: string; contentBase64: string; languageCode?: 'es' | 'en'; documentType?: DocumentTypeName }
     | { text: string; capabilityName: string; languageCode?: 'es' | 'en'; strictSyllabusMode?: boolean; documentType?: DocumentTypeName }
     | { alreadyExpandedText: string; documentType?: DocumentTypeName }
 ): Promise<CapabilityOutlinePreviewResult> {
   return apiPost<CapabilityOutlinePreviewResult>('/studio/capability-graph/preview-outline', request);
+}
+
+/** (2026-11-26) Generates a single reviewable PDF with the FULL outline —
+ * every chapter + every engram's complete verbatim content, with
+ * non-didactic flags called out — exactly as currently shown in Step 6 of
+ * the wizard, so the designer can read 100% of the extracted content
+ * end-to-end before approving it. Returns a Blob; caller triggers the
+ * browser download (see downloadBlob helper in NewStructuredLearningPage). */
+export function generateOutlinePreviewPdf(
+  courseName: string,
+  chapters: CapabilityOutlineChapter[],
+  languageCode: 'es' | 'en' = 'es',
+): Promise<Blob> {
+  return apiPostPdf('/studio/capability-outline/generate-preview-pdf', { courseName, chapters, languageCode });
 }
 
 /** Opt-in "Mejorar títulos con IA" (2026-08-17) — the ONLY LLM call in the
@@ -405,10 +517,66 @@ export function refineOutlineTitles(
   documentType: DocumentTypeName | null,
   chapters: CapabilityOutlineChapter[],
   customInstruction?: string,
+  languageCode: 'es' | 'en' = 'es',
 ): Promise<CapabilityOutlineChapter[]> {
   return apiPost<CapabilityOutlineChapter[]>('/studio/capability-graph/preview-outline/refine-titles', {
     documentType: documentType ?? undefined,
     customInstruction: customInstruction?.trim() || undefined,
+    languageCode,
     chapters,
+  });
+}
+
+/** "Optimize Course Structure" / "Optimize Chapter" (2026-12-01) —
+ * proposes a reorganization of Paso 6's outline into merged/split
+ * Chapters/Engrams WITHOUT ever rewriting, shortening, expanding,
+ * summarizing, or inventing content: the agent only decides groupings and
+ * verbatim split points; a deterministic (non-LLM) resolver then
+ * slices/concatenates the ORIGINAL text and proves 100% coverage. Returns
+ * a proposal only — nothing is applied until the caller replaces its own
+ * outline state with `ProposedChapters` (e.g. after the designer reviews
+ * and clicks "Aplicar"). `scope: 'Chapter'` requires `chapterIndex`. */
+export interface OptimizeOutlineRequest {
+  scope: 'Course' | 'Chapter';
+  chapterIndex?: number;
+  targetEngramCount: number;
+  preserveChapters?: boolean;
+  allowChapterConsolidation?: boolean;
+  allowChapterExpansion?: boolean;
+  granularity?: 'Detailed' | 'Balanced' | 'Condensed';
+  languageCode?: 'es' | 'en';
+  chapters: CapabilityOutlineChapter[];
+}
+
+export interface OptimizeOutlineResponse {
+  Decision: 'Approved' | 'Alternative' | 'Rejected' | string;
+  Rationale: string;
+  CurrentChapterCount: number;
+  CurrentEngramCount: number;
+  ProposedChapterCount: number;
+  ProposedEngramCount: number;
+  /** The agent's own pedagogically-recommended minimum/ideal Engram count
+   * for this content — always set, independent of the requested target. */
+  RecommendedEngramCount: number;
+  CoveragePercent: number;
+  ContentModified: boolean;
+  ContentRemoved: boolean;
+  ContentAdded: boolean;
+  ValidationErrors: string[];
+  /** Null when rejected or validation failed — only apply when set. */
+  ProposedChapters: CapabilityOutlineChapter[] | null;
+}
+
+export function optimizeOutline(request: OptimizeOutlineRequest): Promise<OptimizeOutlineResponse> {
+  return apiPost<OptimizeOutlineResponse>('/studio/capability-graph/preview-outline/optimize', {
+    scope: request.scope,
+    chapterIndex: request.chapterIndex,
+    targetEngramCount: request.targetEngramCount,
+    preserveChapters: request.preserveChapters ?? true,
+    allowChapterConsolidation: request.allowChapterConsolidation ?? false,
+    allowChapterExpansion: request.allowChapterExpansion ?? false,
+    granularity: request.granularity ?? 'Balanced',
+    languageCode: request.languageCode ?? 'es',
+    chapters: request.chapters,
   });
 }

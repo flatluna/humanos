@@ -1,6 +1,7 @@
 using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Agents.AI;
+using AiChatOptions = Microsoft.Extensions.AI.ChatOptions;
 using Microsoft.Extensions.Configuration;
 using OpenAI.Chat;
 
@@ -290,6 +291,7 @@ public sealed class StructuredLearningRecallAgent
     private readonly AIAgent? _gradeOnlyAgent;
     private readonly ChatClient? _rawChatClient;
     private readonly string _deploymentName = string.Empty;
+    private readonly ChatClientAgentRunOptions? _runOptions;
 
     public StructuredLearningRecallAgent(IConfiguration configuration)
     {
@@ -305,6 +307,20 @@ public sealed class StructuredLearningRecallAgent
         }
 
         _deploymentName = deploymentName;
+        if (deploymentName.Contains("gpt-5", StringComparison.OrdinalIgnoreCase)
+            || deploymentName.Contains("o1", StringComparison.OrdinalIgnoreCase)
+            || deploymentName.Contains("o3", StringComparison.OrdinalIgnoreCase))
+        {
+            _runOptions = new ChatClientAgentRunOptions(new AiChatOptions
+            {
+#pragma warning disable OPENAI001
+                RawRepresentationFactory = _ => new ChatCompletionOptions
+                {
+                    ReasoningEffortLevel = ChatReasoningEffortLevel.Low
+                }
+#pragma warning restore OPENAI001
+            });
+        }
 
         AzureOpenAIClient client = string.IsNullOrWhiteSpace(apiKey)
             ? new AzureOpenAIClient(new Uri(endpoint), new DefaultAzureCredential())
@@ -366,12 +382,14 @@ public sealed class StructuredLearningRecallAgent
             throw new InvalidOperationException("StructuredLearningRecallAgent is not configured.");
         }
 
-        var response = await _agent.RunAsync<StructuredLearningRecallTurnResponse>(prompt, cancellationToken: cancellationToken);
+        var response = await _agent.RunAsync<StructuredLearningRecallTurnResponse>(
+            prompt, options: _runOptions, cancellationToken: cancellationToken);
         return new StructuredLearningRecallAgentTurnResult
         {
             Turn = response.Result,
             ModelName = _deploymentName,
             InputTokens = (int)(response.Usage?.InputTokenCount ?? 0),
+            CachedInputTokens = (int)(response.Usage?.CachedInputTokenCount ?? 0),
             OutputTokens = (int)(response.Usage?.OutputTokenCount ?? 0),
         };
     }
@@ -387,12 +405,14 @@ public sealed class StructuredLearningRecallAgent
             throw new InvalidOperationException("StructuredLearningRecallAgent is not configured.");
         }
 
-        var response = await _gradeOnlyAgent.RunAsync<StructuredLearningRecallTurnResponse>(prompt, cancellationToken: cancellationToken);
+        var response = await _gradeOnlyAgent.RunAsync<StructuredLearningRecallTurnResponse>(
+            prompt, options: _runOptions, cancellationToken: cancellationToken);
         return new StructuredLearningRecallAgentTurnResult
         {
             Turn = response.Result,
             ModelName = _deploymentName,
             InputTokens = (int)(response.Usage?.InputTokenCount ?? 0),
+            CachedInputTokens = (int)(response.Usage?.CachedInputTokenCount ?? 0),
             OutputTokens = (int)(response.Usage?.OutputTokenCount ?? 0),
         };
     }
@@ -408,6 +428,8 @@ public sealed class StructuredLearningRecallAgentTurnResult
     public string ModelName { get; set; } = string.Empty;
 
     public int InputTokens { get; set; }
+
+    public int CachedInputTokens { get; set; }
 
     public int OutputTokens { get; set; }
 }

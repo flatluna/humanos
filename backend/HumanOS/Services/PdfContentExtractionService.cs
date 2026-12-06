@@ -1,6 +1,7 @@
 using HumanOS.Agents.Studio;
 using HumanOS.Storage;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace HumanOS.Services;
 
@@ -27,7 +28,7 @@ namespace HumanOS.Services;
 /// re-extracting from scratch — never a correctness issue, purely a cost/
 /// latency optimization.
 /// </summary>
-public sealed class PdfContentExtractionService(IMemoryCache cache)
+public sealed class PdfContentExtractionService(IMemoryCache cache, ILogger<PdfContentExtractionService> logger)
 {
     /// <summary>How long a computed extraction stays cached — long enough
     /// to cover the typical "designer reviews the Paso 5 preview, then
@@ -144,6 +145,25 @@ public sealed class PdfContentExtractionService(IMemoryCache cache)
                 }
             }
 
+            // (2026-11-25) Images that recur across MULTIPLE distinct pages
+            // (a running header banner, a logo, a footer icon, etc.) are
+            // decorative page furniture, not a real content figure for any
+            // one section -- yet since they share one content hash, the old
+            // code attached a data: URL to EVERY page they appeared on,
+            // making unrelated sections (e.g. a plain "Field | Guiding
+            // question" table) wrongly show a real-image badge. Any hash
+            // seen on more than MaxDistinctPagesForRealImage distinct pages
+            // is excluded from PageImageDataUrls below (it can still be
+            // described once, in case its description is genuinely useful
+            // page context, but it no longer counts as that section's own
+            // image).
+            var distinctPagesByHash = instances
+                .Select(i => (i.Hash, i.Page.PageNumber))
+                .Distinct()
+                .GroupBy(x => x.Hash)
+                .ToDictionary(g => g.Key, g => g.Count());
+            const int MaxDistinctPagesForRealImage = 1;
+
             // First occurrence (in order) of each chosen hash — this is the
             // one instance that actually gets described; every later
             // instance sharing its hash just reuses the result in pass 3.
@@ -212,7 +232,8 @@ public sealed class PdfContentExtractionService(IMemoryCache cache)
                 // within the same budget/de-dup selection used for AI
                 // description — lets a direct-PDF-upload course show actual
                 // page images per detected section, not just AI-written text.
-                if (chosenHashes.Contains(hash))
+                if (chosenHashes.Contains(hash)
+                    && distinctPagesByHash.GetValueOrDefault(hash) <= MaxDistinctPagesForRealImage)
                 {
                     var contentType = string.IsNullOrWhiteSpace(image.ContentType) ? "image/png" : image.ContentType;
                     var dataUrl = $"data:{contentType};base64,{Convert.ToBase64String(image.Bytes)}";
@@ -226,7 +247,23 @@ public sealed class PdfContentExtractionService(IMemoryCache cache)
 
                 if (descriptionsByHash.TryGetValue(hash, out var description))
                 {
-                    page.Text = AppendImageDescription(page.Text, page.PageNumber, description.Description);
+                    // (2026-11-25) Whole-page raster fallback images (see
+                    // ExtractedPageImage.IsFullPageRasterFallback's own doc
+                    // comment) are a photo of the ENTIRE page — vector
+                    // diagram AND the page's own surrounding body text, all
+                    // in one shot — specifically so the vision model can
+                    // read a vector-drawn chart/diagram it couldn't see any
+                    // other way. That means its description ALREADY
+                    // reproduces this page's real text (just reformatted),
+                    // so concatenating it after page.Text (as done for a
+                    // genuinely separate embedded image) would duplicate
+                    // the same content twice in one engram — e.g. the same
+                    // module list once as jumbled raw text and again as a
+                    // clean "# Module Flow" markdown block. REPLACE the raw
+                    // text with the description instead in this one case.
+                    page.Text = image.IsFullPageRasterFallback
+                        ? $"[Descripción de imagen — página {page.PageNumber}]\n{description.Description}"
+                        : AppendImageDescription(page.Text, page.PageNumber, description.Description);
 
                     if (recordedTokenUsageHashes.Add(hash))
                     {
@@ -258,6 +295,31 @@ public sealed class PdfContentExtractionService(IMemoryCache cache)
         }
         var combinedText = string.Join("\n\n", nonBlankPages.Select(p => p.Text));
 
+        // (2026-11-26) Visibility into whether extraction actually captured
+        // the whole PDF, or silently dropped/shrank some pages (e.g. a
+        // table or a scanned page that produced almost no real text) — log
+        // every page's word count plus the totals so a suspiciously low
+        // page (or a blank page that should have had content) stands out
+        // in the log without having to re-run with a debugger attached.
+        var totalWordCount = CountWords(combinedText);
+        var blankPageCount = pages.Count - nonBlankPages.Count;
+        logger.LogInformation(
+            "[PdfExtract] {PageCount} total pages ({BlankPageCount} blank), {TotalWordCount} words extracted overall, {DescribedImageCount} images described.",
+            pages.Count, blankPageCount, totalWordCount, describedImageCount);
+        foreach (var page in nonBlankPages)
+        {
+            logger.LogInformation(
+                "[PdfExtract] Página {PageNumber}: {WordCount} palabras.",
+                page.PageNumber, CountWords(page.Text));
+        }
+        if (blankPageCount > 0)
+        {
+            var blankPageNumbers = pages.Except(nonBlankPages).Select(p => p.PageNumber);
+            logger.LogWarning(
+                "[PdfExtract] {BlankPageCount} páginas sin texto extraído: {BlankPageNumbers}.",
+                blankPageCount, string.Join(", ", blankPageNumbers));
+        }
+
         var result = new ExtractionResult
         {
             CombinedText = combinedText,
@@ -270,6 +332,11 @@ public sealed class PdfContentExtractionService(IMemoryCache cache)
         cache.Set(cacheKey, result, CacheEntryOptions);
         return result;
     }
+
+    private static int CountWords(string text) =>
+        string.IsNullOrWhiteSpace(text)
+            ? 0
+            : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
     private static string AppendImageDescription(string pageText, int pageNumber, string description) =>
         string.IsNullOrWhiteSpace(pageText)

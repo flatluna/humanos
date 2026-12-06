@@ -24,6 +24,11 @@ public interface ILearnerContextBuilder
         string? engramId,
         CancellationToken cancellationToken = default,
         string? engramTitle = null);
+
+    Task<string?> BuildCompactLearnerContextBlockAsync(
+        Guid? employeeId,
+        CancellationToken cancellationToken = default,
+        string? personName = null);
 }
 
 public sealed class LearnerContextBuilder : ILearnerContextBuilder
@@ -37,6 +42,47 @@ public sealed class LearnerContextBuilder : ILearnerContextBuilder
     {
         _profileService = profileService;
         _dbContext = dbContext;
+    }
+
+    public async Task<string?> BuildCompactLearnerContextBlockAsync(
+        Guid? employeeId,
+        CancellationToken cancellationToken = default,
+        string? personName = null)
+    {
+        if (!employeeId.HasValue || employeeId.Value == Guid.Empty)
+        {
+            return string.IsNullOrWhiteSpace(personName)
+                ? null
+                : $"=== LEARNER ===\nName: {personName.Trim()}\n================";
+        }
+
+        EmployeeScoringProfile profile;
+        try
+        {
+            profile = await _profileService.BuildProfileAsync(employeeId.Value, cancellationToken);
+        }
+        catch
+        {
+            return string.IsNullOrWhiteSpace(personName)
+                ? null
+                : $"=== LEARNER ===\nName: {personName.Trim()}\n================";
+        }
+
+        var name = !string.IsNullOrWhiteSpace(profile.EmployeeName)
+            ? profile.EmployeeName.Trim()
+            : personName?.Trim() ?? "Learner";
+        var details = new List<string> { "=== LEARNER ===", $"Name: {name}" };
+        if (!string.IsNullOrWhiteSpace(profile.RoleTitle))
+        {
+            details.Add($"Role: {profile.RoleTitle.Trim()}");
+        }
+        if (profile.YearsOfExperience.HasValue)
+        {
+            details.Add($"Experience: {profile.YearsOfExperience.Value}+ years");
+        }
+        details.Add("Use only this profile information for personalization. Do not infer objectives, KPIs, skills, or personal facts.");
+        details.Add("================");
+        return string.Join('\n', details);
     }
 
     private sealed class HypothesisQuestionData

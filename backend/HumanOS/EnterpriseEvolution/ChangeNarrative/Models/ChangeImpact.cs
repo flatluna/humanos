@@ -49,6 +49,12 @@ public sealed class ChangeImpact
     /// explicitly references manager handoffs"). Null for manually authored rows.</summary>
     public string? ReasoningStatement { get; set; }
 
+    /// <summary>Proposed, Accepted, or Rejected — see <see cref="ChangeImpactReviewStatus"/>.
+    /// Only Accepted impacts enrich a Role Card's Tomorrow narrative. Defaults to
+    /// Accepted so existing/legacy rows (authored before this field existed) keep
+    /// behaving exactly as before.</summary>
+    public string ReviewStatus { get; set; } = ChangeImpactReviewStatus.Accepted;
+
     public DateTime CreatedAtUtc { get; set; }
 
     public Guid CreatedByPersonId { get; set; }

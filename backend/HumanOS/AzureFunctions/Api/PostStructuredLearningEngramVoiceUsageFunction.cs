@@ -18,6 +18,8 @@ public sealed class StructuredLearningEngramVoiceUsageRequest
 
     public int? OutputTokens { get; set; }
 
+    public string? VoiceCallId { get; set; }
+
     /// <summary>The real engram visit (StructuredLearningEngramSession) this
     /// call happened during (2026-10-02). Null if the frontend hasn't
     /// started a session yet.</summary>
@@ -105,7 +107,9 @@ public sealed class PostStructuredLearningEngramVoiceUsageFunction
             inputTokens,
             outputTokens,
             cancellationToken,
-            stepType: step.StepType.ToString());
+            stepType: step.StepType.ToString(),
+            voiceCallId: body?.VoiceCallId,
+            transcriptionModel: "whisper-1");
 
         return await FunctionResponseFactory.SuccessResponseAsync(request, new { logged = true }, cancellationToken: cancellationToken);
     }

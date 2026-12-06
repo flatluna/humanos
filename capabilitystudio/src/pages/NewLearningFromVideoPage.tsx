@@ -16,7 +16,7 @@ import {
  * extraction + Engram creation. Completely separate from the traditional
  * PDF-based "New learning path" flow — does not touch any of its code.
  */
-const VIDEO_API_BASE = 'http://localhost:7072/api';
+const VIDEO_API_BASE = 'http://localhost:7281/api';
 
 type ProcessingState = 'idle' | 'uploading' | 'indexing' | 'ready' | 'error';
 

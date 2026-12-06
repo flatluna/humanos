@@ -24,11 +24,16 @@ public sealed class PlatformUsageDashboardService
 
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
     private readonly IConfiguration _configuration;
+    private readonly StructuredLearningEngramStatsService _engramStatsService;
 
-    public PlatformUsageDashboardService(IDbContextFactory<HumanOsDbContext> dbContextFactory, IConfiguration configuration)
+    public PlatformUsageDashboardService(
+        IDbContextFactory<HumanOsDbContext> dbContextFactory,
+        IConfiguration configuration,
+        StructuredLearningEngramStatsService engramStatsService)
     {
         _dbContextFactory = dbContextFactory;
         _configuration = configuration;
+        _engramStatsService = engramStatsService;
     }
 
     private static string MonthKey(DateTime date) => date.ToString("yyyy-MM");
@@ -81,6 +86,7 @@ public sealed class PlatformUsageDashboardService
             if (!InRange(key, from, to)) continue;
             var bucket = GetBucket(key);
             bucket.InputTokens += row.InputTokens;
+            bucket.CachedInputTokens += row.CachedInputTokens;
             bucket.OutputTokens += row.OutputTokens;
             var usage = new List<AgentTokenUsage> { new() { AgentName = string.Empty, ModelName = row.ModelName ?? string.Empty, InputTokens = row.InputTokens, OutputTokens = row.OutputTokens, CachedInputTokens = row.CachedInputTokens } };
             bucket.EstimatedCostUsd += TokenCostEstimator.Estimate(usage, 0, _configuration).TotalCostUsd;
@@ -98,6 +104,7 @@ public sealed class PlatformUsageDashboardService
             if (!InRange(key, from, to)) continue;
             GetBucket(key).ImagesGeneratedCount++;
             GetBucket(key).EstimatedCostUsd += imageRate;
+            GetBucket(key).ImageCostUsd += imageRate;
         }
 
         var sldIllustrations = await dbContext.StructuredLearningIllustrations
@@ -119,12 +126,14 @@ public sealed class PlatformUsageDashboardService
             {
                 bucket.ImagesGeneratedCount++;
                 bucket.EstimatedCostUsd += imageRate;
+                bucket.ImageCostUsd += imageRate;
             }
         }
 
         foreach (var bucket in byMonth.Values)
         {
             bucket.EstimatedCostUsd = Math.Round(bucket.EstimatedCostUsd, 4);
+            bucket.ImageCostUsd = Math.Round(bucket.ImageCostUsd, 4);
         }
 
         return byMonth.Values.OrderBy(b => b.YearMonth).ToList();
@@ -158,32 +167,42 @@ public sealed class PlatformUsageDashboardService
 
         var usageRows = await dbContext.StructuredLearningEngramRuntimeUsages
             .AsNoTracking()
-            .Select(u => new { u.CreatedDate, u.Channel, u.ModelName, u.InputTokens, u.OutputTokens, u.CharacterCount, u.DurationSeconds })
             .ToListAsync(cancellationToken);
 
-        var ttsRate = ReadDecimal("AgentPricing:AzureSpeechNeuralPerMillionCharactersUsd", 16m);
-        foreach (var row in usageRows)
+        foreach (var group in usageRows.GroupBy(row => MonthKey(row.CreatedDate)))
         {
-            var key = MonthKey(row.CreatedDate);
-            if (!InRange(key, from, to)) continue;
-            var bucket = GetBucket(key);
-            bucket.InputTokens += row.InputTokens;
-            bucket.OutputTokens += row.OutputTokens;
-            if (row.Channel == "Voice" && row.DurationSeconds > 0)
-            {
-                bucket.VoiceSessionCount++;
-                bucket.VoiceDurationSeconds += row.DurationSeconds;
-            }
-            if (row.Channel == "TextToSpeech")
-            {
-                bucket.TextToSpeechCharacterCount += row.CharacterCount;
-                bucket.EstimatedCostUsd += Math.Round((decimal)row.CharacterCount / 1_000_000m * ttsRate, 6);
-            }
-            else
-            {
-                var usage = new List<AgentTokenUsage> { new() { AgentName = string.Empty, ModelName = row.ModelName ?? string.Empty, InputTokens = row.InputTokens, OutputTokens = row.OutputTokens } };
-                bucket.EstimatedCostUsd += TokenCostEstimator.Estimate(usage, 0, _configuration).TotalCostUsd;
-            }
+            if (!InRange(group.Key, from, to)) continue;
+            var rows = group.ToList();
+            var bucket = GetBucket(group.Key);
+            bucket.InputTokens = rows.Sum(row => (long)row.InputTokens);
+            bucket.CachedInputTokens = rows.Sum(row => (long)row.CachedInputTokens);
+            bucket.OutputTokens = rows.Sum(row => (long)row.OutputTokens);
+            bucket.VoiceSessionCount = rows.Count(row => row.Channel == "Voice" && row.DurationSeconds > 0);
+            bucket.VoiceDurationSeconds = rows.Where(row => row.Channel == "Voice").Sum(row => row.DurationSeconds);
+            bucket.TextToSpeechCharacterCount = rows.Where(row => row.Channel == "TextToSpeech").Sum(row => (long)row.CharacterCount);
+            bucket.ImagesGeneratedCount = rows.Where(row => row.Channel == "Image").Sum(row => Math.Max(1, row.CharacterCount));
+            bucket.TextCallCount = rows.Count(row => row.Channel is "Text" or "PracticeCreate" or "PracticeGrade" or "PracticeImprove");
+            bucket.EstimatedCostUsd = _engramStatsService.EstimateUsageCost(rows);
+        }
+
+        var practiceCases = await dbContext.StructuredLearningWorkplacePractices
+            .AsNoTracking()
+            .Select(p => p.CreatedDate)
+            .ToListAsync(cancellationToken);
+        foreach (var createdDate in practiceCases)
+        {
+            var key = MonthKey(createdDate);
+            if (InRange(key, from, to)) GetBucket(key).PracticeCasesGenerated++;
+        }
+
+        var practiceAttempts = await dbContext.StructuredLearningWorkplacePracticeAttempts
+            .AsNoTracking()
+            .Select(a => a.SubmittedAt)
+            .ToListAsync(cancellationToken);
+        foreach (var submittedAt in practiceAttempts)
+        {
+            var key = MonthKey(submittedAt);
+            if (InRange(key, from, to)) GetBucket(key).PracticeAttemptsCompleted++;
         }
 
         foreach (var bucket in byMonth.Values)
@@ -237,26 +256,28 @@ public sealed class PlatformUsageDashboardService
         var rows = await dbContext.StructuredLearningEngramRuntimeUsages
             .AsNoTracking()
             .Where(u => u.Channel != "TextToSpeech")
-            .Select(u => new { u.CreatedDate, u.Channel, u.ModelName, u.StepType, u.InputTokens, u.OutputTokens })
             .ToListAsync(cancellationToken);
 
         var grouped = rows
-            .Select(r => new { YearMonth = MonthKey(r.CreatedDate), r.Channel, StepType = string.IsNullOrWhiteSpace(r.StepType) ? "(unassigned)" : r.StepType!, ModelName = string.IsNullOrWhiteSpace(r.ModelName) ? "(unknown model)" : r.ModelName!, r.InputTokens, r.OutputTokens })
+            .Select(r => new { Row = r, YearMonth = MonthKey(r.CreatedDate), r.Channel, StepType = string.IsNullOrWhiteSpace(r.StepType) ? "(unassigned)" : r.StepType!, ModelName = string.IsNullOrWhiteSpace(r.ModelName) ? "(unknown model)" : r.ModelName! })
             .Where(r => InRange(r.YearMonth, from, to))
             .GroupBy(r => new { r.YearMonth, r.StepType, r.Channel, r.ModelName })
             .Select(g =>
             {
-                var usage = g.Select(r => new AgentTokenUsage { AgentName = string.Empty, ModelName = g.Key.ModelName, InputTokens = r.InputTokens, OutputTokens = r.OutputTokens }).ToList();
+                var sourceRows = g.Select(item => item.Row).ToList();
                 return new PlatformAgentUsageMonthlyResponse
                 {
                     YearMonth = g.Key.YearMonth,
                     StepType = g.Key.StepType,
                     ModelName = g.Key.ModelName,
                     Channel = g.Key.Channel,
-                    CallCount = g.Count(),
-                    InputTokens = g.Sum(r => (long)r.InputTokens),
-                    OutputTokens = g.Sum(r => (long)r.OutputTokens),
-                    EstimatedCostUsd = TokenCostEstimator.Estimate(usage, 0, _configuration).TotalCostUsd,
+                    CallCount = sourceRows.Count(),
+                    InputTokens = sourceRows.Sum(row => (long)row.InputTokens),
+                    CachedInputTokens = sourceRows.Sum(row => (long)row.CachedInputTokens),
+                    OutputTokens = sourceRows.Sum(row => (long)row.OutputTokens),
+                    VoiceDurationSeconds = sourceRows.Where(row => row.Channel == "Voice").Sum(row => row.DurationSeconds),
+                    ImagesGeneratedCount = sourceRows.Where(row => row.Channel == "Image").Sum(row => Math.Max(1, row.CharacterCount)),
+                    EstimatedCostUsd = _engramStatsService.EstimateUsageCost(sourceRows),
                 };
             })
             .OrderBy(r => r.YearMonth).ThenByDescending(r => r.EstimatedCostUsd)

@@ -6,6 +6,7 @@ using HumanOS.Storage;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace HumanOS.AzureFunctions.Api;
 
@@ -31,19 +32,22 @@ public sealed class PreviewCapabilityOutlineFunction
     private readonly PdfContentExtractionService _pdfContentExtraction;
     private readonly IdeaToDocumentAgent _ideaToDocument;
     private readonly IConfiguration _configuration;
+    private readonly ILogger<PreviewCapabilityOutlineFunction> _logger;
 
     public PreviewCapabilityOutlineFunction(
         TocExtractionAgent tocExtraction,
         PdfImageDescriptionAgent pdfImageDescription,
         PdfContentExtractionService pdfContentExtraction,
         IdeaToDocumentAgent ideaToDocument,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ILogger<PreviewCapabilityOutlineFunction> logger)
     {
         _tocExtraction = tocExtraction;
         _pdfImageDescription = pdfImageDescription;
         _pdfContentExtraction = pdfContentExtraction;
         _ideaToDocument = ideaToDocument;
         _configuration = configuration;
+        _logger = logger;
     }
 
     public sealed class PreviewRequest
@@ -81,8 +85,9 @@ public sealed class PreviewCapabilityOutlineFunction
         /// the idea/text flow.</summary>
         public string? AlreadyExpandedText { get; set; }
 
-        /// <summary>Optional, only used together with <see cref="Text"/> —
-        /// "es" or "en", defaults to "es". See
+        /// <summary>"es" or "en", defaults to "es". Controls generated
+        /// outline metadata for every entry point. Source text remains
+        /// verbatim. See
         /// StartCapabilityGraphFromDescriptionFunction's identical field.</summary>
         public string? LanguageCode { get; set; }
 
@@ -162,7 +167,8 @@ public sealed class PreviewCapabilityOutlineFunction
                 body!.AlreadyExpandedText!,
                 _tocExtraction,
                 cancellationToken,
-                documentType);
+                documentType,
+                string.IsNullOrWhiteSpace(body.LanguageCode) ? "es" : body.LanguageCode.Trim().ToLowerInvariant());
             alreadyExpandedResult.ExpandedDocumentText = body.AlreadyExpandedText;
 
             return await FunctionResponseFactory.SuccessResponseAsync(request, alreadyExpandedResult, cancellationToken: cancellationToken);
@@ -221,12 +227,36 @@ public sealed class PreviewCapabilityOutlineFunction
                 request, HttpStatusCode.BadRequest, "EmptyDocument", "No extractable text was found.", cancellationToken);
         }
 
-        var result = await CapabilityOutlinePreviewService.PreviewAsync(documentText, _tocExtraction, cancellationToken, documentType);
+        var result = await CapabilityOutlinePreviewService.PreviewAsync(
+            documentText,
+            _tocExtraction,
+            cancellationToken,
+            documentType,
+            string.IsNullOrWhiteSpace(body.LanguageCode) ? "es" : body.LanguageCode.Trim().ToLowerInvariant());
+
+        if (result.CoverageReport is { } report)
+        {
+            _logger.LogInformation(
+                "[OutlinePreview] Source='{Source}', {ChapterCount} chapters. Coverage report: {TotalEngrams} engrams ({VerbatimEngrams} verbatim, {CorrectedEngrams} corrected, {UnverifiedEngrams} unverified), {CoverageRatio:P0} of source words captured. Course is {CompleteStatus}.",
+                result.Source, result.Chapters.Count, report.TotalEngrams, report.VerbatimEngrams, report.CorrectedEngrams,
+                report.UnverifiedEngrams, report.CoverageRatio, report.IsComplete ? "COMPLETE" : "INCOMPLETE — review flagged engrams");
+        }
+        else
+        {
+            var sourceWordCount = CountWords(documentText);
+            var outlineWordCount = CountWords(string.Join(" ", result.Chapters.SelectMany(c => c.Nodes).Select(n => n.Content ?? string.Empty)));
+            _logger.LogInformation(
+                "[OutlinePreview] Source='{Source}', {ChapterCount} chapters, {NodeCount} engrams. Source words={SourceWordCount}, outline node words={OutlineWordCount} (marker-based tiers fill Content in later, so a low ratio here is expected).",
+                result.Source, result.Chapters.Count, result.Chapters.Sum(c => c.Nodes.Count), sourceWordCount, outlineWordCount);
+        }
 
         AttachRealImages(result, documentText, extraction);
 
         return await FunctionResponseFactory.SuccessResponseAsync(request, result, cancellationToken: cancellationToken);
     }
+
+    private static int CountWords(string text) =>
+        string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>Locates each outline node's own text (its <see cref="CapabilityOutlineNodeDto.Content"/>
     /// when set by the direct-extraction tier, otherwise its <see cref="CapabilityOutlineNodeDto.StartMarker"/>)

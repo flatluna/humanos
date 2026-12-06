@@ -547,11 +547,11 @@ public sealed class ProfesorExpertAgent
     private readonly AIAgent? _agent;
     private readonly AIAgent? _indexAgent;
     private readonly AIAgent? _chapterAgent;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
 
-    public ProfesorExpertAgent(IConfiguration configuration, PerplexitySearchService perplexityService)
+    public ProfesorExpertAgent(IConfiguration configuration, WebGroundingSearchService webGroundingService)
     {
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
 
         // Dedicated settings specifically configured for gpt-6.1-sol
         var endpoint = configuration["Gpt61SolEndpoint"]
@@ -640,13 +640,13 @@ public sealed class ProfesorExpertAgent
         }
 
         // STEP 2 & 3: LIVE WEB RESEARCH VIA PERPLEXITY AI (SONAR)
-        PerplexitySearchResult? liveWebResearch = null;
-        if (_perplexityService.IsConfigured)
+        WebGroundingSearchResult? liveWebResearch = null;
+        if (_webGroundingService.IsConfigured)
         {
             try
             {
                 var searchQuery = $"Best pedagogical methods and curriculum standards to teach \"{request.TitleEs}\" ({request.TitleEn}), subject {request.Subject}, for the audience/grade level \"{request.GradeLevel}\": recommended teaching techniques, sequencing, official curriculum standards (e.g. Common Core, SEP, IB, corporate L&D best practices as applicable to this audience), and concrete exercises or practice activities appropriate for this level.";
-                liveWebResearch = await _perplexityService.SearchAsync(searchQuery, cancellationToken);
+                liveWebResearch = await _webGroundingService.SearchAsync(searchQuery, cancellationToken);
             }
             catch
             {
@@ -768,13 +768,13 @@ public sealed class ProfesorExpertAgent
             }
         }
 
-        PerplexitySearchResult? liveWebResearch = null;
-        if (_perplexityService.IsConfigured)
+        WebGroundingSearchResult? liveWebResearch = null;
+        if (_webGroundingService.IsConfigured)
         {
             try
             {
                 var searchQuery = $"Best pedagogical methods and curriculum standards to teach \"{request.TitleEs}\" ({request.TitleEn}), subject {request.Subject}, for the audience/grade level \"{request.GradeLevel}\": recommended teaching techniques, sequencing, official curriculum standards (e.g. Common Core, SEP, IB, corporate L&D best practices as applicable to this audience), and concrete exercises or practice activities appropriate for this level.";
-                liveWebResearch = await _perplexityService.SearchAsync(searchQuery, cancellationToken);
+                liveWebResearch = await _webGroundingService.SearchAsync(searchQuery, cancellationToken);
             }
             catch
             {

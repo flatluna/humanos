@@ -138,6 +138,17 @@ public sealed partial class StructuredLearningKnowledgeFactGenerationService
                 // Usage logging must never break the actual generation it measures.
             }
             response = rawResponse;
+            // The model is asked to echo EngramId/EngramName/Language back
+            // verbatim, but these echoed values are never actually used for
+            // anything besides a self-consistency check below — the real
+            // engramId/EngramName/Language always come from the request. A
+            // single mistyped GUID digit or subtly altered accent in the
+            // echoed title used to fail that check and silently wipe out
+            // every otherwise-valid fact for the whole Engram. Trust the
+            // request's own identity instead of requiring a perfect echo.
+            response.EngramId = request.EngramId;
+            response.EngramName = request.EngramName;
+            response.Language = request.Language;
             response.KnowledgeFacts = FilterValidFacts(request, response, entityInputs, connectionInputs, engramId);
             if (response.KnowledgeFacts.Count == 0)
             {
@@ -232,6 +243,198 @@ public sealed partial class StructuredLearningKnowledgeFactGenerationService
             .OrderBy(fact => fact.Importance)
             .ThenBy(fact => fact.KnowledgeFactId)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Incremental companion to <see cref="GenerateValidateAndPersistAsync"/>
+    /// (2026-11-28), used ONLY by the "Explain with AI" visual-aid flow —
+    /// never by the from-scratch Engram generation pipeline or the manual
+    /// "Regenerate Graph and Knowledge Facts" button, both of which keep
+    /// calling <see cref="GenerateValidateAndPersistAsync"/> exactly as
+    /// before (full delete-then-regenerate of every Fact for the Engram).
+    /// This method NEVER deletes existing facts — it asks the agent to
+    /// derive facts using only the entities/connections touched by
+    /// <paramref name="newConnectionIds"/> (plus their connected entities)
+    /// as context, then ADDS any valid, non-duplicate result.
+    /// <paramref name="additionalContext"/> (2026-11-28 fix) — the new
+    /// connections being faceted here were themselves extracted from an
+    /// attached image's AI explanation text, which is NOT part of
+    /// section.Text. Without appending it here too, every proposed fact's
+    /// evidence quote (necessarily drawn from that image text) fails
+    /// <see cref="ValidateAgainstPersistedContext"/>'s "evidence must appear
+    /// in SourceText" check and gets silently dropped — reproduced live on
+    /// 2026-11-28 (16 facts proposed, 0 survived, all logged as "has
+    /// evidence not found in the Engram SourceText").</summary>
+    public async Task<StructuredLearningKnowledgeFactGenerationResult> GenerateIncrementalFactsForNewConnectionsAsync(
+        Guid engramId, IReadOnlyCollection<Guid> newConnectionIds, CancellationToken cancellationToken, string? additionalContext = null)
+    {
+        if (newConnectionIds.Count == 0)
+        {
+            return new StructuredLearningKnowledgeFactGenerationResult { EngramId = engramId, GenerationSucceeded = true, PersistenceSucceeded = true, KnowledgeFactsCreated = 0 };
+        }
+
+        await using var readContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var section = await readContext.StructuredLearningDocumentSections
+            .Include(s => s.Document)
+            .SingleOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == engramId, cancellationToken);
+        if (section is null || string.IsNullOrWhiteSpace(section.Text))
+        {
+            return Failure(engramId, "Engram was not found or has no SourceText.");
+        }
+
+        var combinedSourceText = string.IsNullOrWhiteSpace(additionalContext)
+            ? section.Text
+            : $"{section.Text}\n\n[AI explanation of an attached visual aid]\n{additionalContext.Trim()}";
+
+        var language = ResolveLanguage(section.Document?.ConfigSnapshotJson, section.ConfigSnapshotJson, section.Text, _logger, engramId);
+        var connectionRows = await readContext.StructuredLearningConnections
+            .Where(connection => newConnectionIds.Contains(connection.StructuredLearningConnectionId))
+            .Include(connection => connection.SourceEntity)
+            .Include(connection => connection.TargetEntity)
+            .ToListAsync(cancellationToken);
+        if (connectionRows.Count == 0)
+        {
+            return new StructuredLearningKnowledgeFactGenerationResult { EngramId = engramId, GenerationSucceeded = true, PersistenceSucceeded = true, KnowledgeFactsCreated = 0 };
+        }
+
+        var touchedEntityIds = connectionRows.Select(c => c.SourceEntityId).Concat(connectionRows.Select(c => c.TargetEntityId)).Distinct().ToList();
+        var entityRows = await readContext.StructuredLearningEntitySections
+            .Where(link => link.StructuredLearningDocumentSectionId == engramId && touchedEntityIds.Contains(link.StructuredLearningEntityId))
+            .Select(link => new { link.Entity.StructuredLearningEntityId, link.Entity.Name, link.Entity.EntityType, link.Entity.Description, link.Entity.Aliases })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var entityInputs = entityRows.Select(entity => new StructuredLearningKnowledgeFactEntityInput
+        {
+            EntityId = entity.StructuredLearningEntityId,
+            CanonicalName = entity.Name,
+            EntityType = entity.EntityType,
+            Description = entity.Description,
+            Aliases = entity.Aliases.ToList()
+        }).ToList();
+        var connectionInputs = connectionRows.Select(connection => new StructuredLearningKnowledgeFactConnectionInput
+        {
+            ConnectionId = connection.StructuredLearningConnectionId,
+            SourceEntityId = connection.SourceEntityId,
+            SourceEntityName = connection.SourceEntity.Name,
+            TargetEntityId = connection.TargetEntityId,
+            TargetEntityName = connection.TargetEntity.Name,
+            RelationshipCategory = connection.RelationshipCategory,
+            RelationshipLabel = connection.RelationshipLabel,
+            Evidence = connection.Evidence,
+            EpistemicStatus = connection.EpistemicStatus,
+            Confidence = connection.Confidence
+        }).ToList();
+
+        var request = new StructuredLearningKnowledgeFactGenerationRequest
+        {
+            EngramId = engramId,
+            EngramName = section.SubchapterTitle,
+            Language = language,
+            SourceText = combinedSourceText,
+            Entities = entityInputs,
+            Connections = connectionInputs
+        };
+
+        StructuredLearningKnowledgeFactGenerationResponse response;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var (rawResponse, usage) = await _agent.GenerateRawWithUsageAsync(request, cancellationToken);
+            RepairMojibakeInPlace(rawResponse);
+            stopwatch.Stop();
+            try
+            {
+                await _usageService.RecordAsync(
+                    section.StructuredLearningDocumentId, engramId, "KnowledgeFacts", usage.AgentName,
+                    usage.ModelName, usage.InputTokens, usage.OutputTokens, usage.CachedInputTokens,
+                    stopwatch.ElapsedMilliseconds, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Usage logging must never break the actual generation it measures.
+            }
+            response = rawResponse;
+            response.EngramId = request.EngramId;
+            response.EngramName = request.EngramName;
+            response.Language = request.Language;
+            response.KnowledgeFacts = FilterValidFacts(request, response, entityInputs, connectionInputs, engramId);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(exception, "Incremental Knowledge Facts generation failed for Engram {EngramId}; existing facts retained", engramId);
+            return Failure(engramId, exception.Message);
+        }
+
+        try
+        {
+            await using var writeContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var existingStatements = await writeContext.StructuredLearningKnowledgeFacts
+                .Where(fact => fact.EngramId == engramId)
+                .Select(fact => fact.Statement)
+                .ToListAsync(cancellationToken);
+            var existingStatementSet = new HashSet<string>(existingStatements.Select(s => NormalizeWhitespace(s).ToLowerInvariant()), StringComparer.OrdinalIgnoreCase);
+
+            var createdIds = new List<Guid>();
+            var executionStrategy = writeContext.Database.CreateExecutionStrategy();
+            await executionStrategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await writeContext.Database.BeginTransactionAsync(cancellationToken);
+                foreach (var proposal in response.KnowledgeFacts)
+                {
+                    // Never delete anything here — only skip a proposal that
+                    // literally duplicates a fact already persisted (e.g. a
+                    // re-run of the same image explanation).
+                    if (!existingStatementSet.Add(NormalizeWhitespace(proposal.Statement).ToLowerInvariant()))
+                    {
+                        continue;
+                    }
+
+                    var fact = new StructuredLearningKnowledgeFact
+                    {
+                        KnowledgeFactId = Guid.NewGuid(),
+                        EngramId = engramId,
+                        Statement = NormalizeWhitespace(proposal.Statement),
+                        FactType = proposal.FactType,
+                        Importance = proposal.Importance,
+                        DerivationType = proposal.DerivationType,
+                        EpistemicStatus = proposal.EpistemicStatus,
+                        Confidence = proposal.Confidence,
+                        Language = language,
+                        CreatedAt = DateTime.UtcNow
+                    };
+                    writeContext.StructuredLearningKnowledgeFacts.Add(fact);
+                    foreach (var pathStep in proposal.GraphPath.OrderBy(step => step.StepOrder))
+                    {
+                        writeContext.StructuredLearningKnowledgeFactGraphPathSteps.Add(new StructuredLearningKnowledgeFactGraphPathStep
+                        {
+                            KnowledgeFactGraphPathStepId = Guid.NewGuid(),
+                            KnowledgeFactId = fact.KnowledgeFactId,
+                            ConnectionId = pathStep.ConnectionId,
+                            StepOrder = pathStep.StepOrder,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                    createdIds.Add(fact.KnowledgeFactId);
+                }
+
+                await writeContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            });
+
+            _logger.LogInformation("Incremental Knowledge Facts committed for Engram {EngramId}: {FactCount} new facts", engramId, createdIds.Count);
+            return new StructuredLearningKnowledgeFactGenerationResult
+            {
+                EngramId = engramId,
+                GenerationSucceeded = true,
+                PersistenceSucceeded = true,
+                KnowledgeFactsCreated = createdIds.Count,
+                KnowledgeFactIds = createdIds
+            };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(exception, "Incremental Knowledge Facts transaction rolled back for Engram {EngramId}", engramId);
+            return Failure(engramId, exception.Message, generationSucceeded: true);
+        }
     }
 
     /// <summary>Validates each proposed fact independently (reusing the same

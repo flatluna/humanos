@@ -13,6 +13,22 @@ public sealed class ProcessDocumentStructure
     [JsonPropertyName("process_name")]
     public string ProcessName { get; set; } = string.Empty;
 
+    /// <summary>BusinessProcess or Policy.</summary>
+    [JsonPropertyName("document_type")]
+    public string DocumentType { get; set; } = "BusinessProcess";
+
+    /// <summary>Employee who authored the content, selected by the uploader.</summary>
+    [JsonPropertyName("author_person_id")]
+    public Guid? AuthorPersonId { get; set; }
+
+    /// <summary>Original record creation timestamp. Preserved across later document versions.</summary>
+    [JsonPropertyName("created_at_utc")]
+    public DateTime? CreatedAtUtc { get; set; }
+
+    /// <summary>Department that owns/authored this process or policy, selected by the uploader.</summary>
+    [JsonPropertyName("department_id")]
+    public Guid? DepartmentId { get; set; }
+
     /// <summary>Stable short process code (e.g. "CCR" for "Customer Complaint Resolution") used as the first segment of every ActivityId.</summary>
     [JsonPropertyName("process_code")]
     public string ProcessCode { get; set; } = string.Empty;

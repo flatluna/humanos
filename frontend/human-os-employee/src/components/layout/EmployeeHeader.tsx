@@ -51,7 +51,7 @@ export function EmployeeHeader() {
   }, []);
 
   return (
-    <header className="relative flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6 dark:border-white/10 dark:bg-[#05060a]">
+    <header className="relative flex items-center justify-between border-b border-slate-200 bg-white px-4 py-4 sm:px-6 sm:py-5 dark:border-white/10 dark:bg-[#05060a]">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -63,7 +63,7 @@ export function EmployeeHeader() {
           <Menu className="h-5 w-5" />
         </button>
 
-        <div className="flex flex-col items-start leading-tight">
+        <div className="flex flex-col items-start leading-snug gap-0.5">
           <span className="font-black text-xl tracking-tight text-slate-900 dark:text-white">
             Engrams<span className="text-brand-600 dark:text-brand-400">IQ</span>
           </span>
@@ -80,23 +80,22 @@ export function EmployeeHeader() {
             </span>
           )
         )}
+
+        {/* Human OS agent launcher — deliberately loud (yellow pulse) since
+            this is a brand-new feature people won't otherwise notice next
+            to the rest of the header controls. Placed left-aligned next to
+            the logo/tenant group rather than centered (2026-11-30). */}
+        <button
+          type="button"
+          onClick={openAgentPanel}
+          aria-label={language === 'en' ? 'Ask EngramsIQ' : 'Pregúntale a EngramsIQ'}
+          className="hidden items-center gap-2 rounded-full border-2 border-yellow-400 bg-white px-4 py-1.5 text-sm font-semibold text-slate-800 shadow-lg animate-humanOsAgentPulse transition-transform hover:scale-105 dark:bg-slate-900 dark:text-white sm:flex"
+        >
+          <MessageCircle className="h-4 w-4 text-yellow-500" />
+          {language === 'en' ? 'Ask EngramsIQ' : 'Pregúntale a EngramsIQ'}
+        </button>
       </div>
 
-      {/* Centered Human OS agent launcher — deliberately loud (yellow pulse +
-          bouncing arrow) since this is a brand-new feature people won't
-          otherwise notice next to the rest of the header controls. */}
-      <div className="pointer-events-none absolute left-1/2 top-0.5 hidden -translate-x-1/2 sm:block">
-        <ChevronDown className="h-4 w-4 animate-humanOsAgentArrow text-yellow-400 drop-shadow" />
-      </div>
-      <button
-        type="button"
-        onClick={openAgentPanel}
-        aria-label={language === 'en' ? 'Ask EngramsIQ' : 'Pregúntale a EngramsIQ'}
-        className="absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full border-2 border-yellow-400 bg-white px-4 py-1.5 text-sm font-semibold text-slate-800 shadow-lg animate-humanOsAgentPulse transition-transform hover:scale-105 dark:bg-slate-900 dark:text-white sm:flex"
-      >
-        <MessageCircle className="h-4 w-4 text-yellow-500" />
-        {language === 'en' ? 'Ask EngramsIQ' : 'Pregúntale a EngramsIQ'}
-      </button>
 
       <div className="flex items-center gap-3">
         <GamificationProfilePanel />

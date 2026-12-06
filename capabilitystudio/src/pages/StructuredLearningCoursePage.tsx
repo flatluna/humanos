@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Lock, PlayCircle, Star, Menu, X, ListChecks, Search, Plus, Trash2, Settings2, ArrowRight, Check, Clock, Sparkles, Layers, Info, Building2, GitBranch } from 'lucide-react';
+import { ArrowLeft, Lock, PlayCircle, Star, Menu, X, ListChecks, Search, Plus, Trash2, Settings2, ArrowRight, Check, Clock, Sparkles, Layers, Info, Building2, GitBranch, AlertTriangle, Loader2, Wrench, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   getStructuredLearningDocument,
   getActiveStructuredLearningAssessmentRound,
   deleteStructuredLearningSection,
+  restructureStructuredLearningEngram,
   updateStructuredLearningPedagogyConfig,
   uploadStructuredLearningDocumentLogo,
   updateStructuredLearningChapterDesign,
   uploadStructuredLearningChapterLogo,
+  getStructuredLearningKnowledgeFacts,
+  generateStructuredLearningKnowledgeFacts,
   type StructuredLearningDocumentDetail,
   type StructuredLearningSectionDetail,
   type StructuredLearningChapterDesign,
+  type RestructureEngramResponse,
 } from '../lib/api/structuredLearningApi';
 import { readFileAsBase64 } from '../lib/api/pdfPipelineApi';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -26,6 +30,33 @@ import { getStructuredLearningCostDetail, type StructuredLearningCostDetail } fr
 import { usePreviewMode, withPreviewMode } from '../lib/previewMode';
 
 type SectionState = 'Locked' | 'Available' | 'Mastered';
+
+/** Real learner-facing step pipeline for an Engram card's breadcrumb,
+ * mirroring StructuredLearningSectionPage.tsx's STEP_META + steps filtering
+ * (2026-12-01) — previously this breadcrumb was a hardcoded placeholder
+ * ("💡 Hipótesis › 📖 Deep Dive › 🧠 Recall › 📝 Quiz") that didn't
+ * reflect which steps are actually enabled/exist for the course. */
+const ENGRAM_STEP_META: { stepType: string; emoji: string; labelKey: string }[] = [
+  { stepType: 'Hypothesis', emoji: '💡', labelKey: 'stepHypothesis' },
+  { stepType: 'Teaching', emoji: '📖', labelKey: 'stepTeaching' },
+  { stepType: 'ApplyYourKnowledge', emoji: '🧩', labelKey: 'stepApplyYourKnowledge' },
+  { stepType: 'Production', emoji: '✍️', labelKey: 'stepProduction' },
+  { stepType: 'Recall', emoji: '🧠', labelKey: 'stepRecall' },
+  { stepType: 'Assessment', emoji: '📝', labelKey: 'stepAssessment' },
+  { stepType: 'Practice', emoji: '💪', labelKey: 'stepPractice' },
+];
+
+function getEnabledEngramSteps(document: StructuredLearningDocumentDetail) {
+  return ENGRAM_STEP_META.filter(({ stepType }) => {
+    if (stepType === 'Hypothesis') return document.IncludeHypothesisStep !== false;
+    if (stepType === 'Production') return document.IncludeWorkplaceApplicationStep !== false;
+    if (stepType === 'Recall') return !!document.IncludeRecallStep;
+    if (stepType === 'Assessment') return !!document.IncludeAssessmentStep;
+    if (stepType === 'Practice') return document.IncludeWorkplaceApplicationStep !== false && !!document.IncludeAssessmentStep;
+    // Teaching and ApplyYourKnowledge always exist.
+    return true;
+  });
+}
 
 const STATE_STYLES: Record<
   SectionState,
@@ -101,6 +132,9 @@ export default function StructuredLearningCoursePage() {
   // "Edit mode" delete-section feature (2026-08-11) — the section pending
   // type-to-confirm deletion (null when the modal is closed).
   const [deletingSection, setDeletingSection] = useState<StructuredLearningSectionDetail | null>(null);
+  // "Restructure Engram" (Course Structure Optimizer, 2026-12-01) — the
+  // section the "Restructurar" button was clicked on (null when closed).
+  const [restructuringSection, setRestructuringSection] = useState<StructuredLearningSectionDetail | null>(null);
   // Knowledge Graph panel visibility (2026-08-26) — previously always shown
   // with no way to close it, permanently taking up space on this page.
   const [showKnowledgeGraphPanel, setShowKnowledgeGraphPanel] = useState(false);
@@ -108,6 +142,12 @@ export default function StructuredLearningCoursePage() {
   // page (2026-08-26 request) — token totals only fetched/shown in edit
   // mode, same data StructuredLearningCostSection already reads.
   const [costSummary, setCostSummary] = useState<StructuredLearningCostDetail | null>(null);
+  // Knowledge Facts completeness warning (2026-11-30 request) — in edit
+  // mode, detect sections with zero Knowledge Facts and show a top banner
+  // with a "fix all" button that regenerates them one by one.
+  const [sectionsMissingFacts, setSectionsMissingFacts] = useState<StructuredLearningSectionDetail[] | null>(null);
+  const [fixingAllFacts, setFixingAllFacts] = useState(false);
+  const [fixAllProgress, setFixAllProgress] = useState<{ done: number; total: number } | null>(null);
 
   const loadDocument = useCallback(() => {
     if (!documentId) return;
@@ -142,6 +182,47 @@ export default function StructuredLearningCoursePage() {
   }, [documentId, mode]);
 
   const sections = document?.Sections ?? [];
+
+  // Detects Engrams with zero Knowledge Facts so edit mode can warn and
+  // offer a one-click "fix all" (2026-11-30 request).
+  const checkMissingFacts = useCallback(async () => {
+    if (!document || mode !== 'edit') {
+      setSectionsMissingFacts(null);
+      return;
+    }
+    const results = await Promise.all(
+      document.Sections.map(async (s) => {
+        const facts = await getStructuredLearningKnowledgeFacts(s.StructuredLearningDocumentSectionId).catch(() => null);
+        return { section: s, totalFacts: facts?.TotalFacts ?? null };
+      })
+    );
+    setSectionsMissingFacts(
+      results.filter((r) => r.totalFacts === 0).map((r) => r.section)
+    );
+  }, [document, mode]);
+
+  useEffect(() => {
+    checkMissingFacts();
+  }, [checkMissingFacts]);
+
+  const handleFixAllMissingFacts = useCallback(async () => {
+    if (!sectionsMissingFacts || sectionsMissingFacts.length === 0) return;
+    setFixingAllFacts(true);
+    setFixAllProgress({ done: 0, total: sectionsMissingFacts.length });
+    for (let i = 0; i < sectionsMissingFacts.length; i++) {
+      const section = sectionsMissingFacts[i];
+      try {
+        await generateStructuredLearningKnowledgeFacts(section.StructuredLearningDocumentSectionId);
+      } catch {
+        // Ignore individual failures — keep going so one bad section
+        // doesn't block the rest; re-check at the end reveals what's left.
+      }
+      setFixAllProgress({ done: i + 1, total: sectionsMissingFacts.length });
+    }
+    setFixingAllFacts(false);
+    setFixAllProgress(null);
+    await checkMissingFacts();
+  }, [sectionsMissingFacts, checkMissingFacts]);
 
   // Groups sections back into their own Chapter ("level"), preserving document order.
   const levels = useMemo(() => {
@@ -233,7 +314,7 @@ export default function StructuredLearningCoursePage() {
     return (
       <div className="mx-auto max-w-3xl px-6 py-16 text-center">
         <p className="text-red-300">{error ?? t('structuredLearningMap.emptyDocument')}</p>
-        <Link to="/" className="mt-4 inline-flex items-center gap-1.5 text-sm text-brand-400 hover:text-brand-300">
+        <Link to={`/structured-learning/${documentId}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-brand-400 hover:text-brand-300">
           <ArrowLeft className="h-4 w-4" /> {t('structuredLearningMap.back')}
         </Link>
       </div>
@@ -246,7 +327,33 @@ export default function StructuredLearningCoursePage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 xl:max-w-7xl 2xl:max-w-[96rem]">
-      <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
+      {mode === 'edit' && sectionsMissingFacts && sectionsMissingFacts.length > 0 && (
+        <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-300" />
+            <p className="text-sm text-amber-100">
+              <strong>{sectionsMissingFacts.length}</strong> Engram{sectionsMissingFacts.length === 1 ? '' : 's'} sin Knowledge Facts generados. La Pedagogía usará solo el texto base para {sectionsMissingFacts.length === 1 ? 'ese Engram' : 'esos Engrams'} hasta que se generen.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleFixAllMissingFacts}
+            disabled={fixingAllFacts}
+            className="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {fixingAllFacts ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Arreglando {fixAllProgress ? `${fixAllProgress.done}/${fixAllProgress.total}` : '…'}
+              </>
+            ) : (
+              <>Arreglarlos todos</>
+            )}
+          </button>
+        </div>
+      )}
+
+      <Link to={`/structured-learning/${documentId}`} className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
         <ArrowLeft className="h-4 w-4" /> {t('structuredLearningMap.back')}
       </Link>
 
@@ -254,6 +361,15 @@ export default function StructuredLearningCoursePage() {
         <p className="text-xs font-medium uppercase tracking-wide text-brand-400">{t('structuredLearningMap.studentPreviewLabel')}</p>
         <h1 className="mt-1 text-2xl font-bold text-white">{document.DocumentName}</h1>
         <p className="mt-1 text-xs text-slate-500">{t('structuredLearningMap.climbHint')}</p>
+
+        {document.ContentUpdatedAtUtc && (
+          <div className="mt-3 flex justify-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              Actualizado - {new Date(document.ContentUpdatedAtUtc).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}
+            </span>
+          </div>
+        )}
 
         {document.ProcessOrigin && (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -539,6 +655,15 @@ export default function StructuredLearningCoursePage() {
                     const previewSnippet = section.Text
                       ? section.Text.replace(/[#*`_>]+/g, ' ').trim().slice(0, 150)
                       : null;
+                    const applyYourKnowledgeStep = section.Steps?.find((s) => s.StepType === 'ApplyYourKnowledge');
+                    let applyYourKnowledgeCount = 0;
+                    if (applyYourKnowledgeStep?.StepDataJson) {
+                      try {
+                        const parsedCards = JSON.parse(applyYourKnowledgeStep.StepDataJson) as unknown[];
+                        applyYourKnowledgeCount = Array.isArray(parsedCards) ? parsedCards.length : 0;
+                      } catch { /* malformed/legacy StepDataJson â€” treat as no cards yet */ }
+                    }
+                    const learnImageCount = section.SourceIllustrations?.length ?? 0;
 
                     return (
                       <div
@@ -640,6 +765,20 @@ export default function StructuredLearningCoursePage() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    setRestructuringSection(section);
+                                  }}
+                                  title={t('structuredLearningMap.restructureSectionButton')}
+                                  className="rounded-lg border border-brand-400/20 bg-brand-500/10 p-1.5 text-brand-300 hover:bg-brand-500/20 hover:text-brand-200 transition-colors"
+                                >
+                                  <Wrench className="h-4 w-4" />
+                                </button>
+                              )}
+
+                              {mode === 'edit' && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
                                     setDeletingSection(section);
                                   }}
                                   title={t('structuredLearningMap.deleteSectionButton')}
@@ -663,6 +802,18 @@ export default function StructuredLearningCoursePage() {
                             </p>
                           )}
 
+                          {/* Learn images / Apply Your Knowledge sample counts (2026-12-01) */}
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.02] px-1.5 py-0.5">
+                              📖 {learnImageCount} {learnImageCount === 1 ? 'imagen' : 'imágenes'} (Aprende)
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.02] px-1.5 py-0.5">
+                              🧩 Aplica tu conocimiento: {applyYourKnowledgeCount > 0
+                                ? `${applyYourKnowledgeCount} ${applyYourKnowledgeCount === 1 ? 'problema de práctica' : 'problemas de práctica'}`
+                                : 'sin problemas de práctica aún (opcional, lo decide el profesor)'}
+                            </span>
+                          </div>
+
                           {/* Footer with 4 Engram stages & CTA */}
                           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-3">
                             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -672,13 +823,14 @@ export default function StructuredLearningCoursePage() {
                               </span>
                               <span className="text-slate-600">·</span>
                               <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-400">
-                                <span className="rounded bg-white/5 px-1.5 py-0.5 text-slate-300">💡 Hipótesis</span>
-                                <span>›</span>
-                                <span className="rounded bg-white/5 px-1.5 py-0.5 text-slate-300">📖 Deep Dive</span>
-                                <span>›</span>
-                                <span className="rounded bg-white/5 px-1.5 py-0.5 text-slate-300">🧠 Recall</span>
-                                <span>›</span>
-                                <span className="rounded bg-white/5 px-1.5 py-0.5 text-slate-300">📝 Quiz</span>
+                                {getEnabledEngramSteps(document).map((step, stepIdx, arr) => (
+                                  <span key={step.stepType} className="flex items-center gap-1.5">
+                                    <span className="rounded bg-white/5 px-1.5 py-0.5 text-slate-300">
+                                      {step.emoji} {t(`structuredLearningCourse.${step.labelKey}`)}
+                                    </span>
+                                    {stepIdx < arr.length - 1 && <span>›</span>}
+                                  </span>
+                                ))}
                               </div>
                             </div>
 
@@ -740,6 +892,20 @@ export default function StructuredLearningCoursePage() {
         />
       )}
 
+      {restructuringSection && documentId && (
+        <RestructureStructuredLearningSectionModal
+          documentId={documentId}
+          section={restructuringSection}
+          chapterSections={levels.find(([, secs]) => secs.some((s) => s.StructuredLearningDocumentSectionId === restructuringSection.StructuredLearningDocumentSectionId))?.[1]
+            ?? []}
+          onClose={() => setRestructuringSection(null)}
+          onApplied={() => {
+            setRestructuringSection(null);
+            loadDocument();
+          }}
+        />
+      )}
+
       {showAddModuleModal && documentId && (
         <AddStructuredLearningModuleModal
           documentId={documentId}
@@ -752,6 +918,208 @@ export default function StructuredLearningCoursePage() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** "Restructure Engram" (Course Structure Optimizer, 2026-12-01) — Split a
+ * published Engram into several, or Merge it with an ADJACENT Engram in
+ * the same chapter, WITHOUT ever rewriting/shortening/expanding content:
+ * a deterministic resolver on the backend slices/concatenates the exact
+ * original text. Always previews first (apply=false); only persists to
+ * the DB when the designer reviews the proposal and clicks "Aplicar". */
+function RestructureStructuredLearningSectionModal({
+  documentId,
+  section,
+  chapterSections,
+  onClose,
+  onApplied,
+}: {
+  documentId: string;
+  section: StructuredLearningSectionDetail;
+  chapterSections: StructuredLearningSectionDetail[];
+  onClose: () => void;
+  onApplied: () => void;
+}) {
+  const { t } = useTranslation();
+  const ownIndex = chapterSections.findIndex((s) => s.StructuredLearningDocumentSectionId === section.StructuredLearningDocumentSectionId);
+  const nextSection = ownIndex >= 0 ? chapterSections[ownIndex + 1] : undefined;
+  const previousSection = ownIndex > 0 ? chapterSections[ownIndex - 1] : undefined;
+  const mergeCandidate = nextSection ?? previousSection;
+
+  const [restructureMode, setRestructureMode] = useState<'Split' | 'Merge'>('Split');
+  const [targetCount, setTargetCount] = useState(2);
+  const [loading, setLoading] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<RestructureEngramResponse | null>(null);
+
+  async function handleGenerate() {
+    setLoading(true);
+    setError(null);
+    setProposal(null);
+    try {
+      // Keep chapter order: for merge, always send [earlier, later].
+      const orderedIds =
+        restructureMode === 'Merge' && mergeCandidate
+          ? nextSection
+            ? [section.StructuredLearningDocumentSectionId, mergeCandidate.StructuredLearningDocumentSectionId]
+            : [mergeCandidate.StructuredLearningDocumentSectionId, section.StructuredLearningDocumentSectionId]
+          : [section.StructuredLearningDocumentSectionId];
+      const result = await restructureStructuredLearningEngram(
+        documentId,
+        restructureMode,
+        orderedIds,
+        targetCount,
+        false,
+      );
+      setProposal(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('structuredLearningMap.restructureError'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleApply() {
+    if (!proposal) return;
+    setApplying(true);
+    setError(null);
+    try {
+      const orderedIds =
+        restructureMode === 'Merge' && mergeCandidate
+          ? nextSection
+            ? [section.StructuredLearningDocumentSectionId, mergeCandidate.StructuredLearningDocumentSectionId]
+            : [mergeCandidate.StructuredLearningDocumentSectionId, section.StructuredLearningDocumentSectionId]
+          : [section.StructuredLearningDocumentSectionId];
+      await restructureStructuredLearningEngram(documentId, restructureMode, orderedIds, targetCount, true);
+      onApplied();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('structuredLearningMap.restructureError'));
+      setApplying(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-brand-400/30 bg-gradient-to-b from-slate-900 to-slate-950 p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold text-white">{t('structuredLearningMap.restructureSectionButton')}</h3>
+          <button type="button" onClick={onClose} className="text-slate-500 hover:text-white">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-slate-400">{section.SubchapterTitle}</p>
+
+        {!proposal && (
+          <div className="mt-5 space-y-4">
+            <div className="flex gap-4 text-sm text-slate-300">
+              <label className="flex items-center gap-1.5">
+                <input type="radio" checked={restructureMode === 'Split'} onChange={() => setRestructureMode('Split')} />
+                {t('structuredLearningMap.restructureSplitOption')}
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  checked={restructureMode === 'Merge'}
+                  disabled={!mergeCandidate}
+                  onChange={() => setRestructureMode('Merge')}
+                />
+                {t('structuredLearningMap.restructureMergeOption')}
+              </label>
+            </div>
+            {restructureMode === 'Merge' && !mergeCandidate && (
+              <div className="text-xs text-amber-300">{t('structuredLearningMap.restructureNoAdjacentEngram')}</div>
+            )}
+            {restructureMode === 'Split' && (
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-slate-300">
+                  {t('structuredLearningMap.restructureTargetCount')}
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  value={targetCount}
+                  onChange={(e) => setTargetCount(Math.max(2, Number(e.target.value) || 2))}
+                  className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white"
+                />
+              </div>
+            )}
+            {error && <div className="text-xs text-red-300">{error}</div>}
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={loading || (restructureMode === 'Merge' && !mergeCandidate)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Sparkles className="h-5 w-5" />}
+              {t('newStructuredLearning.optimizerGenerateProposal')}
+            </button>
+          </div>
+        )}
+
+        {proposal && (
+          <div className="mt-5 space-y-4">
+            <div
+              className={`rounded-xl border p-4 text-sm ${
+                proposal.Decision === 'Rejected'
+                  ? 'border-red-500/30 bg-red-500/5 text-red-200'
+                  : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200'
+              }`}
+            >
+              <div className="font-bold">{proposal.Decision}</div>
+              <div className="mt-2 text-sm leading-relaxed opacity-90">{proposal.Rationale}</div>
+            </div>
+            <div className="text-sm text-slate-300">
+              {t('newStructuredLearning.optimizerCoveragePreserved')}: {proposal.CoveragePercent.toFixed(1)}%
+            </div>
+            {proposal.ValidationErrors.length > 0 && (
+              <div className="rounded-xl border border-red-500/30 bg-red-950/20 p-4 text-sm text-red-200">
+                <div className="font-semibold text-red-300">{t('newStructuredLearning.optimizerValidationErrors')}</div>
+                <ul className="mt-2 list-disc space-y-1.5 pl-5 leading-relaxed">
+                  {proposal.ValidationErrors.map((err, i) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="space-y-2">
+              {proposal.ProposedEngrams.map((e, i) => (
+                <div key={i} className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs text-slate-300">
+                  <div className="font-semibold text-white">{e.Title}</div>
+                </div>
+              ))}
+            </div>
+            {error && <div className="text-xs text-red-300">{error}</div>}
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setProposal(null)}
+                className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
+              >
+                {t('newStructuredLearning.optimizerDiscard')}
+              </button>
+              <button
+                type="button"
+                onClick={handleApply}
+                disabled={applying || proposal.Decision === 'Rejected'}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-500 to-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                {t('newStructuredLearning.optimizerApply')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1043,6 +1411,10 @@ function CourseDesignSummaryPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  // Collapsed by default (2026-12-02) — these settings are rarely touched
+  // after course creation, so hide them behind a show/close toggle to
+  // reduce clutter on the course page.
+  const [expanded, setExpanded] = useState(false);
 
   const handleLogoFileSelected = async (file: File) => {
     setLogoError(null);
@@ -1110,12 +1482,31 @@ function CourseDesignSummaryPanel({
 
   return (
     <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <Settings2 className="h-4 w-4 text-brand-400" />
-        <h3 className="text-sm font-semibold text-white">Course design</h3>
-      </div>
+      <button
+        type="button"
+        onClick={() => setExpanded((prev) => !prev)}
+        className="flex w-full items-center justify-between gap-2"
+      >
+        <span className="flex items-center gap-2">
+          <Settings2 className="h-4 w-4 text-brand-400" />
+          <h3 className="text-sm font-semibold text-white">Course design</h3>
+        </span>
+        <span className="flex items-center gap-1 text-xs font-medium text-slate-400">
+          {expanded ? (
+            <>
+              Close <ChevronUp className="h-4 w-4" />
+            </>
+          ) : (
+            <>
+              Show <ChevronDown className="h-4 w-4" />
+            </>
+          )}
+        </span>
+      </button>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {expanded && (
+        <>
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
           <label className="flex items-center gap-2 text-xs font-medium text-slate-200">
             <input
@@ -1287,6 +1678,8 @@ function CourseDesignSummaryPanel({
         </button>
         {savedAt && !saving && <span className="text-xs text-emerald-400">Saved ✓</span>}
       </div>
+        </>
+      )}
     </div>
   );
 }

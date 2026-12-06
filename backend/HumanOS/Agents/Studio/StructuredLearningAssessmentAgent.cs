@@ -1,6 +1,7 @@
 using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using OpenAI.Chat;
 
@@ -97,6 +98,7 @@ public sealed class StructuredLearningAssessmentAgent
 
     private readonly AIAgent? _agent;
     private readonly string _deploymentName = string.Empty;
+    private readonly ChatClientAgentRunOptions? _runOptions;
 
     public StructuredLearningAssessmentAgent(IConfiguration configuration)
     {
@@ -111,6 +113,20 @@ public sealed class StructuredLearningAssessmentAgent
         }
 
         _deploymentName = deploymentName;
+        if (deploymentName.Contains("gpt-5", StringComparison.OrdinalIgnoreCase)
+            || deploymentName.Contains("o1", StringComparison.OrdinalIgnoreCase)
+            || deploymentName.Contains("o3", StringComparison.OrdinalIgnoreCase))
+        {
+            _runOptions = new ChatClientAgentRunOptions(new ChatOptions
+            {
+#pragma warning disable OPENAI001
+                RawRepresentationFactory = _ => new ChatCompletionOptions
+                {
+                    ReasoningEffortLevel = ChatReasoningEffortLevel.Low
+                }
+#pragma warning restore OPENAI001
+            });
+        }
 
         AzureOpenAIClient client = string.IsNullOrWhiteSpace(apiKey)
             ? new AzureOpenAIClient(new Uri(endpoint), new DefaultAzureCredential())
@@ -130,12 +146,14 @@ public sealed class StructuredLearningAssessmentAgent
             throw new InvalidOperationException("StructuredLearningAssessmentAgent is not configured.");
         }
 
-        var response = await _agent.RunAsync<GeneratedStructuredLearningAssessmentQuestionResponse>(prompt, cancellationToken: cancellationToken);
+        var response = await _agent.RunAsync<GeneratedStructuredLearningAssessmentQuestionResponse>(
+            prompt, options: _runOptions, cancellationToken: cancellationToken);
         return new StructuredLearningAssessmentAgentResult<GeneratedStructuredLearningAssessmentQuestionResponse>
         {
             Result = response.Result,
             ModelName = _deploymentName,
             InputTokens = (int)(response.Usage?.InputTokenCount ?? 0),
+            CachedInputTokens = (int)(response.Usage?.CachedInputTokenCount ?? 0),
             OutputTokens = (int)(response.Usage?.OutputTokenCount ?? 0),
         };
     }
@@ -147,12 +165,14 @@ public sealed class StructuredLearningAssessmentAgent
             throw new InvalidOperationException("StructuredLearningAssessmentAgent is not configured.");
         }
 
-        var response = await _agent.RunAsync<GradedStructuredLearningAssessmentAnswerResponse>(prompt, cancellationToken: cancellationToken);
+        var response = await _agent.RunAsync<GradedStructuredLearningAssessmentAnswerResponse>(
+            prompt, options: _runOptions, cancellationToken: cancellationToken);
         return new StructuredLearningAssessmentAgentResult<GradedStructuredLearningAssessmentAnswerResponse>
         {
             Result = response.Result,
             ModelName = _deploymentName,
             InputTokens = (int)(response.Usage?.InputTokenCount ?? 0),
+            CachedInputTokens = (int)(response.Usage?.CachedInputTokenCount ?? 0),
             OutputTokens = (int)(response.Usage?.OutputTokenCount ?? 0),
         };
     }
@@ -167,6 +187,8 @@ public sealed class StructuredLearningAssessmentAgentResult<T>
     public string ModelName { get; set; } = string.Empty;
 
     public int InputTokens { get; set; }
+
+    public int CachedInputTokens { get; set; }
 
     public int OutputTokens { get; set; }
 }

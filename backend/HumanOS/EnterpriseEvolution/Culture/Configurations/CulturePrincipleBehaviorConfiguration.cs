@@ -110,7 +110,7 @@ public sealed class CulturePrincipleBehaviorConfiguration : IEntityTypeConfigura
 
             table.HasCheckConstraint(
                 "CK_CulturePrincipleBehavior_BehaviorType",
-                "[BehaviorType] IN ('ExpectedBehavior', 'BehaviorToAvoid', 'LeadershipExpectation', 'EmployeeExpectation', 'AITransformationImplication')");
+                "[BehaviorType] IN ('ExpectedBehavior', 'BehaviorToAvoid', 'LeadershipExpectation', 'EmployeeExpectation', 'AITransformationImplication', 'LeadershipBehavior', 'AIImplication')");
         });
     }
 }

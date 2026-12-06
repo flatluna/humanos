@@ -55,6 +55,92 @@ public sealed class StructuredLearningPedagogyOrchestrator
         public Guid ActiveRunId { get; } = activeRunId;
     }
 
+    /// <summary>Thrown by <see cref="Start"/> (2026-11-30 request) when one or
+    /// more Engrams in scope for this run still have zero Knowledge Facts —
+    /// Pedagogy must not silently fall back to text-only grounding; the
+    /// designer must generate Knowledge Facts for every in-scope Engram
+    /// first (e.g. via the course page's "Arreglarlos todos" banner).</summary>
+    public sealed class MissingKnowledgeFactsException(int missingCount, IReadOnlyList<string> missingSectionTitles) : Exception(
+        $"{missingCount} Engram{(missingCount == 1 ? "" : "s")} en este curso todavía no tienen Knowledge Facts generados: " +
+        $"{string.Join(", ", missingSectionTitles.Take(5))}{(missingSectionTitles.Count > 5 ? ", ..." : "")}. " +
+        "Genera los Knowledge Facts de todos los Engrams antes de iniciar Pedagogy.")
+    {
+        public int MissingCount { get; } = missingCount;
+        public IReadOnlyList<string> MissingSectionTitles { get; } = missingSectionTitles;
+    }
+
+    /// <summary>Requests cooperative cancellation of a running pedagogy run
+    /// (2026-11-30) — cancels the shared CancellationTokenSource so the
+    /// in-flight SemaphoreSlim/await chain in
+    /// <see cref="StructuredLearningPedagogyService.RunAsync"/> stops
+    /// starting new sections and unwinds via OperationCanceledException.
+    /// Any section already mid-flight when cancelled may still finish its
+    /// current agent call (cooperative, not instant) — this mirrors the
+    /// same best-effort semantics as .NET's own CancellationToken model.
+    /// Returns false if no running run with this id exists (already
+    /// finished/cancelled, or unknown id).</summary>
+    public bool Cancel(Guid runId)
+    {
+        if (!_runs.TryGetValue(runId, out var session))
+        {
+            return false;
+        }
+
+        if (session.LatestStatus.Stage != StructuredLearningPedagogyStage.Running)
+        {
+            return false;
+        }
+
+        session.CancellationTokenSource.Cancel();
+        return true;
+    }
+
+    /// <summary>Hard gate (2026-11-30 request) — Pedagogy must not start if
+    /// any in-scope Engram (same PedagogyStatus/range filtering Start already
+    /// uses for its progress estimate) has a non-empty source text but zero
+    /// Knowledge Facts. Sections with empty/whitespace Text are excluded
+    /// (they can never have facts and are not a real gap). Throws
+    /// <see cref="MissingKnowledgeFactsException"/> if any are found.</summary>
+    private void EnsureKnowledgeFactsExistOrThrow(Guid documentId, bool forceRegenerateAll, int? fromEngramNumber, int? toEngramNumber)
+    {
+        using var dbContext = _dbContextFactory.CreateDbContext();
+        var orderedSections = dbContext.StructuredLearningDocumentSections
+            .Where(s => s.StructuredLearningDocumentId == documentId && !s.IsRemovedAfterProcessUpdate)
+            .OrderBy(s => s.SortOrder)
+            .Select(s => new
+            {
+                s.StructuredLearningDocumentSectionId,
+                s.SubchapterTitle,
+                s.Text,
+                s.PedagogyStatus,
+                HasFacts = dbContext.StructuredLearningKnowledgeFacts.Any(f => f.EngramId == s.StructuredLearningDocumentSectionId)
+            })
+            .ToList();
+
+        var filtered = forceRegenerateAll
+            ? orderedSections
+            : orderedSections.Where(s => s.PedagogyStatus != StructuredLearningPedagogyStatus.Completed).ToList();
+
+        var positioned = filtered.Select((s, index) => (section: s, position: index + 1)).AsEnumerable();
+
+        if (fromEngramNumber is > 0 || toEngramNumber is > 0)
+        {
+            var from = fromEngramNumber is > 0 ? fromEngramNumber.Value : 1;
+            var to = toEngramNumber is > 0 ? toEngramNumber.Value : filtered.Count;
+            positioned = positioned.Where(x => x.position >= from && x.position <= to);
+        }
+
+        var missing = positioned
+            .Select(x => x.section)
+            .Where(s => !string.IsNullOrWhiteSpace(s.Text) && !s.HasFacts)
+            .ToList();
+
+        if (missing.Count > 0)
+        {
+            throw new MissingKnowledgeFactsException(missing.Count, missing.Select(s => s.SubchapterTitle).ToList());
+        }
+    }
+
     private void ClaimActiveRunSlotOrThrow(Guid runId)
     {
         lock (_activeRunLock)
@@ -92,6 +178,8 @@ public sealed class StructuredLearningPedagogyOrchestrator
         int? fromEngramNumber = null,
         int? toEngramNumber = null)
     {
+        EnsureKnowledgeFactsExistOrThrow(documentId, forceRegenerateAll, fromEngramNumber, toEngramNumber);
+
         var runId = Guid.NewGuid();
         ClaimActiveRunSlotOrThrow(runId);
 
@@ -143,6 +231,7 @@ public sealed class StructuredLearningPedagogyOrchestrator
 
         var session = new RunSession();
         _runs[runId] = session;
+        var cts = session.CancellationTokenSource;
         session.UpdateStatus(StructuredLearningPedagogyRunStatus.Running(runId, documentId, initialDocName, "Starting", initialPendingCount, 0, null, fromEngramNumber, toEngramNumber));
 
         session.BackgroundTask = Task.Run(async () =>
@@ -168,7 +257,7 @@ public sealed class StructuredLearningPedagogyOrchestrator
                     languageCode,
                     (step, completed, total, activeTitles) =>
                         session.UpdateStatus(StructuredLearningPedagogyRunStatus.Running(runId, documentId, documentName, step, total, completed, activeTitles, fromEngramNumber, toEngramNumber)),
-                    CancellationToken.None,
+                    cts.Token,
                     forceRegenerateAll,
                     uploadedImageBytes,
                     uploadedImageContentType,
@@ -179,6 +268,10 @@ public sealed class StructuredLearningPedagogyOrchestrator
                     toEngramNumber: toEngramNumber);
 
                 session.UpdateStatus(StructuredLearningPedagogyRunStatus.Completed(runId, documentId, result));
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                session.UpdateStatus(StructuredLearningPedagogyRunStatus.Failed(runId, documentId, "Cancelado por el usuario."));
             }
             catch (Exception ex)
             {
@@ -207,6 +300,8 @@ public sealed class StructuredLearningPedagogyOrchestrator
     {
         private readonly object _lock = new();
         private StructuredLearningPedagogyRunStatus _latestStatus = null!;
+
+        public CancellationTokenSource CancellationTokenSource { get; } = new();
 
         public Task? BackgroundTask { get; set; }
 

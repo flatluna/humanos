@@ -157,6 +157,7 @@ public sealed class StructuredLearningDocumentEnrollmentService
                 CoverIllustrationId = coverIllustrationId,
                 EnrolledDate = item.EnrolledDate,
                 Language = StructuredLearningLanguageHeuristic.Resolve(document.ConfigSnapshotJson, document.ExecutiveSummary ?? document.DocumentName),
+                IsVideoSourced = !string.IsNullOrWhiteSpace(document.SourceVideoId),
             });
         }
 

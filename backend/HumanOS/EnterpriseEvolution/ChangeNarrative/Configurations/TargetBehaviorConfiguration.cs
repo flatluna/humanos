@@ -38,6 +38,9 @@ public sealed class TargetBehaviorConfiguration : IEntityTypeConfiguration<Targe
             .HasMaxLength(2000)
             .IsRequired();
 
+        builder.Property(x => x.CurrentStateStatement)
+            .HasMaxLength(2000);
+
         builder.Property(x => x.ExpectedOutput)
             .HasMaxLength(1000);
 
@@ -54,6 +57,28 @@ public sealed class TargetBehaviorConfiguration : IEntityTypeConfiguration<Targe
         builder.Property(x => x.RequiredProficiencyLevel);
 
         builder.Property(x => x.ContributorRoleTypeId);
+
+        builder.Property(x => x.Occurrence)
+            .HasMaxLength(20);
+
+        builder.Property(x => x.DimensionTypeCode)
+            .HasMaxLength(30);
+
+        builder.Property(x => x.SoundsLike)
+            .HasMaxLength(1000);
+
+        builder.Property(x => x.TransitionType)
+            .HasMaxLength(20);
+
+        builder.Property(x => x.IsLeftBehind)
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(x => x.ReleaseMilestoneId);
+
+        builder.Property(x => x.RelatedOutcomeMetricId);
+
+        builder.Property(x => x.RelatedEngramSectionId);
 
         builder.Property(x => x.CreatedAtUtc)
             .HasColumnType("datetime2(7)")
@@ -115,6 +140,24 @@ public sealed class TargetBehaviorConfiguration : IEntityTypeConfiguration<Targe
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_TargetBehavior_ContributorRoleType");
 
+        builder.HasOne(x => x.ReleaseMilestone)
+            .WithMany()
+            .HasForeignKey(x => x.ReleaseMilestoneId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_TargetBehavior_ReleaseMilestone");
+
+        builder.HasOne(x => x.RelatedOutcomeMetric)
+            .WithMany()
+            .HasForeignKey(x => x.RelatedOutcomeMetricId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_TargetBehavior_RelatedOutcomeMetric");
+
+        builder.HasOne(x => x.RelatedEngramSection)
+            .WithMany()
+            .HasForeignKey(x => x.RelatedEngramSectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_TargetBehavior_RelatedEngramSection");
+
         builder.HasOne(x => x.CreatedByPerson)
             .WithMany()
             .HasForeignKey(x => x.CreatedByPersonId)
@@ -156,6 +199,15 @@ public sealed class TargetBehaviorConfiguration : IEntityTypeConfiguration<Targe
         builder.HasIndex(x => x.ContributorRoleTypeId)
             .HasDatabaseName("IX_TargetBehavior_ContributorRoleTypeId");
 
+        builder.HasIndex(x => x.ReleaseMilestoneId)
+            .HasDatabaseName("IX_TargetBehavior_ReleaseMilestoneId");
+
+        builder.HasIndex(x => x.RelatedOutcomeMetricId)
+            .HasDatabaseName("IX_TargetBehavior_RelatedOutcomeMetricId");
+
+        builder.HasIndex(x => x.RelatedEngramSectionId)
+            .HasDatabaseName("IX_TargetBehavior_RelatedEngramSectionId");
+
         builder.HasIndex(x => x.CreatedByPersonId)
             .HasDatabaseName("IX_TargetBehavior_CreatedByPersonId");
 
@@ -190,6 +242,24 @@ public sealed class TargetBehaviorConfiguration : IEntityTypeConfiguration<Targe
             table.HasCheckConstraint(
                 "CK_TargetBehavior_RequiredProficiencyLevel_Range",
                 "[RequiredProficiencyLevel] IS NULL OR [RequiredProficiencyLevel] BETWEEN 1 AND 5");
+
+            table.HasCheckConstraint(
+                "CK_TargetBehavior_Occurrence",
+                "[Occurrence] IS NULL OR [Occurrence] IN ('Today', 'Tomorrow', 'Both')");
+
+            table.HasCheckConstraint(
+                "CK_TargetBehavior_TransitionType",
+                "[TransitionType] IS NULL OR [TransitionType] IN ('Evolve', 'Redeploy', 'Emerge')");
+
+            // TransitionType only meaningful for Tomorrow/Both rows
+            table.HasCheckConstraint(
+                "CK_TargetBehavior_TransitionType_Occurrence",
+                "[TransitionType] IS NULL OR [Occurrence] IN ('Tomorrow', 'Both')");
+
+            // IsLeftBehind only meaningful for Today-only rows
+            table.HasCheckConstraint(
+                "CK_TargetBehavior_IsLeftBehind_Occurrence",
+                "[IsLeftBehind] = 0 OR [Occurrence] = 'Today'");
 
             table.HasCheckConstraint(
                 "CK_TargetBehavior_DeletedState",

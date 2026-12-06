@@ -26,6 +26,11 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
             .HasMaxLength(40)
             .IsRequired();
 
+        builder.Property(x => x.CategoryCode)
+            .HasColumnType("varchar(20)")
+            .HasDefaultValue("BUSINESS")
+            .IsRequired();
+
         builder.Property(x => x.OutcomeName)
             .HasMaxLength(200)
             .IsRequired();
@@ -66,6 +71,12 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
         builder.Property(x => x.PopulationDescription)
             .HasMaxLength(1000);
 
+        builder.Property(x => x.MeasurementTiming)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.AdoptionDimensionCode)
+            .HasColumnType("varchar(20)");
+
         builder.Property(x => x.TargetNumericValue)
             .HasColumnType("decimal(19,6)");
 
@@ -91,13 +102,30 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
         builder.Property(x => x.DataOwnerPersonId)
             .IsRequired();
 
+        builder.Property(x => x.MetricOwnerPersonId);
+
+        builder.Property(x => x.ValidationOwnerPersonId);
+
         builder.Property(x => x.IsGuardrail)
             .HasDefaultValue(false)
             .IsRequired();
 
+        builder.Property(x => x.GuardrailMinValue)
+            .HasMaxLength(100);
+
+        builder.Property(x => x.GuardrailMaxValue)
+            .HasMaxLength(100);
+
         builder.Property(x => x.InformationConfidenceTypeId)
             .HasDefaultValue((short)1) // PRELIMINARY
             .IsRequired();
+
+        builder.Property(x => x.ApprovalStatusCode)
+            .HasMaxLength(20)
+            .HasDefaultValue(OutcomeMetricApprovalStatusCode.Draft)
+            .IsRequired();
+
+        builder.Property(x => x.RelatedChangeImpactId);
 
         builder.Property(x => x.CreatedAtUtc)
             .HasColumnType("datetime2(7)")
@@ -159,6 +187,18 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_OutcomeMetric_DataOwnerPerson");
 
+        builder.HasOne(x => x.MetricOwnerPerson)
+            .WithMany()
+            .HasForeignKey(x => x.MetricOwnerPersonId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_OutcomeMetric_MetricOwnerPerson");
+
+        builder.HasOne(x => x.ValidationOwnerPerson)
+            .WithMany()
+            .HasForeignKey(x => x.ValidationOwnerPersonId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_OutcomeMetric_ValidationOwnerPerson");
+
         builder.HasOne(x => x.InformationConfidenceType)
             .WithMany()
             .HasForeignKey(x => x.InformationConfidenceTypeId)
@@ -182,6 +222,12 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
             .HasForeignKey(x => x.DeletedByPersonId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_OutcomeMetric_DeletedByPerson");
+
+        builder.HasOne(x => x.RelatedChangeImpact)
+            .WithMany()
+            .HasForeignKey(x => x.RelatedChangeImpactId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .HasConstraintName("FK_OutcomeMetric_RelatedChangeImpact");
 
         /*
          * Indexes
@@ -215,6 +261,9 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
         builder.HasIndex(x => x.DeletedByPersonId)
             .HasDatabaseName("IX_OutcomeMetric_DeletedByPersonId");
 
+        builder.HasIndex(x => x.RelatedChangeImpactId)
+            .HasDatabaseName("IX_OutcomeMetric_RelatedChangeImpactId");
+
         /*
          * Check constraints
          */
@@ -228,6 +277,18 @@ public sealed class OutcomeMetricConfiguration : IEntityTypeConfiguration<Outcom
             table.HasCheckConstraint(
                 "CK_OutcomeMetric_OutcomeName_NotEmpty",
                 "LEN(TRIM([OutcomeName])) > 0");
+
+            table.HasCheckConstraint(
+                "CK_OutcomeMetric_CategoryCode_Allowed",
+                "[CategoryCode] IN ('BUSINESS', 'ADOPTION')");
+
+            table.HasCheckConstraint(
+                "CK_OutcomeMetric_AdoptionDimensionCode_Allowed",
+                "[AdoptionDimensionCode] IS NULL OR [AdoptionDimensionCode] IN ('SPEED', 'UTILIZATION', 'PROFICIENCY')");
+
+            table.HasCheckConstraint(
+                "CK_OutcomeMetric_ApprovalStatusCode_Allowed",
+                "[ApprovalStatusCode] IN ('DRAFT', 'APPROVED')");
 
             table.HasCheckConstraint(
                 "CK_OutcomeMetric_DirectionCode_Allowed",

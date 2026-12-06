@@ -61,6 +61,11 @@ export const router = createBrowserRouter([
         lazy: () => import('@/features/in-your-role').then((m) => ({ Component: m.InYourRolePage })),
       },
       {
+        path: 'role-communications',
+        lazy: () =>
+          import('@/features/role-communications').then((m) => ({ Component: m.RoleCommunicationsPage })),
+      },
+      {
         path: 'advance-your-knowledge',
         lazy: () => import('@/features/advance-your-knowledge').then((m) => ({ Component: m.AdvanceYourKnowledgePage })),
       },

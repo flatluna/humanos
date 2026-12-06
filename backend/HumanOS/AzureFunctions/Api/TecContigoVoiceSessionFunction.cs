@@ -34,16 +34,16 @@ public sealed class TecContigoVoiceSessionFunction
 {
     private readonly RealtimeVoiceSessionService _voiceSessionService;
     private readonly TecContigoContextBuilder _contextBuilder;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
 
     public TecContigoVoiceSessionFunction(
         RealtimeVoiceSessionService voiceSessionService,
         TecContigoContextBuilder contextBuilder,
-        PerplexitySearchService perplexityService)
+        WebGroundingSearchService webGroundingService)
     {
         _voiceSessionService = voiceSessionService;
         _contextBuilder = contextBuilder;
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
     }
 
     [Function("TecContigoVoiceSession")]
@@ -81,7 +81,7 @@ public sealed class TecContigoVoiceSessionFunction
         var contextBlock = await _contextBuilder.BuildAsync(body.PersonId, cancellationToken);
         var isEnglish = string.Equals(body.LanguageCode, "en", StringComparison.OrdinalIgnoreCase);
         var instructions = TecContigoAgent.BuildVoiceInstructions(contextBlock, body.PersonName, isEnglish);
-        var tools = _perplexityService.IsConfigured ? BuildTools() : null;
+        var tools = _webGroundingService.IsConfigured ? BuildTools() : null;
 
         try
         {

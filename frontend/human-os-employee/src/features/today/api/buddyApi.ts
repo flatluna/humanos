@@ -44,6 +44,17 @@ export async function requestBuddyVoiceSession(personName?: string, languageCode
   return toPascalCaseDeep(data) as BuddyVoiceSessionResponse;
 }
 
+export async function negotiateBuddyVoiceSdp(
+  clientSecret: string,
+  sdp: string,
+): Promise<{ Sdp: string }> {
+  const data = await apiPost<unknown>('/humanos/buddy/voice-session/sdp', {
+    clientSecret,
+    sdp,
+  });
+  return toPascalCaseDeep(data) as { Sdp: string };
+}
+
 /** Backs Buddy's Realtime "search_the_web" tool call (see BuddyVoiceModal's data-channel
  * handler) — the browser can't reach Bing/Azure OpenAI credentials directly, so the actual
  * search runs server-side via BuddyWebSearchFunction/WebGroundingService. */

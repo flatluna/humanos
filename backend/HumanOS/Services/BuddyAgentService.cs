@@ -17,7 +17,7 @@ public sealed class BuddyAgentService
     private readonly CapabilityEnrollmentService _enrollments;
     private readonly StructuredLearningDocumentEnrollmentService _structuredLearningEnrollments;
     private readonly BadgeService _badges;
-    private readonly PerplexitySearchService _web;
+    private readonly WebGroundingSearchService _web;
     private readonly IChatClient? _chatClient;
 
     public BuddyAgentService(
@@ -25,7 +25,7 @@ public sealed class BuddyAgentService
         CapabilityEnrollmentService enrollments,
         StructuredLearningDocumentEnrollmentService structuredLearningEnrollments,
         BadgeService badges,
-        PerplexitySearchService web,
+        WebGroundingSearchService web,
         IConfiguration configuration)
     {
         _db = db;

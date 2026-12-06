@@ -78,7 +78,7 @@ export default function HomePage() {
 
   const filteredStructuredLearningDocuments = useMemo(() => {
     if (activeSubject) return [];
-    let docs = structuredLearningDocuments;
+    let docs = structuredLearningDocuments.filter((document) => !document.SourceVideoId);
     if (activeLanguage) {
       docs = docs.filter((d) => (d.Language ?? 'es') === activeLanguage);
     }

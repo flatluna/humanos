@@ -85,3 +85,31 @@ export async function assistWithOrchestrator<TProposal = NarrativeArchitectPropo
   );
   return data;
 }
+
+export interface NarrativeFieldSnapshotDto {
+  label: string;
+  text: string;
+}
+
+export interface ImprovedNarrativeFieldDto {
+  improvedText: string;
+}
+
+/** Improves ONE narrative field in place (the user's current, possibly unsaved,
+ * text) instead of regenerating the whole narrative — used by the small
+ * "Improve" button next to each Story sub-tab. `otherFields` carries the rest of
+ * the narrative already written by the user (label + text) so the agent keeps
+ * the improved field consistent with the rest of the story. */
+export async function improveNarrativeField(
+  initiativeId: string,
+  fieldLabel: string,
+  currentText: string,
+  language = 'es',
+  otherFields: NarrativeFieldSnapshotDto[] = [],
+): Promise<OrchestratorAssistResultDto<ImprovedNarrativeFieldDto>> {
+  const { data } = await apiClient.post<OrchestratorAssistResultDto<ImprovedNarrativeFieldDto>>(
+    `/enterprise-evolution/initiatives/${initiativeId}/orchestrator/assist`,
+    { step: 'narrative-field', language, fieldLabel, currentText, otherFields },
+  );
+  return data;
+}

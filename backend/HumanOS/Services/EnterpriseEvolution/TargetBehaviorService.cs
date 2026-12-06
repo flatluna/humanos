@@ -2,7 +2,9 @@ using HumanOS.Contracts.EnterpriseEvolution;
 using HumanOS.Data;
 using HumanOS.EnterpriseEvolution.Audit.Models;
 using HumanOS.EnterpriseEvolution.ChangeNarrative.Models;
+using HumanOS.EnterpriseEvolution.ProjectPlanning.Models;
 using HumanOS.EnterpriseEvolution.Transformation.Models;
+using HumanOS.Models.Capabilities.Studio;
 using HumanOS.Models.OrgStructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -83,12 +85,21 @@ public sealed class TargetBehaviorService
             RelatedImpactId = request.RelatedImpactId,
             TriggerStatement = request.TriggerStatement.Trim(),
             BehaviorStatement = request.BehaviorStatement.Trim(),
+            CurrentStateStatement = NullIfBlank(request.CurrentStateStatement),
             ExpectedOutput = NullIfBlank(request.ExpectedOutput),
             StandardStatement = NullIfBlank(request.StandardStatement),
             AntiBehaviorStatement = NullIfBlank(request.AntiBehaviorStatement),
             EvidenceRule = request.EvidenceRule.Trim(),
             RequiredProficiencyLevel = request.RequiredProficiencyLevel,
             ContributorRoleTypeId = request.ContributorRoleTypeId,
+            Occurrence = NullIfBlank(request.Occurrence),
+            DimensionTypeCode = NullIfBlank(request.DimensionTypeCode),
+            SoundsLike = NullIfBlank(request.SoundsLike),
+            TransitionType = NullIfBlank(request.TransitionType),
+            IsLeftBehind = request.IsLeftBehind,
+            ReleaseMilestoneId = request.ReleaseMilestoneId,
+            RelatedOutcomeMetricId = request.RelatedOutcomeMetricId,
+            RelatedEngramSectionId = request.RelatedEngramSectionId,
             CreatedAtUtc = now,
             CreatedByPersonId = actingPersonId,
             UpdatedAtUtc = now,
@@ -145,12 +156,21 @@ public sealed class TargetBehaviorService
         row.RelatedImpactId = request.RelatedImpactId;
         row.TriggerStatement = request.TriggerStatement.Trim();
         row.BehaviorStatement = request.BehaviorStatement.Trim();
+        row.CurrentStateStatement = NullIfBlank(request.CurrentStateStatement);
         row.ExpectedOutput = NullIfBlank(request.ExpectedOutput);
         row.StandardStatement = NullIfBlank(request.StandardStatement);
         row.AntiBehaviorStatement = NullIfBlank(request.AntiBehaviorStatement);
         row.EvidenceRule = request.EvidenceRule.Trim();
         row.RequiredProficiencyLevel = request.RequiredProficiencyLevel;
         row.ContributorRoleTypeId = request.ContributorRoleTypeId;
+        row.Occurrence = NullIfBlank(request.Occurrence);
+        row.DimensionTypeCode = NullIfBlank(request.DimensionTypeCode);
+        row.SoundsLike = NullIfBlank(request.SoundsLike);
+        row.TransitionType = NullIfBlank(request.TransitionType);
+        row.IsLeftBehind = request.IsLeftBehind;
+        row.ReleaseMilestoneId = request.ReleaseMilestoneId;
+        row.RelatedOutcomeMetricId = request.RelatedOutcomeMetricId;
+        row.RelatedEngramSectionId = request.RelatedEngramSectionId;
         row.UpdatedAtUtc = now;
         row.UpdatedByPersonId = actingPersonId;
 
@@ -218,6 +238,15 @@ public sealed class TargetBehaviorService
                     ? _dbContext.Set<JobRole>().Where(j => j.JobRoleId == r.ActorRoleId).Select(j => j.Title).FirstOrDefault()
                     : null,
                 ContributorRoleTypeCode = r.ContributorRoleType != null ? r.ContributorRoleType.Code : null,
+                ReleaseMilestoneName = r.ReleaseMilestoneId != null
+                    ? _dbContext.Set<ProjectMilestone>().Where(m => m.ProjectMilestoneId == r.ReleaseMilestoneId).Select(m => m.Name).FirstOrDefault()
+                    : null,
+                RelatedOutcomeMetricName = r.RelatedOutcomeMetricId != null
+                    ? _dbContext.Set<OutcomeMetric>().Where(o => o.OutcomeMetricId == r.RelatedOutcomeMetricId).Select(o => o.MetricName).FirstOrDefault()
+                    : null,
+                RelatedEngramSectionTitle = r.RelatedEngramSectionId != null
+                    ? _dbContext.Set<StructuredLearningDocumentSection>().Where(s => s.StructuredLearningDocumentSectionId == r.RelatedEngramSectionId).Select(s => s.SubchapterTitle).FirstOrDefault()
+                    : null,
             });
     }
 
@@ -246,6 +275,39 @@ public sealed class TargetBehaviorService
         if (request.RequiredProficiencyLevel is byte level && (level < 1 || level > 5))
         {
             throw new InvalidOperationException("RequiredProficiencyLevel must be between 1 and 5.");
+        }
+
+        var occurrence = NullIfBlank(request.Occurrence);
+        if (occurrence is not null
+            && occurrence != TargetBehaviorOccurrenceType.Today
+            && occurrence != TargetBehaviorOccurrenceType.Tomorrow
+            && occurrence != TargetBehaviorOccurrenceType.Both)
+        {
+            throw new InvalidOperationException("Occurrence must be Today, Tomorrow, or Both.");
+        }
+
+        var transitionType = NullIfBlank(request.TransitionType);
+        if (transitionType is not null
+            && transitionType != TargetBehaviorTransitionType.Evolve
+            && transitionType != TargetBehaviorTransitionType.Redeploy
+            && transitionType != TargetBehaviorTransitionType.Emerge)
+        {
+            throw new InvalidOperationException("TransitionType must be Evolve, Redeploy, or Emerge.");
+        }
+
+        if (transitionType is not null && occurrence == TargetBehaviorOccurrenceType.Today)
+        {
+            throw new InvalidOperationException("TransitionType only applies when Occurrence is Tomorrow or Both.");
+        }
+
+        if (request.IsLeftBehind && occurrence is not null && occurrence != TargetBehaviorOccurrenceType.Today)
+        {
+            throw new InvalidOperationException("IsLeftBehind only applies when Occurrence is Today.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CurrentStateStatement) && occurrence == TargetBehaviorOccurrenceType.Today)
+        {
+            throw new InvalidOperationException("CurrentStateStatement only applies when Occurrence is Tomorrow or Both.");
         }
     }
 
@@ -278,12 +340,21 @@ public sealed class TargetBehaviorService
             row.RelatedImpactId,
             row.TriggerStatement,
             row.BehaviorStatement,
+            row.CurrentStateStatement,
             row.ExpectedOutput,
             row.StandardStatement,
             row.AntiBehaviorStatement,
             row.EvidenceRule,
             row.RequiredProficiencyLevel,
             row.ContributorRoleTypeId,
+            row.Occurrence,
+            row.DimensionTypeCode,
+            row.SoundsLike,
+            row.TransitionType,
+            row.IsLeftBehind,
+            row.ReleaseMilestoneId,
+            row.RelatedOutcomeMetricId,
+            row.RelatedEngramSectionId,
             row.IsDeleted,
         });
     }
@@ -306,6 +377,7 @@ public sealed class TargetBehaviorService
             RelatedImpactStatement = x.RelatedImpactStatement,
             TriggerStatement = r.TriggerStatement,
             BehaviorStatement = r.BehaviorStatement,
+            CurrentStateStatement = r.CurrentStateStatement,
             ExpectedOutput = r.ExpectedOutput,
             StandardStatement = r.StandardStatement,
             AntiBehaviorStatement = r.AntiBehaviorStatement,
@@ -313,6 +385,17 @@ public sealed class TargetBehaviorService
             RequiredProficiencyLevel = r.RequiredProficiencyLevel,
             ContributorRoleTypeId = r.ContributorRoleTypeId,
             ContributorRoleTypeCode = x.ContributorRoleTypeCode,
+            Occurrence = r.Occurrence,
+            DimensionTypeCode = r.DimensionTypeCode,
+            SoundsLike = r.SoundsLike,
+            TransitionType = r.TransitionType,
+            IsLeftBehind = r.IsLeftBehind,
+            ReleaseMilestoneId = r.ReleaseMilestoneId,
+            ReleaseMilestoneName = x.ReleaseMilestoneName,
+            RelatedOutcomeMetricId = r.RelatedOutcomeMetricId,
+            RelatedOutcomeMetricName = x.RelatedOutcomeMetricName,
+            RelatedEngramSectionId = r.RelatedEngramSectionId,
+            RelatedEngramSectionTitle = x.RelatedEngramSectionTitle,
             CreatedAtUtc = r.CreatedAtUtc,
             UpdatedAtUtc = r.UpdatedAtUtc,
         };
@@ -324,5 +407,8 @@ public sealed class TargetBehaviorService
         public string? ActorRoleName { get; init; }
         public string? RelatedImpactStatement { get; init; }
         public string? ContributorRoleTypeCode { get; init; }
+        public string? ReleaseMilestoneName { get; init; }
+        public string? RelatedOutcomeMetricName { get; init; }
+        public string? RelatedEngramSectionTitle { get; init; }
     }
 }

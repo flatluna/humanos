@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, ArrowDown, ChevronDown, ChevronRight, Code2, RefreshCw, X, ListFilter } from 'lucide-react';
+import { Sparkles, ChevronDown, ChevronRight, Code2, RefreshCw, X, ListFilter } from 'lucide-react';
 import {
   getStructuredLearningDocumentEntities,
   getStructuredLearningDocumentConnections,
   getStructuredLearningDocument,
   type StructuredLearningDocumentEntity,
   type StructuredLearningConnection,
-  type StructuredLearningConnectionCategory,
   type StructuredLearningSectionDetail,
   type StructuredLearningDocumentDetail,
   getStructuredLearningKnowledgeFacts,
@@ -17,6 +16,7 @@ import {
   type StructuredLearningKnowledgeFactsResponse,
 } from '../lib/api/structuredLearningApi';
 import { CourseGalaxy3DGraph } from './CourseGalaxy3DGraph';
+import KnowledgeGraphFlow from './KnowledgeGraphFlow';
 
 interface EngramGraph {
   section: StructuredLearningSectionDetail;
@@ -24,27 +24,13 @@ interface EngramGraph {
   connections: StructuredLearningConnection[];
 }
 
-interface TreeEdge {
-  label: string;
-  category: StructuredLearningConnectionCategory;
-  epistemicStatus: StructuredLearningConnection['EpistemicStatus'];
-  target: TreeNodeData;
-}
-
-interface TreeNodeData {
-  entity: StructuredLearningDocumentEntity;
-  edges: TreeEdge[];
-}
-
-const MAX_TREE_DEPTH = 4;
-
 /** Coarse visual "kind" bucket for an EntityType free-text string (2026-08-15
  * UX request — color/shape-code node types instead of a uniform look).
  * Best-effort keyword match since EntityType is free text from the LLM, not
  * a fixed enum — falls back to 'Entity' when nothing matches. */
 type NodeKind = 'Document' | 'Rule' | 'Action' | 'Value' | 'Entity';
 
-function getNodeKind(entityType: string): NodeKind {
+export function getNodeKind(entityType: string): NodeKind {
   const t = entityType.toLowerCase();
   if (/(document|law|regulation|contract|reference|reglament|article|clause|standard|specification|rfc|iso|policy)/.test(t)) return 'Document';
   if (/(rule|norm|constraint|logic|axiom|theorem|condition)/.test(t)) return 'Rule';
@@ -53,7 +39,7 @@ function getNodeKind(entityType: string): NodeKind {
   return 'Entity';
 }
 
-const NODE_KIND_STYLES: Record<NodeKind, string> = {
+export const NODE_KIND_STYLES: Record<NodeKind, string> = {
   Document: 'border-sky-400/50 bg-sky-500/10 text-sky-100',
   Rule: 'border-violet-400/50 bg-violet-500/10 text-violet-100',
   Action: 'border-emerald-400/50 bg-emerald-500/10 text-emerald-100',
@@ -63,84 +49,8 @@ const NODE_KIND_STYLES: Record<NodeKind, string> = {
 
 /** Secondary/lower-confidence relations (2026-08-15 UX request) — hidden by
  * default to reduce visual clutter; a toggle reveals them per Engram. */
-function isSecondaryEdge(status: StructuredLearningConnection['EpistemicStatus']): boolean {
+export function isSecondaryEdge(status: StructuredLearningConnection['EpistemicStatus']): boolean {
   return status === 'inferred' || status === 'referenced' || status === 'hypothetical' || status === 'attributed';
-}
-
-/** Turns the flat entities/connections lists of one Engram into one or more
- * root-down trees (root = an entity nothing points TO), so the graph can be
- * rendered as Nodo => vértice => Nodo like the reference diagram, instead of
- * a flat chip/row list (2026-08-14 UX request). Cuts off at MAX_TREE_DEPTH
- * and skips already-visited entities to stay safe against cycles. */
-function buildEngramTrees(entities: StructuredLearningDocumentEntity[], connections: StructuredLearningConnection[], rootEntityName: string | null | undefined, showSecondary: boolean): { trees: TreeNodeData[]; orphanIds: Set<string> } {
-  const entityById = new Map(entities.map((e) => [e.EntityId, e]));
-  const visibleConnections = showSecondary ? connections : connections.filter((c) => !isSecondaryEdge(c.EpistemicStatus));
-  const targetIds = new Set(visibleConnections.map((c) => c.TargetEntityId));
-
-  // Prefer the hub the model itself picked (RootEntityName, chosen alongside the
-  // connections themselves) over the "nothing points to me" heuristic below —
-  // the model reasons about which concept the whole section actually centers on,
-  // rather than us guessing from degree count (2026-08-15 UX request).
-  const modelRoot = rootEntityName
-    ? entities.find((e) => e.CanonicalName.toLowerCase() === rootEntityName.toLowerCase())
-    : undefined;
-  const rootIds = modelRoot
-    ? [modelRoot.EntityId, ...entities.filter((e) => !targetIds.has(e.EntityId) && e.EntityId !== modelRoot.EntityId).map((e) => e.EntityId)]
-    : entities.filter((e) => !targetIds.has(e.EntityId)).map((e) => e.EntityId);
-
-  const visited = new Set<string>();
-  const buildNode = (entityId: string, depth: number): TreeNodeData | null => {
-    const entity = entityById.get(entityId);
-    if (!entity || visited.has(entityId)) return null;
-    visited.add(entityId);
-    const edges: TreeEdge[] = depth >= MAX_TREE_DEPTH
-      ? []
-      : visibleConnections
-          .filter((c) => c.SourceEntityId === entityId)
-          .map((c) => {
-            const target = buildNode(c.TargetEntityId, depth + 1);
-            return target ? { label: c.RelationshipLabel, category: c.RelationshipCategory, epistemicStatus: c.EpistemicStatus, target } : null;
-          })
-          .filter((e): e is TreeEdge => e !== null);
-    return { entity, edges };
-  };
-
-  const trees = rootIds
-    .map((id) => buildNode(id, 0))
-    .filter((n): n is TreeNodeData => n !== null);
-
-  const inTreeIds = new Set(entities.map((e) => e.EntityId).filter((id) => visited.has(id)));
-  const orphanIds = new Set(entities.map((e) => e.EntityId).filter((id) => !inTreeIds.has(id)));
-  return { trees, orphanIds };
-}
-
-function TreeNode({ node, large = false }: { node: TreeNodeData; large?: boolean }) {
-  const kind = getNodeKind(node.entity.EntityType);
-  return (
-    <div className="flex flex-col items-center">
-      <div className={`rounded-lg border text-center shadow-sm ${NODE_KIND_STYLES[kind]} ${large ? 'px-5 py-3 text-base' : 'px-3 py-1.5 text-xs'}`}>
-        <div className="font-medium">{node.entity.CanonicalName}</div>
-        <div className={`opacity-70 ${large ? 'text-xs' : 'text-[10px]'}`}>{node.entity.EntityType}</div>
-        {node.entity.OntologicalClass && (
-          <div className={`italic opacity-60 ${large ? 'text-[11px]' : 'text-[9px]'}`}>Class: {node.entity.OntologicalClass}</div>
-        )}
-      </div>
-
-      {node.edges.length > 0 && (
-        <div className={`relative mt-1 flex items-start border-t border-slate-600/60 ${large ? 'gap-10 pt-4' : 'gap-6 pt-3'}`}>
-          {node.edges.map((edge, i) => (
-            <div key={i} className="flex flex-col items-center">
-              <span className={`mb-0.5 whitespace-nowrap ${large ? 'text-sm' : 'text-[10px]'} ${isSecondaryEdge(edge.epistemicStatus) ? 'italic text-slate-500' : 'text-amber-400'}`}>
-                {edge.label}
-              </span>
-              <ArrowDown className={`mb-1 shrink-0 ${large ? 'h-5 w-5' : 'h-3 w-3'} ${isSecondaryEdge(edge.epistemicStatus) ? 'text-slate-600' : 'text-slate-500'}`} />
-              <TreeNode node={edge.target} large={large} />
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function KnowledgeFactsPanel({
@@ -661,60 +571,24 @@ export default function KnowledgeGraphSection({ documentId, sectionId, initialVi
 
                   {(showGraphBySection[section.StructuredLearningDocumentSectionId] ?? true) && (() => {
                     const showSecondary = showSecondaryBySection[section.StructuredLearningDocumentSectionId] ?? false;
-                    const { trees, orphanIds } = buildEngramTrees(entities, connections, section.KnowledgeGraphRootEntityName, showSecondary);
-                    const orphans = entities.filter((e) => orphanIds.has(e.EntityId));
                     const isFullscreen = fullscreenGraphSectionId === section.StructuredLearningDocumentSectionId;
-
-                    const renderTrees = (large: boolean) => (
-                      <>
-                        {trees.length > 0 && (
-                          <div className="flex flex-col items-center">
-                            {/* Engram title as the visual root (2026-08-15) — more reliable than
-                             * relying on the model having captured the section's own subject as an
-                             * entity (e.g. "Artículo 1o.-A BIS" for a legal article); always
-                             * available, always makes the tree make sense as a whole. */}
-                            <div className={`rounded-xl border-2 border-amber-400/60 bg-amber-500/15 text-center font-bold text-amber-200 shadow-md ${large ? 'px-8 py-4 text-xl' : 'px-5 py-3 text-base'}`}>
-                              {section.SubchapterTitle || section.ChapterTitle}
-                            </div>
-                            {/* Fan each top-level tree out from the title with its own connector
-                             * (same visual language as TreeNode's own edges below), instead of a
-                             * single generic line above a floating row — makes it explicit that
-                             * every tree hangs directly off the engram title, none are orphaned. */}
-                            <div className={`relative mt-1 flex flex-wrap items-start justify-center overflow-x-auto border-t border-amber-400/40 pt-3 ${large ? 'gap-14' : 'gap-8'}`}>
-                              {trees.map((tree) => (
-                                <div key={tree.entity.EntityId} className="flex flex-col items-center">
-                                  <ArrowDown className={`mb-1 shrink-0 text-amber-400/70 ${large ? 'h-5 w-5' : 'h-3 w-3'}`} />
-                                  <TreeNode node={tree} large={large} />
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {orphans.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {orphans.map((entity) => (
-                              <span
-                                key={entity.EntityId}
-                                className={`rounded-full border border-white/10 bg-white/[0.03] text-slate-300 ${large ? 'px-3.5 py-1.5 text-sm' : 'px-2.5 py-1 text-xs'}`}
-                                title={entity.Description ?? undefined}
-                              >
-                                {entity.CanonicalName}
-                                <span className={`ml-1.5 text-slate-500 ${large ? 'text-xs' : 'text-[10px]'}`}>{entity.EntityType}</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    );
+                    const graphTitle = section.SubchapterTitle || section.ChapterTitle;
 
                     return (
                       <>
-                        {renderTrees(false)}
+                        <KnowledgeGraphFlow
+                          title={graphTitle}
+                          entities={entities}
+                          connections={connections}
+                          rootEntityName={section.KnowledgeGraphRootEntityName}
+                          showSecondary={showSecondary}
+                          large={false}
+                          height={420}
+                        />
                         {isFullscreen && (
                           <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 p-6">
                             <div className="mb-4 flex shrink-0 items-center justify-between">
-                              <h4 className="text-lg font-semibold text-white">{section.SubchapterTitle || section.ChapterTitle}</h4>
+                              <h4 className="text-lg font-semibold text-white">{graphTitle}</h4>
                               <button
                                 type="button"
                                 onClick={() => setFullscreenGraphSectionId(null)}
@@ -723,8 +597,16 @@ export default function KnowledgeGraphSection({ documentId, sectionId, initialVi
                                 Cerrar
                               </button>
                             </div>
-                            <div className="flex-1 overflow-auto">
-                              <div className="mx-auto w-max py-4">{renderTrees(true)}</div>
+                            <div className="min-h-0 flex-1">
+                              <KnowledgeGraphFlow
+                                title={graphTitle}
+                                entities={entities}
+                                connections={connections}
+                                rootEntityName={section.KnowledgeGraphRootEntityName}
+                                showSecondary={showSecondary}
+                                large
+                                height="100%"
+                              />
                             </div>
                           </div>
                         )}

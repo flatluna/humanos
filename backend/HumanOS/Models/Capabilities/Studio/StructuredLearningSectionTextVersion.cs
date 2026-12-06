@@ -32,5 +32,10 @@ public sealed class StructuredLearningSectionTextVersion
     /// extraction).</summary>
     public string? Instruction { get; set; }
 
+    /// <summary>Email of the reviewer who made this edit (2026-11-19 —
+    /// unified audit trail). Null for VersionNumber 0 (nobody "edited" it)
+    /// and for rows created before this field existed.</summary>
+    public string? EditedByEmail { get; set; }
+
     public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
 }

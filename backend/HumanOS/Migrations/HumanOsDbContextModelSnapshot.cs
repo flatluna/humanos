@@ -175,6 +175,309 @@ namespace HumanOS.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityEngram", b =>
+                {
+                    b.Property<Guid>("CapabilityEngramId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("InitiativeCapabilityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RelationshipPurpose")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid>("StructuredLearningDocumentSectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CapabilityEngramId")
+                        .HasName("PK_CapabilityEngram");
+
+                    b.HasIndex("CreatedByPersonId");
+
+                    b.HasIndex("StructuredLearningDocumentSectionId")
+                        .HasDatabaseName("IX_CapabilityEngram_SectionId");
+
+                    b.HasIndex("InitiativeCapabilityId", "StructuredLearningDocumentSectionId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CapabilityEngram");
+
+                    b.ToTable("CapabilityEngram", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityExpectedAction", b =>
+                {
+                    b.Property<Guid>("CapabilityExpectedActionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("InitiativeCapabilityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TargetBehaviorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CapabilityExpectedActionId")
+                        .HasName("PK_CapabilityExpectedAction");
+
+                    b.HasIndex("CreatedByPersonId");
+
+                    b.HasIndex("TargetBehaviorId")
+                        .HasDatabaseName("IX_CapabilityExpectedAction_TargetBehaviorId");
+
+                    b.HasIndex("InitiativeCapabilityId", "TargetBehaviorId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CapabilityExpectedAction");
+
+                    b.ToTable("CapabilityExpectedAction", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability", b =>
+                {
+                    b.Property<Guid>("InitiativeCapabilityId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime?>("ArchivedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ArchivedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<Guid>("InitiativeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Draft");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("InitiativeCapabilityId")
+                        .HasName("PK_InitiativeCapability");
+
+                    b.HasIndex("ArchivedByPersonId");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_InitiativeCapability_CreatedByPersonId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_InitiativeCapability_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_InitiativeCapability_UpdatedByPersonId");
+
+                    b.HasIndex("InitiativeId", "Status")
+                        .HasDatabaseName("IX_InitiativeCapability_Initiative_Status");
+
+                    b.ToTable("InitiativeCapability", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_InitiativeCapability_ArchivedState", "([Status] = 'Archived' AND [ArchivedAtUtc] IS NOT NULL AND [ArchivedByPersonId] IS NOT NULL) OR ([Status] <> 'Archived' AND [ArchivedAtUtc] IS NULL AND [ArchivedByPersonId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_InitiativeCapability_Description", "LEN(TRIM([Description])) > 0");
+
+                            t.HasCheckConstraint("CK_InitiativeCapability_Name", "LEN(TRIM([Name])) > 0");
+
+                            t.HasCheckConstraint("CK_InitiativeCapability_Status", "[Status] IN ('Draft', 'Active', 'Archived')");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.AdoptionPlan", b =>
+                {
+                    b.Property<Guid>("AdoptionPlanId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<Guid?>("AdoptionMetricId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("NarrativeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("PlannedBarrierSource")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("PlannedCapabilitySignal")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("PlannedMotivationSignal")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ReadinessStatusCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("incomplete");
+
+                    b.Property<Guid?>("ResponseOwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ResponseOwnerRoleCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SupportSummary")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("SupportTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("TargetBehaviorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("AdoptionPlanId")
+                        .HasName("PK_AdoptionPlan");
+
+                    b.HasIndex("AdoptionMetricId")
+                        .HasDatabaseName("IX_AdoptionPlan_AdoptionMetricId");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_AdoptionPlan_CreatedByPersonId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_AdoptionPlan_DeletedByPersonId");
+
+                    b.HasIndex("NarrativeVersionId")
+                        .HasDatabaseName("IX_AdoptionPlan_NarrativeVersionId");
+
+                    b.HasIndex("ResponseOwnerPersonId")
+                        .HasDatabaseName("IX_AdoptionPlan_ResponseOwnerPersonId");
+
+                    b.HasIndex("TargetBehaviorId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AdoptionPlan_TargetBehaviorId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_AdoptionPlan_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_AdoptionPlan_UpdatedByPersonId");
+
+                    b.ToTable("AdoptionPlan", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_AdoptionPlan_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AdoptionPlan_ReadinessStatusCode_NotEmpty", "LEN(TRIM([ReadinessStatusCode])) > 0");
+
+                            t.HasCheckConstraint("CK_AdoptionPlan_SupportTypeCode_NotEmpty", "LEN(TRIM([SupportTypeCode])) > 0");
+                        });
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.BaselineStatusType", b =>
                 {
                     b.Property<short>("TypeId")
@@ -276,6 +579,100 @@ namespace HumanOS.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeCultureContext", b =>
+                {
+                    b.Property<Guid>("ChangeCultureContextId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("ChangeImpactSummary")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CulturePrincipleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Influence")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("NarrativeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ChangeCultureContextId")
+                        .HasName("PK_ChangeCultureContext");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_ChangeCultureContext_CreatedByPersonId");
+
+                    b.HasIndex("CulturePrincipleId")
+                        .HasDatabaseName("IX_ChangeCultureContext_CulturePrincipleId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_ChangeCultureContext_DeletedByPersonId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ChangeCultureContext_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_ChangeCultureContext_UpdatedByPersonId");
+
+                    b.HasIndex("NarrativeVersionId", "CulturePrincipleId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ChangeCultureContext_NarrativeVersion_CulturePrinciple");
+
+                    b.ToTable("ChangeCultureContext", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ChangeCultureContext_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ChangeCultureContext_Influence", "[Influence] IN ('Enabler', 'Friction', 'Both')");
+                        });
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecision", b =>
                 {
                     b.Property<Guid>("ChangeDecisionId")
@@ -315,11 +712,10 @@ namespace HumanOS.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("DecisionReason")
-                        .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
-                    b.Property<short>("DecisionTypeId")
+                    b.Property<short?>("DecisionTypeId")
                         .HasColumnType("smallint");
 
                     b.Property<DateTime?>("DeletedAtUtc")
@@ -333,8 +729,20 @@ namespace HumanOS.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsDraft")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("NarrativeVersionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReadinessStatusAtDecisionCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<bool?>("ResubmissionAllowed")
+                        .HasColumnType("bit");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -388,11 +796,96 @@ namespace HumanOS.Migrations
 
                     b.ToTable("ChangeDecision", "cm", t =>
                         {
-                            t.HasCheckConstraint("CK_ChangeDecision_Conditions_RequiredForConditionalApprove", "[DecisionTypeId] <> 2 OR ([Conditions] IS NOT NULL AND LEN(TRIM([Conditions])) > 0)");
+                            t.HasCheckConstraint("CK_ChangeDecision_Conditions_RequiredForConditionalApprove", "[IsDraft] = 1 OR [DecisionTypeId] <> 2 OR ([Conditions] IS NOT NULL AND LEN(TRIM([Conditions])) > 0)");
 
-                            t.HasCheckConstraint("CK_ChangeDecision_DecisionReason_NotEmpty", "LEN(TRIM([DecisionReason])) > 0");
+                            t.HasCheckConstraint("CK_ChangeDecision_DecisionReason_NotEmpty", "[IsDraft] = 1 OR ([DecisionReason] IS NOT NULL AND LEN(TRIM([DecisionReason])) > 0)");
+
+                            t.HasCheckConstraint("CK_ChangeDecision_DecisionType_RequiredWhenRecorded", "[IsDraft] = 1 OR [DecisionTypeId] IS NOT NULL");
 
                             t.HasCheckConstraint("CK_ChangeDecision_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecisionItem", b =>
+                {
+                    b.Property<Guid>("ChangeDecisionItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<Guid?>("AssignedOwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChangeDecisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("DueAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<string>("ItemTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("ResolutionNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ResolutionRequirementCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SourceStepCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StatusCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("OPEN");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("ChangeDecisionItemId")
+                        .HasName("PK_ChangeDecisionItem");
+
+                    b.HasIndex("AssignedOwnerPersonId")
+                        .HasDatabaseName("IX_ChangeDecisionItem_AssignedOwnerPersonId");
+
+                    b.HasIndex("ChangeDecisionId")
+                        .HasDatabaseName("IX_ChangeDecisionItem_ChangeDecisionId");
+
+                    b.ToTable("ChangeDecisionItem", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ChangeDecisionItem_ResolutionRequirement", "[ResolutionRequirementCode] IS NULL OR [ResolutionRequirementCode] IN ('BEFORE_ACTIVATION', 'BEFORE_MEASUREMENT', 'BY_DATE', 'BEFORE_NEXT_REVIEW')");
+
+                            t.HasCheckConstraint("CK_ChangeDecisionItem_Status", "[StatusCode] IN ('OPEN', 'RESOLVED', 'WAIVED', 'CANCELED')");
+
+                            t.HasCheckConstraint("CK_ChangeDecisionItem_Type", "[ItemTypeCode] IN ('CONDITION', 'REQUESTED_CHANGE')");
                         });
                 });
 
@@ -564,6 +1057,13 @@ namespace HumanOS.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("Accepted");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -619,6 +1119,113 @@ namespace HumanOS.Migrations
                             t.HasCheckConstraint("CK_ChangeImpact_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ChangeImpact_ImpactStatement_NotEmpty", "LEN(TRIM([ImpactStatement])) > 0");
+
+                            t.HasCheckConstraint("CK_ChangeImpact_ReviewStatus", "[ReviewStatus] IN ('Proposed', 'Accepted', 'Rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeItem", b =>
+                {
+                    b.Property<Guid>("ChangeItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("ChangeTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("CorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("NarrativeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReasonStatement")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("StatusCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("DRAFT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ChangeItemId")
+                        .HasName("PK_ChangeItem");
+
+                    b.HasIndex("ChangeTypeCode")
+                        .HasDatabaseName("IX_ChangeItem_ChangeTypeCode");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_ChangeItem_CreatedByPersonId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_ChangeItem_DeletedByPersonId");
+
+                    b.HasIndex("NarrativeVersionId")
+                        .HasDatabaseName("IX_ChangeItem_NarrativeVersionId");
+
+                    b.HasIndex("StatusCode")
+                        .HasDatabaseName("IX_ChangeItem_StatusCode");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ChangeItem_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_ChangeItem_UpdatedByPersonId");
+
+                    b.ToTable("ChangeItem", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ChangeItem_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ChangeItem_ReasonStatement_NotEmpty", "LEN(TRIM([ReasonStatement])) > 0");
+
+                            t.HasCheckConstraint("CK_ChangeItem_Title_NotEmpty", "LEN(TRIM([Title])) > 0");
                         });
                 });
 
@@ -1018,6 +1625,9 @@ namespace HumanOS.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasDefaultValueSql("NEWSEQUENTIALID()");
 
+                    b.Property<Guid?>("ChangeItemId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<short?>("ChangeTypeId")
                         .HasColumnType("smallint");
 
@@ -1034,6 +1644,10 @@ namespace HumanOS.Migrations
 
                     b.Property<Guid>("CreatedByPersonId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CurrentStateStatement")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("datetime2");
@@ -1089,6 +1703,9 @@ namespace HumanOS.Migrations
 
                     b.HasKey("ChangeScopeId")
                         .HasName("PK_ChangeScope");
+
+                    b.HasIndex("ChangeItemId")
+                        .HasDatabaseName("IX_ChangeScope_ChangeItemId");
 
                     b.HasIndex("ChangeTypeId")
                         .HasDatabaseName("IX_ChangeScope_ChangeTypeId");
@@ -1481,6 +2098,116 @@ namespace HumanOS.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.MetricEvidencePlan", b =>
+                {
+                    b.Property<Guid>("MetricEvidencePlanId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("CollectionMethodCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("CollectionMethodNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ExpectedEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("NarrativeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OutcomeMetricId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReadinessNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ReadinessStatusCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("needs_setup");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("MetricEvidencePlanId")
+                        .HasName("PK_MetricEvidencePlan");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_MetricEvidencePlan_CreatedByPersonId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_MetricEvidencePlan_DeletedByPersonId");
+
+                    b.HasIndex("NarrativeVersionId")
+                        .HasDatabaseName("IX_MetricEvidencePlan_NarrativeVersionId");
+
+                    b.HasIndex("OutcomeMetricId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_MetricEvidencePlan_OutcomeMetricId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_MetricEvidencePlan_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_MetricEvidencePlan_UpdatedByPersonId");
+
+                    b.ToTable("MetricEvidencePlan", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_MetricEvidencePlan_CollectionMethodCode_NotEmpty", "LEN(TRIM([CollectionMethodCode])) > 0");
+
+                            t.HasCheckConstraint("CK_MetricEvidencePlan_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_MetricEvidencePlan_ReadinessStatusCode_NotEmpty", "LEN(TRIM([ReadinessStatusCode])) > 0");
+                        });
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.OutcomeMetric", b =>
                 {
                     b.Property<Guid>("OutcomeMetricId")
@@ -1488,9 +2215,19 @@ namespace HumanOS.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasDefaultValueSql("NEWSEQUENTIALID()");
 
+                    b.Property<string>("AdoptionDimensionCode")
+                        .HasColumnType("varchar(20)");
+
                     b.Property<string>("AggregationCode")
                         .IsRequired()
                         .HasColumnType("varchar(30)");
+
+                    b.Property<string>("ApprovalStatusCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("DRAFT");
 
                     b.Property<decimal?>("BaselineNumericValue")
                         .HasColumnType("decimal(19,6)");
@@ -1507,6 +2244,12 @@ namespace HumanOS.Migrations
                     b.Property<string>("BaselineTextValue")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("CategoryCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("BUSINESS");
 
                     b.Property<Guid>("CorrelationId")
                         .ValueGeneratedOnAdd()
@@ -1543,6 +2286,14 @@ namespace HumanOS.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(30)");
 
+                    b.Property<string>("GuardrailMaxValue")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("GuardrailMinValue")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<short>("InformationConfidenceTypeId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("smallint")
@@ -1558,10 +2309,17 @@ namespace HumanOS.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<string>("MeasurementTiming")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("MetricName")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("MetricOwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("NarrativeVersionId")
                         .HasColumnType("uniqueidentifier");
@@ -1584,6 +2342,9 @@ namespace HumanOS.Migrations
                     b.Property<string>("PopulationDescription")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("RelatedChangeImpactId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -1624,6 +2385,9 @@ namespace HumanOS.Migrations
                     b.Property<Guid>("UpdatedByPersonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ValidationOwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("OutcomeMetricId")
                         .HasName("PK_OutcomeMetric");
 
@@ -1642,6 +2406,11 @@ namespace HumanOS.Migrations
                     b.HasIndex("InformationConfidenceTypeId")
                         .HasDatabaseName("IX_OutcomeMetric_InformationConfidenceTypeId");
 
+                    b.HasIndex("MetricOwnerPersonId");
+
+                    b.HasIndex("RelatedChangeImpactId")
+                        .HasDatabaseName("IX_OutcomeMetric_RelatedChangeImpactId");
+
                     b.HasIndex("SourceSystemTypeId")
                         .HasDatabaseName("IX_OutcomeMetric_SourceSystemTypeId");
 
@@ -1651,15 +2420,23 @@ namespace HumanOS.Migrations
                     b.HasIndex("UpdatedByPersonId")
                         .HasDatabaseName("IX_OutcomeMetric_UpdatedByPersonId");
 
+                    b.HasIndex("ValidationOwnerPersonId");
+
                     b.HasIndex("NarrativeVersionId", "OutcomeCode")
                         .IsUnique()
                         .HasDatabaseName("UX_OutcomeMetric_NarrativeVersion_OutcomeCode");
 
                     b.ToTable("OutcomeMetric", "cm", t =>
                         {
+                            t.HasCheckConstraint("CK_OutcomeMetric_AdoptionDimensionCode_Allowed", "[AdoptionDimensionCode] IS NULL OR [AdoptionDimensionCode] IN ('SPEED', 'UTILIZATION', 'PROFICIENCY')");
+
                             t.HasCheckConstraint("CK_OutcomeMetric_AggregationCode_Allowed", "[AggregationCode] IN ('AVG', 'MEDIAN', 'SUM', 'RATE', 'PERCENTILE', 'OTHER')");
 
+                            t.HasCheckConstraint("CK_OutcomeMetric_ApprovalStatusCode_Allowed", "[ApprovalStatusCode] IN ('DRAFT', 'APPROVED')");
+
                             t.HasCheckConstraint("CK_OutcomeMetric_BaselinePeriod_Order", "[BaselinePeriodStart] IS NULL OR [BaselinePeriodEnd] IS NULL OR [BaselinePeriodEnd] >= [BaselinePeriodStart]");
+
+                            t.HasCheckConstraint("CK_OutcomeMetric_CategoryCode_Allowed", "[CategoryCode] IN ('BUSINESS', 'ADOPTION')");
 
                             t.HasCheckConstraint("CK_OutcomeMetric_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
 
@@ -1992,11 +2769,19 @@ namespace HumanOS.Migrations
                     b.Property<Guid>("CreatedByPersonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("CurrentStateStatement")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("datetime2(7)");
 
                     b.Property<Guid?>("DeletedByPersonId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DimensionTypeCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
 
                     b.Property<string>("EvidenceRule")
                         .IsRequired()
@@ -2012,10 +2797,28 @@ namespace HumanOS.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsLeftBehind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("NarrativeVersionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Occurrence")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("RelatedEngramSectionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("RelatedImpactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("RelatedOutcomeMetricId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ReleaseMilestoneId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<byte?>("RequiredProficiencyLevel")
@@ -2027,12 +2830,20 @@ namespace HumanOS.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.Property<string>("SoundsLike")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("StandardStatement")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TransitionType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("TriggerStatement")
                         .IsRequired()
@@ -2062,8 +2873,17 @@ namespace HumanOS.Migrations
                     b.HasIndex("DeletedByPersonId")
                         .HasDatabaseName("IX_TargetBehavior_DeletedByPersonId");
 
+                    b.HasIndex("RelatedEngramSectionId")
+                        .HasDatabaseName("IX_TargetBehavior_RelatedEngramSectionId");
+
                     b.HasIndex("RelatedImpactId")
                         .HasDatabaseName("IX_TargetBehavior_RelatedImpactId");
+
+                    b.HasIndex("RelatedOutcomeMetricId")
+                        .HasDatabaseName("IX_TargetBehavior_RelatedOutcomeMetricId");
+
+                    b.HasIndex("ReleaseMilestoneId")
+                        .HasDatabaseName("IX_TargetBehavior_ReleaseMilestoneId");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_TargetBehavior_TenantId");
@@ -2085,10 +2905,220 @@ namespace HumanOS.Migrations
 
                             t.HasCheckConstraint("CK_TargetBehavior_EvidenceRule_NotEmpty", "LEN(TRIM([EvidenceRule])) > 0");
 
+                            t.HasCheckConstraint("CK_TargetBehavior_IsLeftBehind_Occurrence", "[IsLeftBehind] = 0 OR [Occurrence] = 'Today'");
+
+                            t.HasCheckConstraint("CK_TargetBehavior_Occurrence", "[Occurrence] IS NULL OR [Occurrence] IN ('Today', 'Tomorrow', 'Both')");
+
                             t.HasCheckConstraint("CK_TargetBehavior_RequiredProficiencyLevel_Range", "[RequiredProficiencyLevel] IS NULL OR [RequiredProficiencyLevel] BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_TargetBehavior_TransitionType", "[TransitionType] IS NULL OR [TransitionType] IN ('Evolve', 'Redeploy', 'Emerge')");
+
+                            t.HasCheckConstraint("CK_TargetBehavior_TransitionType_Occurrence", "[TransitionType] IS NULL OR [Occurrence] IN ('Tomorrow', 'Both')");
 
                             t.HasCheckConstraint("CK_TargetBehavior_TriggerStatement_NotEmpty", "LEN(TRIM([TriggerStatement])) > 0");
                         });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.CommunicationClarificationRequest", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<Guid>("CommunicationAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("CompletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ManagerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OptionalQuestion")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("CommunicationAssignmentId");
+
+                    b.HasIndex("CompletedByPersonId");
+
+                    b.HasIndex("PersonId");
+
+                    b.HasIndex("ManagerId", "Status");
+
+                    b.ToTable("CommunicationClarificationRequest", "cm");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment", b =>
+                {
+                    b.Property<Guid>("CommunicationAssignmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime?>("AcknowledgedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<int?>("AcknowledgedRoleCardVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CancellationReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("CancelledByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CommunicationVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("DeliveryChannel")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("InitiativeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ManagerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ManagerMessage")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("OpenedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("PreparedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid>("PreparedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoleCardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RoleCardVersion")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("SentByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTime?>("SupersededAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("CommunicationAssignmentId")
+                        .HasName("PK_RoleCommunicationAssignment");
+
+                    b.HasIndex("CancelledByPersonId");
+
+                    b.HasIndex("ManagerId")
+                        .HasDatabaseName("IX_RoleCommunicationAssignment_Manager");
+
+                    b.HasIndex("PreparedByPersonId");
+
+                    b.HasIndex("RoleCardId");
+
+                    b.HasIndex("RoleId");
+
+                    b.HasIndex("SentByPersonId");
+
+                    b.HasIndex("InitiativeId", "Status")
+                        .HasDatabaseName("IX_RoleCommunicationAssignment_Initiative_Status");
+
+                    b.HasIndex("PersonId", "Status")
+                        .HasDatabaseName("IX_RoleCommunicationAssignment_Person_Status");
+
+                    b.HasIndex("InitiativeId", "PersonId", "RoleId", "RoleCardId", "RoleCardVersion")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RoleCommunicationAssignment_ActiveVersion")
+                        .HasFilter("[Status] <> 'Superseded' AND [Status] <> 'Cancelled'");
+
+                    b.ToTable("RoleCommunicationAssignment", "cm");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CommunicationAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("EventAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Metadata")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("CommunicationAssignmentId", "EventAtUtc");
+
+                    b.ToTable("RoleCommunicationEvent", "cm");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Culture.Models.CulturePrinciple", b =>
@@ -2292,7 +3322,7 @@ namespace HumanOS.Migrations
                         {
                             t.HasCheckConstraint("CK_CulturePrincipleBehavior_BehaviorCode_NotEmpty", "LEN(TRIM([BehaviorCode])) > 0");
 
-                            t.HasCheckConstraint("CK_CulturePrincipleBehavior_BehaviorType", "[BehaviorType] IN ('ExpectedBehavior', 'BehaviorToAvoid', 'LeadershipExpectation', 'EmployeeExpectation', 'AITransformationImplication')");
+                            t.HasCheckConstraint("CK_CulturePrincipleBehavior_BehaviorType", "[BehaviorType] IN ('ExpectedBehavior', 'BehaviorToAvoid', 'LeadershipExpectation', 'EmployeeExpectation', 'AITransformationImplication', 'LeadershipBehavior', 'AIImplication')");
 
                             t.HasCheckConstraint("CK_CulturePrincipleBehavior_DescriptionEn_NotEmpty", "LEN(TRIM([DescriptionEn])) > 0");
 
@@ -2588,6 +3618,1306 @@ namespace HumanOS.Migrations
                             Name = "Other",
                             SortOrder = (short)8
                         });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationQuestionnaire", b =>
+                {
+                    b.Property<Guid>("QuestionnaireId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ApprovedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContextJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid>("GeneratedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("InitiativeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LanguageCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("QuestionnaireJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("RoleCardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RoleCardVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("TemplateVersion")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("QuestionnaireId");
+
+                    b.HasIndex("ApprovedByPersonId");
+
+                    b.HasIndex("GeneratedByPersonId");
+
+                    b.HasIndex("InitiativeId", "Status");
+
+                    b.HasIndex("RoleCardId", "RoleCardVersion", "TemplateVersion", "LanguageCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RoleMotivationQuestionnaire_Version");
+
+                    b.ToTable("RoleMotivationQuestionnaire", "cm");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationResponse", b =>
+                {
+                    b.Property<Guid>("ResponseId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("AnswersJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("CommunicationAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<bool>("OptedIn")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("QuestionnaireId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("ResponseId");
+
+                    b.HasIndex("PersonId", "Status");
+
+                    b.HasIndex("QuestionnaireId", "CommunicationAssignmentId", "PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RoleMotivationResponse_Person");
+
+                    b.ToTable("RoleMotivationResponse", "cm");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", b =>
+                {
+                    b.Property<Guid>("RoleCardId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime?>("AiDraftGeneratedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("AiDraftGeneratedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AiDraftJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("JobRoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("NarrativeVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RoleChangeSummary")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Draft");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.HasKey("RoleCardId")
+                        .HasName("PK_RoleCard");
+
+                    b.HasIndex("AiDraftGeneratedByPersonId")
+                        .HasDatabaseName("IX_RoleCard_AiDraftGeneratedByPersonId");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_RoleCard_CreatedByPersonId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_RoleCard_DeletedByPersonId");
+
+                    b.HasIndex("JobRoleId")
+                        .HasDatabaseName("IX_RoleCard_JobRoleId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_RoleCard_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_RoleCard_UpdatedByPersonId");
+
+                    b.HasIndex("NarrativeVersionId", "JobRoleId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RoleCard_NarrativeVersion_JobRole")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("RoleCard", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_RoleCard_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_RoleCard_Status", "[Status] IN ('Draft', 'Published', 'Retired')");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardOutcomeMetric", b =>
+                {
+                    b.Property<Guid>("RoleCardOutcomeMetricId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OutcomeMetricId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoleCardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("RoleCardOutcomeMetricId")
+                        .HasName("PK_RoleCardOutcomeMetric");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_RoleCardOutcomeMetric_CreatedByPersonId");
+
+                    b.HasIndex("OutcomeMetricId")
+                        .HasDatabaseName("IX_RoleCardOutcomeMetric_OutcomeMetricId");
+
+                    b.HasIndex("RoleCardId", "OutcomeMetricId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RoleCardOutcomeMetric_RoleCard_OutcomeMetric");
+
+                    b.ToTable("RoleCardOutcomeMetric", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonAssignment", b =>
+                {
+                    b.Property<Guid>("RoleCardPersonAssignmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoleCardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime>("TenureStartUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("RoleCardPersonAssignmentId")
+                        .HasName("PK_RoleCardPersonAssignment");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_RoleCardPersonAssignment_CreatedByPersonId");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("IX_RoleCardPersonAssignment_PersonId");
+
+                    b.HasIndex("RoleCardId", "PersonId", "IsActive")
+                        .HasDatabaseName("IX_RoleCardPersonAssignment_RoleCard_Person_Active");
+
+                    b.ToTable("RoleCardPersonAssignment", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_RoleCardPersonAssignment_EndedAtUtc_AfterTenureStart", "[EndedAtUtc] IS NULL OR [EndedAtUtc] >= [TenureStartUtc]");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonProgress", b =>
+                {
+                    b.Property<Guid>("RoleCardPersonProgressId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("RoleCardPersonAssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("NotStarted");
+
+                    b.Property<Guid>("TargetBehaviorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("RoleCardPersonProgressId")
+                        .HasName("PK_RoleCardPersonProgress");
+
+                    b.HasIndex("TargetBehaviorId")
+                        .HasDatabaseName("IX_RoleCardPersonProgress_TargetBehaviorId");
+
+                    b.HasIndex("RoleCardPersonAssignmentId", "TargetBehaviorId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_RoleCardPersonProgress_Assignment_Behavior");
+
+                    b.ToTable("RoleCardPersonProgress", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_RoleCardPersonProgress_CompletedAtUtc_Status", "([Status] = 'Completed' AND [CompletedAtUtc] IS NOT NULL) OR ([Status] <> 'Completed' AND [CompletedAtUtc] IS NULL)");
+
+                            t.HasCheckConstraint("CK_RoleCardPersonProgress_Status", "[Status] IN ('NotStarted', 'InProgress', 'Completed')");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItem", b =>
+                {
+                    b.Property<Guid>("ProjectActionItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("ActionStatement")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ApprovedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ExecutedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ExecutedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ExecutionNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ExpectedResult")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsCapabilityEnablement")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsLateWarning")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("MilestoneId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("OwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OwnerRoleCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PhaseCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Design");
+
+                    b.Property<Guid?>("RelatedChangeImpactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("RelatedTargetBehaviorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SourceTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("StatusCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Draft");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProjectActionItemId")
+                        .HasName("PK_ProjectActionItem");
+
+                    b.HasIndex("ApprovedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItem_ApprovedByPersonId");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItem_CreatedByPersonId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItem_DeletedByPersonId");
+
+                    b.HasIndex("ExecutedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItem_ExecutedByPersonId");
+
+                    b.HasIndex("MilestoneId")
+                        .HasDatabaseName("IX_ProjectActionItem_MilestoneId");
+
+                    b.HasIndex("OwnerPersonId")
+                        .HasDatabaseName("IX_ProjectActionItem_OwnerPersonId");
+
+                    b.HasIndex("RelatedChangeImpactId")
+                        .HasDatabaseName("IX_ProjectActionItem_RelatedChangeImpactId");
+
+                    b.HasIndex("RelatedTargetBehaviorId")
+                        .HasDatabaseName("IX_ProjectActionItem_RelatedTargetBehaviorId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProjectActionItem_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItem_UpdatedByPersonId");
+
+                    b.ToTable("ProjectActionItem", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectActionItem_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ProjectActionItem_PhaseCode", "[PhaseCode] IN ('Initiate', 'Design', 'Develop', 'Deploy', 'Stabilize')");
+
+                            t.HasCheckConstraint("CK_ProjectActionItem_SourceTypeCode", "[SourceTypeCode] IN ('BehaviorReadiness', 'ImpactRemediation')");
+
+                            t.HasCheckConstraint("CK_ProjectActionItem_SourceTypeExclusive", "([SourceTypeCode] = 'BehaviorReadiness' AND [RelatedTargetBehaviorId] IS NOT NULL AND [RelatedChangeImpactId] IS NULL) OR ([SourceTypeCode] = 'ImpactRemediation' AND [RelatedChangeImpactId] IS NOT NULL AND [RelatedTargetBehaviorId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ProjectActionItem_StatusCode", "[StatusCode] IN ('Draft', 'Open', 'InProgress', 'Completed')");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItemGapAnalysis", b =>
+                {
+                    b.Property<Guid>("ProjectActionItemGapAnalysisId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<Guid>("AfterArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BeforeArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("GeneratedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ImpactedRolesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("ProjectActionItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SummaryText")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProjectActionItemGapAnalysisId")
+                        .HasName("PK_ProjectActionItemGapAnalysis");
+
+                    b.HasIndex("AfterArtifactId")
+                        .HasDatabaseName("IX_ProjectActionItemGapAnalysis_AfterArtifactId");
+
+                    b.HasIndex("BeforeArtifactId")
+                        .HasDatabaseName("IX_ProjectActionItemGapAnalysis_BeforeArtifactId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItemGapAnalysis_DeletedByPersonId");
+
+                    b.HasIndex("GeneratedByPersonId")
+                        .HasDatabaseName("IX_ProjectActionItemGapAnalysis_GeneratedByPersonId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProjectActionItemGapAnalysis_TenantId");
+
+                    b.HasIndex("ProjectActionItemId", "IsDeleted")
+                        .HasDatabaseName("IX_ProjectActionItemGapAnalysis_ActionItem_IsDeleted");
+
+                    b.ToTable("ProjectActionItemGapAnalysis", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectActionItemGapAnalysis_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone", b =>
+                {
+                    b.Property<Guid>("ProjectMilestoneId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("InitiativeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsGoLive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("OwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("SequenceOrder")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("TargetDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("WhatWillBeDelivered")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("WhoWillBeImpacted")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("ProjectMilestoneId")
+                        .HasName("PK_ProjectMilestone");
+
+                    b.HasIndex("CreatedByPersonId")
+                        .HasDatabaseName("IX_ProjectMilestone_CreatedByPersonId");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_ProjectMilestone_DeletedByPersonId");
+
+                    b.HasIndex("OwnerPersonId")
+                        .HasDatabaseName("IX_ProjectMilestone_OwnerPersonId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProjectMilestone_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId")
+                        .HasDatabaseName("IX_ProjectMilestone_UpdatedByPersonId");
+
+                    b.HasIndex("InitiativeId", "SequenceOrder")
+                        .HasDatabaseName("IX_ProjectMilestone_Initiative_SequenceOrder");
+
+                    b.ToTable("ProjectMilestone", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectMilestone_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestoneArtifact", b =>
+                {
+                    b.Property<Guid>("ProjectMilestoneArtifactId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("ArtifactTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("DeletedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("ProjectMilestoneId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UploadedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProjectMilestoneArtifactId")
+                        .HasName("PK_ProjectMilestoneArtifact");
+
+                    b.HasIndex("DeletedByPersonId")
+                        .HasDatabaseName("IX_ProjectMilestoneArtifact_DeletedByPersonId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProjectMilestoneArtifact_TenantId");
+
+                    b.HasIndex("UploadedByPersonId")
+                        .HasDatabaseName("IX_ProjectMilestoneArtifact_UploadedByPersonId");
+
+                    b.HasIndex("ProjectMilestoneId", "Label")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectMilestoneArtifact_Milestone_Label_WhenNotDeleted")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("ProjectMilestoneId", "UploadedAtUtc")
+                        .HasDatabaseName("IX_ProjectMilestoneArtifact_Milestone_UploadedAtUtc");
+
+                    b.ToTable("ProjectMilestoneArtifact", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectMilestoneArtifact_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectRoleImpact", b =>
+                {
+                    b.Property<Guid>("ProjectRoleImpactId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("ApprovalNotes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ApprovedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ConsolidatedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ConsolidatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ImpactSummary")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("JobRoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ModifiedStepsCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NewStepsCount")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ProjectActionItemGapAnalysisId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RelatedChangeTopicsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RoleName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("StatusCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("UpdatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ValidatedAtUtc")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid?>("ValidatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ValidationNotes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("WhyItMatters")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("ProjectRoleImpactId")
+                        .HasName("PK_ProjectRoleImpact");
+
+                    b.HasIndex("ApprovedByPersonId");
+
+                    b.HasIndex("ConsolidatedByPersonId");
+
+                    b.HasIndex("CreatedByPersonId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProjectRoleImpact_TenantId");
+
+                    b.HasIndex("UpdatedByPersonId");
+
+                    b.HasIndex("ValidatedByPersonId");
+
+                    b.HasIndex("JobRoleId", "StatusCode")
+                        .HasDatabaseName("IX_ProjectRoleImpact_JobRole_Status");
+
+                    b.HasIndex("ProjectActionItemGapAnalysisId", "JobRoleId", "RoleName")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectRoleImpact_GapAnalysis_Role")
+                        .HasFilter("[JobRoleId] IS NOT NULL");
+
+                    b.ToTable("ProjectRoleImpact", "cm", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectRoleImpact_StatusCode", "([StatusCode] IN ('Proposed','UnderReview','Validated','Approved','Rejected'))");
+                        });
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("Other");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Criticality")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Medium");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("IntegrationNotes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsInternal")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSystemOfRecord")
+                        .HasColumnType("bit");
+
+                    b.Property<DateOnly?>("LastReviewedDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("OwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReplacementPlanNotes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Active");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Vendor")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("TechnologyApplicationId");
+
+                    b.HasIndex("CreatedByPersonId");
+
+                    b.HasIndex("OwnerPersonId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("TechnologyApplication", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationDepartment", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("TechnologyApplicationDepartment", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationJobRole", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("JobRoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationId", "JobRoleId");
+
+                    b.HasIndex("JobRoleId");
+
+                    b.ToTable("TechnologyApplicationJobRole", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationModuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AdoptionStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("InUse");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Criticality")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Medium");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("OwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Active");
+
+                    b.Property<Guid>("TechnologyApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("TechnologyApplicationModuleId");
+
+                    b.HasIndex("CreatedByPersonId");
+
+                    b.HasIndex("OwnerPersonId");
+
+                    b.HasIndex("TechnologyApplicationId");
+
+                    b.ToTable("TechnologyApplicationModule", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleDepartment", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationModuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationModuleId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("TechnologyApplicationModuleDepartment", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleJobRole", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationModuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("JobRoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationModuleId", "JobRoleId");
+
+                    b.HasIndex("JobRoleId");
+
+                    b.ToTable("TechnologyApplicationModuleJobRole", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleProcess", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationModuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProcessDocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationModuleId", "ProcessDocumentId");
+
+                    b.HasIndex("ProcessDocumentId");
+
+                    b.ToTable("TechnologyApplicationModuleProcess", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleSkill", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationModuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SkillId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationModuleId", "SkillId");
+
+                    b.HasIndex("SkillId");
+
+                    b.ToTable("TechnologyApplicationModuleSkill", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationProcess", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProcessDocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationId", "ProcessDocumentId");
+
+                    b.HasIndex("ProcessDocumentId");
+
+                    b.ToTable("TechnologyApplicationProcess", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationSkill", b =>
+                {
+                    b.Property<Guid>("TechnologyApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SkillId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyApplicationId", "SkillId");
+
+                    b.HasIndex("SkillId");
+
+                    b.ToTable("TechnologyApplicationSkill", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyCatalogTemplate", b =>
+                {
+                    b.Property<Guid>("TechnologyCatalogTemplateId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("Other");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Industry")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("IsVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Vendor")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("TechnologyCatalogTemplateId");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("TechnologyCatalogTemplate", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyCatalogTemplateModule", b =>
+                {
+                    b.Property<Guid>("TechnologyCatalogTemplateModuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("TechnologyCatalogTemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TechnologyCatalogTemplateModuleId");
+
+                    b.HasIndex("TechnologyCatalogTemplateId");
+
+                    b.ToTable("TechnologyCatalogTemplateModule", "dbo");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Transformation.Models.ChangeSponsor", b =>
@@ -3154,6 +5484,10 @@ namespace HumanOS.Migrations
                     b.Property<Guid?>("DeletedByPersonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DeliveryApproachCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<string>("InitiativeName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -3176,6 +5510,9 @@ namespace HumanOS.Migrations
 
                     b.Property<short?>("PriorityTypeId")
                         .HasColumnType("smallint");
+
+                    b.Property<Guid?>("ProjectOwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateOnly?>("ProposedStartDate")
                         .HasColumnType("date");
@@ -3248,6 +5585,9 @@ namespace HumanOS.Migrations
                     b.HasIndex("PriorityTypeId")
                         .HasDatabaseName("IX_TransformationInitiative_PriorityTypeId");
 
+                    b.HasIndex("ProjectOwnerPersonId")
+                        .HasDatabaseName("IX_TransformationInitiative_ProjectOwnerPersonId");
+
                     b.HasIndex("RequestingDepartmentId")
                         .HasDatabaseName("IX_TransformationInitiative_RequestingDepartmentId");
 
@@ -3278,6 +5618,8 @@ namespace HumanOS.Migrations
                             t.HasCheckConstraint("CK_TransformationInitiative_DateOrder", "([TargetEffectiveDate] IS NULL OR [ProposedStartDate] IS NULL OR [TargetEffectiveDate] >= [ProposedStartDate]) AND ([BenefitRealizationDate] IS NULL OR [TargetEffectiveDate] IS NULL OR [BenefitRealizationDate] >= [TargetEffectiveDate])");
 
                             t.HasCheckConstraint("CK_TransformationInitiative_DeletedState", "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_TransformationInitiative_DeliveryApproachCode", "[DeliveryApproachCode] IS NULL OR [DeliveryApproachCode] IN ('Sequential', 'Iterative', 'Hybrid')");
 
                             t.HasCheckConstraint("CK_TransformationInitiative_InitiativeName_Length", "LEN(TRIM([InitiativeName])) >= 5");
 
@@ -5497,6 +7839,12 @@ namespace HumanOS.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<bool>("ContentOwnershipDisclosureAccepted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ContentUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("CourseLanguageCode")
                         .HasColumnType("nvarchar(max)");
 
@@ -5547,6 +7895,15 @@ namespace HumanOS.Migrations
                     b.Property<string>("ExecutiveSummary")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("FichaTecnicaGeneratedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FichaTecnicaInputsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("FichaTecnicaMarkdown")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ImageStyleDescription")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
@@ -5593,6 +7950,9 @@ namespace HumanOS.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
+
+                    b.Property<int?>("MaxApplyYourKnowledgeCardsPerNode")
+                        .HasColumnType("int");
 
                     b.Property<int?>("MaxDeepDiveCardsPerNode")
                         .HasColumnType("int");
@@ -5660,6 +8020,14 @@ namespace HumanOS.Migrations
                     b.Property<string>("SourceCapabilityCode")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("SourceDocumentFileName")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("SourceDocumentStoragePath")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("SourceVideoId")
                         .HasColumnType("nvarchar(max)");
@@ -5789,6 +8157,9 @@ namespace HumanOS.Migrations
                         .HasColumnType("vector(1536)");
 
                     b.Property<bool>("IsInformationalOnly")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRemovedAfterProcessUpdate")
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsStaleAfterProcessUpdate")
@@ -5963,6 +8334,31 @@ namespace HumanOS.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("AudioInputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("AudioOutputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("CachedAudioInputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("CachedInputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("CachedTextInputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -5992,6 +8388,21 @@ namespace HumanOS.Migrations
                     b.Property<Guid?>("PersonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("QuestionText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("QuestionTextTokens")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ReasoningOutputTokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ResponseText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("ResponseTextTokens")
+                        .HasColumnType("int");
+
                     b.Property<string>("StepType")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -6005,6 +8416,24 @@ namespace HumanOS.Migrations
                     b.Property<Guid?>("StructuredLearningEngramSessionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("TextInputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("TextOutputTokens")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("TranscriptionModel")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("VoiceCallId")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.HasKey("StructuredLearningEngramRuntimeUsageId");
 
                     b.HasIndex("PersonId");
@@ -6014,6 +8443,10 @@ namespace HumanOS.Migrations
                     b.HasIndex("StructuredLearningDocumentSectionId");
 
                     b.HasIndex("StructuredLearningEngramSessionId");
+
+                    b.HasIndex("VoiceCallId")
+                        .HasDatabaseName("IX_StructuredLearningEngramRuntimeUsages_VoiceCallId")
+                        .HasFilter("[VoiceCallId] IS NOT NULL");
 
                     b.ToTable("StructuredLearningEngramRuntimeUsages");
                 });
@@ -6403,6 +8836,9 @@ namespace HumanOS.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
 
+                    b.Property<string>("EditedByEmail")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("Height")
                         .HasColumnType("int");
 
@@ -6445,8 +8881,8 @@ namespace HumanOS.Migrations
 
                     b.Property<string>("Purpose")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<string>("StoragePath")
                         .IsRequired()
@@ -6817,6 +9253,36 @@ namespace HumanOS.Migrations
                     b.ToTable("StructuredLearningSectionStep", "dbo");
                 });
 
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningSectionStepContentVersion", b =>
+                {
+                    b.Property<Guid>("StructuredLearningSectionStepContentVersionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EditedByEmail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Instruction")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("StructuredLearningSectionStepId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("StructuredLearningSectionStepContentVersionId");
+
+                    b.ToTable("StructuredLearningSectionStepContentVersions");
+                });
+
             modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningSectionTextVersion", b =>
                 {
                     b.Property<Guid>("StructuredLearningSectionTextVersionId")
@@ -6825,6 +9291,9 @@ namespace HumanOS.Migrations
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("EditedByEmail")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Instruction")
                         .HasColumnType("nvarchar(max)");
@@ -6901,6 +9370,180 @@ namespace HumanOS.Migrations
                     b.HasKey("StructuredLearningVideoGenerationLogId");
 
                     b.ToTable("StructuredLearningVideoGenerationLogs");
+                });
+
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplaceApplicationHistory", b =>
+                {
+                    b.Property<Guid>("StructuredLearningWorkplaceApplicationHistoryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ScenarioTitle")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("StructuredLearningDocumentSectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserInstructions")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("StructuredLearningWorkplaceApplicationHistoryId");
+
+                    b.ToTable("StructuredLearningWorkplaceApplicationHistories");
+                });
+
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplacePractice", b =>
+                {
+                    b.Property<Guid>("StructuredLearningWorkplacePracticeId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<string>("CompletionGuidance")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ConstraintsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("CriteriaJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("CriteriaVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EvidenceModality")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("ExpectedArtifact")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("HasVisualAidImage")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("PracticeMode")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PracticeTitle")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("StructuredLearningDocumentSectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VisualAidCaption")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("StructuredLearningWorkplacePracticeId")
+                        .HasName("PK_StructuredLearningWorkplacePractice");
+
+                    b.HasIndex("StructuredLearningDocumentSectionId", "PersonId")
+                        .HasDatabaseName("IX_StructuredLearningWorkplacePractice_Section_Person");
+
+                    b.ToTable("StructuredLearningWorkplacePractice", "dbo");
+                });
+
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplacePracticeAttempt", b =>
+                {
+                    b.Property<Guid>("StructuredLearningWorkplacePracticeAttemptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("CriteriaResultsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EvidenceModality")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("HumanReviewReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ImprovementAreasJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OverallFeedback")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("RequiresHumanReview")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("StrengthsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("StructuredLearningWorkplacePracticeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("SubmittedEvidenceText")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SuggestedNextAttempt")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("StructuredLearningWorkplacePracticeAttemptId")
+                        .HasName("PK_StructuredLearningWorkplacePracticeAttempt");
+
+                    b.HasIndex("StructuredLearningWorkplacePracticeId", "AttemptNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StructuredLearningWorkplacePracticeAttempt_Practice_AttemptNumber");
+
+                    b.ToTable("StructuredLearningWorkplacePracticeAttempt", "dbo");
                 });
 
             modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.VideoProduction", b =>
@@ -10663,12 +13306,18 @@ namespace HumanOS.Migrations
                     b.Property<bool>("AppliesToAllDepartments")
                         .HasColumnType("bit");
 
+                    b.Property<Guid?>("AuthorPersonId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("CapabilitySkillId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Code")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid?>("CreatedByPersonId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("datetime2");
@@ -10679,6 +13328,13 @@ namespace HumanOS.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("BusinessProcess");
+
                     b.Property<string>("EnrichedPdfFileName")
                         .HasColumnType("nvarchar(max)");
 
@@ -10686,6 +13342,21 @@ namespace HumanOS.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("FullText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("GapRestructureAppliedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("GapRestructureAppliedGapAnalysisActionItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("GapRestructureProposalGapAnalysisActionItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("GapRestructureProposalGeneratedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GapRestructureProposalJson")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid?>("JobRoleId")
@@ -10743,7 +13414,11 @@ namespace HumanOS.Migrations
 
                     b.HasKey("ProcessDocumentId");
 
+                    b.HasIndex("AuthorPersonId");
+
                     b.HasIndex("CapabilitySkillId");
+
+                    b.HasIndex("CreatedByPersonId");
 
                     b.HasIndex("DepartmentId");
 
@@ -11490,6 +14165,204 @@ namespace HumanOS.Migrations
                     b.Navigation("ActorTenantUserPerson");
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityEngram", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability", "Capability")
+                        .WithMany("Engrams")
+                        .HasForeignKey("InitiativeCapabilityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.Capabilities.Studio.StructuredLearningDocumentSection", "Engram")
+                        .WithMany()
+                        .HasForeignKey("StructuredLearningDocumentSectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Capability");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("Engram");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityExpectedAction", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability", "Capability")
+                        .WithMany("ExpectedActions")
+                        .HasForeignKey("InitiativeCapabilityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.TargetBehavior", "ExpectedAction")
+                        .WithMany()
+                        .HasForeignKey("TargetBehaviorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Capability");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("ExpectedAction");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "ArchivedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ArchivedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Transformation.Models.TransformationInitiative", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ArchivedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("Initiative");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.AdoptionPlan", b =>
+                {
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.OutcomeMetric", "AdoptionMetric")
+                        .WithMany()
+                        .HasForeignKey("AdoptionMetricId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_AdoptionPlan_AdoptionMetric");
+
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_AdoptionPlan_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_AdoptionPlan_DeletedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", "NarrativeVersion")
+                        .WithMany("AdoptionPlans")
+                        .HasForeignKey("NarrativeVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_AdoptionPlan_NarrativeVersion");
+
+                    b.HasOne("HumanOS.Models.People.Person", "ResponseOwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("ResponseOwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_AdoptionPlan_ResponseOwnerPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.TargetBehavior", "TargetBehavior")
+                        .WithMany()
+                        .HasForeignKey("TargetBehaviorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_AdoptionPlan_TargetBehavior");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_AdoptionPlan_UpdatedByPerson");
+
+                    b.Navigation("AdoptionMetric");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("NarrativeVersion");
+
+                    b.Navigation("ResponseOwnerPerson");
+
+                    b.Navigation("TargetBehavior");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeCultureContext", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeCultureContext_CreatedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Culture.Models.CulturePrinciple", "CulturePrinciple")
+                        .WithMany("ChangeCultureContexts")
+                        .HasForeignKey("CulturePrincipleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeCultureContext_CulturePrinciple");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ChangeCultureContext_DeletedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", "NarrativeVersion")
+                        .WithMany("CultureContexts")
+                        .HasForeignKey("NarrativeVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeCultureContext_NarrativeVersion");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeCultureContext_UpdatedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("CulturePrinciple");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("NarrativeVersion");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecision", b =>
                 {
                     b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
@@ -11516,7 +14389,6 @@ namespace HumanOS.Migrations
                         .WithMany("ChangeDecisions")
                         .HasForeignKey("DecisionTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("FK_ChangeDecision_DecisionType");
 
                     b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
@@ -11560,6 +14432,26 @@ namespace HumanOS.Migrations
                     b.Navigation("SupersedesDecision");
 
                     b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecisionItem", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "AssignedOwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("AssignedOwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ChangeDecisionItem_AssignedOwnerPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecision", "ChangeDecision")
+                        .WithMany("Items")
+                        .HasForeignKey("ChangeDecisionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeDecisionItem_ChangeDecision");
+
+                    b.Navigation("AssignedOwnerPerson");
+
+                    b.Navigation("ChangeDecision");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeImpact", b =>
@@ -11620,6 +14512,44 @@ namespace HumanOS.Migrations
                     b.Navigation("DeletedByPerson");
 
                     b.Navigation("ImpactType");
+
+                    b.Navigation("NarrativeVersion");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeItem", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeItem_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ChangeItem_DeletedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", "NarrativeVersion")
+                        .WithMany()
+                        .HasForeignKey("NarrativeVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeItem_NarrativeVersion");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ChangeItem_UpdatedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("DeletedByPerson");
 
                     b.Navigation("NarrativeVersion");
 
@@ -11708,6 +14638,12 @@ namespace HumanOS.Migrations
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeScope", b =>
                 {
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeItem", "ChangeItem")
+                        .WithMany()
+                        .HasForeignKey("ChangeItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ChangeScope_ChangeItem");
+
                     b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ScopeChangeType", "ChangeType")
                         .WithMany("ScopeRows")
                         .HasForeignKey("ChangeTypeId")
@@ -11768,6 +14704,8 @@ namespace HumanOS.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_ChangeScope_UpdatedByPerson");
 
+                    b.Navigation("ChangeItem");
+
                     b.Navigation("ChangeType");
 
                     b.Navigation("ContributorRoleType");
@@ -11783,6 +14721,53 @@ namespace HumanOS.Migrations
                     b.Navigation("NarrativeVersion");
 
                     b.Navigation("ScopeType");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.MetricEvidencePlan", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_MetricEvidencePlan_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_MetricEvidencePlan_DeletedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", "NarrativeVersion")
+                        .WithMany("MetricEvidencePlans")
+                        .HasForeignKey("NarrativeVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_MetricEvidencePlan_NarrativeVersion");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.OutcomeMetric", "OutcomeMetric")
+                        .WithMany()
+                        .HasForeignKey("OutcomeMetricId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_MetricEvidencePlan_OutcomeMetric");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_MetricEvidencePlan_UpdatedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("NarrativeVersion");
+
+                    b.Navigation("OutcomeMetric");
 
                     b.Navigation("UpdatedByPerson");
                 });
@@ -11823,12 +14808,24 @@ namespace HumanOS.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_OutcomeMetric_InformationConfidenceType");
 
+                    b.HasOne("HumanOS.Models.People.Person", "MetricOwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("MetricOwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_OutcomeMetric_MetricOwnerPerson");
+
                     b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", "NarrativeVersion")
                         .WithMany("OutcomeMetrics")
                         .HasForeignKey("NarrativeVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_OutcomeMetric_NarrativeVersion");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeImpact", "RelatedChangeImpact")
+                        .WithMany()
+                        .HasForeignKey("RelatedChangeImpactId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("FK_OutcomeMetric_RelatedChangeImpact");
 
                     b.HasOne("HumanOS.EnterpriseEvolution.Transformation.Models.SourceSystemType", "SourceSystemType")
                         .WithMany()
@@ -11844,6 +14841,12 @@ namespace HumanOS.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_OutcomeMetric_UpdatedByPerson");
 
+                    b.HasOne("HumanOS.Models.People.Person", "ValidationOwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("ValidationOwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_OutcomeMetric_ValidationOwnerPerson");
+
                     b.Navigation("BaselineStatusType");
 
                     b.Navigation("CreatedByPerson");
@@ -11854,11 +14857,17 @@ namespace HumanOS.Migrations
 
                     b.Navigation("InformationConfidenceType");
 
+                    b.Navigation("MetricOwnerPerson");
+
                     b.Navigation("NarrativeVersion");
+
+                    b.Navigation("RelatedChangeImpact");
 
                     b.Navigation("SourceSystemType");
 
                     b.Navigation("UpdatedByPerson");
+
+                    b.Navigation("ValidationOwnerPerson");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.TargetBehavior", b =>
@@ -11895,11 +14904,29 @@ namespace HumanOS.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_TargetBehavior_NarrativeVersion");
 
+                    b.HasOne("HumanOS.Models.Capabilities.Studio.StructuredLearningDocumentSection", "RelatedEngramSection")
+                        .WithMany()
+                        .HasForeignKey("RelatedEngramSectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_TargetBehavior_RelatedEngramSection");
+
                     b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeImpact", "RelatedImpact")
                         .WithMany("TargetBehaviors")
                         .HasForeignKey("RelatedImpactId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_TargetBehavior_RelatedImpact");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.OutcomeMetric", "RelatedOutcomeMetric")
+                        .WithMany()
+                        .HasForeignKey("RelatedOutcomeMetricId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_TargetBehavior_RelatedOutcomeMetric");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone", "ReleaseMilestone")
+                        .WithMany()
+                        .HasForeignKey("ReleaseMilestoneId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_TargetBehavior_ReleaseMilestone");
 
                     b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
                         .WithMany()
@@ -11918,9 +14945,130 @@ namespace HumanOS.Migrations
 
                     b.Navigation("NarrativeVersion");
 
+                    b.Navigation("RelatedEngramSection");
+
                     b.Navigation("RelatedImpact");
 
+                    b.Navigation("RelatedOutcomeMetric");
+
+                    b.Navigation("ReleaseMilestone");
+
                     b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.CommunicationClarificationRequest", b =>
+                {
+                    b.HasOne("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment", "Assignment")
+                        .WithMany("ClarificationRequests")
+                        .HasForeignKey("CommunicationAssignmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.People.Person", "CompletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CompletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.Models.People.Person", "Manager")
+                        .WithMany()
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.Models.People.Person", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Assignment");
+
+                    b.Navigation("CompletedByPerson");
+
+                    b.Navigation("Manager");
+
+                    b.Navigation("Person");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CancelledByPerson")
+                        .WithMany()
+                        .HasForeignKey("CancelledByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Transformation.Models.TransformationInitiative", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.People.Person", "Manager")
+                        .WithMany()
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.Models.People.Person", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.People.Person", "PreparedByPerson")
+                        .WithMany()
+                        .HasForeignKey("PreparedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", "RoleCard")
+                        .WithMany()
+                        .HasForeignKey("RoleCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.OrgStructure.JobRole", "Role")
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.Models.People.Person", "SentByPerson")
+                        .WithMany()
+                        .HasForeignKey("SentByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CancelledByPerson");
+
+                    b.Navigation("Initiative");
+
+                    b.Navigation("Manager");
+
+                    b.Navigation("Person");
+
+                    b.Navigation("PreparedByPerson");
+
+                    b.Navigation("Role");
+
+                    b.Navigation("RoleCard");
+
+                    b.Navigation("SentByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationEvent", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment", "Assignment")
+                        .WithMany("Events")
+                        .HasForeignKey("CommunicationAssignmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("Assignment");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Culture.Models.CulturePrinciple", b =>
@@ -12058,6 +15206,649 @@ namespace HumanOS.Migrations
                     b.Navigation("ValidatedByPerson");
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationQuestionnaire", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "ApprovedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HumanOS.Models.People.Person", "GeneratedByPerson")
+                        .WithMany()
+                        .HasForeignKey("GeneratedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Transformation.Models.TransformationInitiative", "Initiative")
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", "RoleCard")
+                        .WithMany()
+                        .HasForeignKey("RoleCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ApprovedByPerson");
+
+                    b.Navigation("GeneratedByPerson");
+
+                    b.Navigation("Initiative");
+
+                    b.Navigation("RoleCard");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "AiDraftGeneratedByPerson")
+                        .WithMany()
+                        .HasForeignKey("AiDraftGeneratedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_RoleCard_AiDraftGeneratedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCard_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_RoleCard_DeletedByPerson");
+
+                    b.HasOne("HumanOS.Models.OrgStructure.JobRole", "JobRole")
+                        .WithMany()
+                        .HasForeignKey("JobRoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCard_JobRole");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", "NarrativeVersion")
+                        .WithMany()
+                        .HasForeignKey("NarrativeVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCard_NarrativeVersion");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCard_UpdatedByPerson");
+
+                    b.Navigation("AiDraftGeneratedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("JobRole");
+
+                    b.Navigation("NarrativeVersion");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardOutcomeMetric", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_RoleCardOutcomeMetric_CreatedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.OutcomeMetric", "OutcomeMetric")
+                        .WithMany()
+                        .HasForeignKey("OutcomeMetricId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCardOutcomeMetric_OutcomeMetric");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", "RoleCard")
+                        .WithMany("OutcomeMetrics")
+                        .HasForeignKey("RoleCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCardOutcomeMetric_RoleCard");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("OutcomeMetric");
+
+                    b.Navigation("RoleCard");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonAssignment", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_RoleCardPersonAssignment_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCardPersonAssignment_Person");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", "RoleCard")
+                        .WithMany("PersonAssignments")
+                        .HasForeignKey("RoleCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCardPersonAssignment_RoleCard");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("Person");
+
+                    b.Navigation("RoleCard");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonProgress", b =>
+                {
+                    b.HasOne("HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonAssignment", "RoleCardPersonAssignment")
+                        .WithMany()
+                        .HasForeignKey("RoleCardPersonAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCardPersonProgress_RoleCardPersonAssignment");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.TargetBehavior", "TargetBehavior")
+                        .WithMany()
+                        .HasForeignKey("TargetBehaviorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_RoleCardPersonProgress_TargetBehavior");
+
+                    b.Navigation("RoleCardPersonAssignment");
+
+                    b.Navigation("TargetBehavior");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItem", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "ApprovedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItem_ApprovedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItem_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItem_DeletedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "ExecutedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ExecutedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItem_ExecutedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone", "Milestone")
+                        .WithMany("ActionItems")
+                        .HasForeignKey("MilestoneId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItem_Milestone");
+
+                    b.HasOne("HumanOS.Models.People.Person", "OwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("OwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItem_OwnerPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeImpact", "RelatedChangeImpact")
+                        .WithMany()
+                        .HasForeignKey("RelatedChangeImpactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItem_RelatedChangeImpact");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.TargetBehavior", "RelatedTargetBehavior")
+                        .WithMany()
+                        .HasForeignKey("RelatedTargetBehaviorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItem_RelatedTargetBehavior");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItem_UpdatedByPerson");
+
+                    b.Navigation("ApprovedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("ExecutedByPerson");
+
+                    b.Navigation("Milestone");
+
+                    b.Navigation("OwnerPerson");
+
+                    b.Navigation("RelatedChangeImpact");
+
+                    b.Navigation("RelatedTargetBehavior");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItemGapAnalysis", b =>
+                {
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestoneArtifact", "AfterArtifact")
+                        .WithMany()
+                        .HasForeignKey("AfterArtifactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItemGapAnalysis_AfterArtifact");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestoneArtifact", "BeforeArtifact")
+                        .WithMany()
+                        .HasForeignKey("BeforeArtifactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItemGapAnalysis_BeforeArtifact");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectActionItemGapAnalysis_DeletedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "GeneratedByPerson")
+                        .WithMany()
+                        .HasForeignKey("GeneratedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItemGapAnalysis_GeneratedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItem", "ProjectActionItem")
+                        .WithMany()
+                        .HasForeignKey("ProjectActionItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectActionItemGapAnalysis_ProjectActionItem");
+
+                    b.Navigation("AfterArtifact");
+
+                    b.Navigation("BeforeArtifact");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("GeneratedByPerson");
+
+                    b.Navigation("ProjectActionItem");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectMilestone_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectMilestone_DeletedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Transformation.Models.TransformationInitiative", "Initiative")
+                        .WithMany("ProjectMilestones")
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectMilestone_Initiative");
+
+                    b.HasOne("HumanOS.Models.People.Person", "OwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("OwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectMilestone_OwnerPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectMilestone_UpdatedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("Initiative");
+
+                    b.Navigation("OwnerPerson");
+
+                    b.Navigation("UpdatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestoneArtifact", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "DeletedByPerson")
+                        .WithMany()
+                        .HasForeignKey("DeletedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectMilestoneArtifact_DeletedByPerson");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone", "ProjectMilestone")
+                        .WithMany("Artifacts")
+                        .HasForeignKey("ProjectMilestoneId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectMilestoneArtifact_ProjectMilestone");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UploadedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UploadedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectMilestoneArtifact_UploadedByPerson");
+
+                    b.Navigation("DeletedByPerson");
+
+                    b.Navigation("ProjectMilestone");
+
+                    b.Navigation("UploadedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectRoleImpact", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "ApprovedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectRoleImpact_ApprovedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "ConsolidatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ConsolidatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectRoleImpact_ConsolidatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectRoleImpact_CreatedByPerson");
+
+                    b.HasOne("HumanOS.Models.OrgStructure.JobRole", "JobRole")
+                        .WithMany()
+                        .HasForeignKey("JobRoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectRoleImpact_JobRole");
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItemGapAnalysis", "GapAnalysis")
+                        .WithMany()
+                        .HasForeignKey("ProjectActionItemGapAnalysisId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectRoleImpact_GapAnalysis");
+
+                    b.HasOne("HumanOS.Models.People.Person", "UpdatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectRoleImpact_UpdatedByPerson");
+
+                    b.HasOne("HumanOS.Models.People.Person", "ValidatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("ValidatedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProjectRoleImpact_ValidatedByPerson");
+
+                    b.Navigation("ApprovedByPerson");
+
+                    b.Navigation("ConsolidatedByPerson");
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("GapAnalysis");
+
+                    b.Navigation("JobRole");
+
+                    b.Navigation("UpdatedByPerson");
+
+                    b.Navigation("ValidatedByPerson");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("HumanOS.Models.People.Person", "OwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("OwnerPersonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HumanOS.Models.Tenancy.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("OwnerPerson");
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationDepartment", b =>
+                {
+                    b.HasOne("HumanOS.Models.OrgStructure.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", "TechnologyApplication")
+                        .WithMany("ScopedDepartments")
+                        .HasForeignKey("TechnologyApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Department");
+
+                    b.Navigation("TechnologyApplication");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationJobRole", b =>
+                {
+                    b.HasOne("HumanOS.Models.OrgStructure.JobRole", "JobRole")
+                        .WithMany()
+                        .HasForeignKey("JobRoleId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", "TechnologyApplication")
+                        .WithMany("ScopedJobRoles")
+                        .HasForeignKey("TechnologyApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("JobRole");
+
+                    b.Navigation("TechnologyApplication");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", b =>
+                {
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("HumanOS.Models.People.Person", "OwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("OwnerPersonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", "TechnologyApplication")
+                        .WithMany("Modules")
+                        .HasForeignKey("TechnologyApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByPerson");
+
+                    b.Navigation("OwnerPerson");
+
+                    b.Navigation("TechnologyApplication");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleDepartment", b =>
+                {
+                    b.HasOne("HumanOS.Models.OrgStructure.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", "TechnologyApplicationModule")
+                        .WithMany("ScopedDepartments")
+                        .HasForeignKey("TechnologyApplicationModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Department");
+
+                    b.Navigation("TechnologyApplicationModule");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleJobRole", b =>
+                {
+                    b.HasOne("HumanOS.Models.OrgStructure.JobRole", "JobRole")
+                        .WithMany()
+                        .HasForeignKey("JobRoleId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", "TechnologyApplicationModule")
+                        .WithMany("ScopedJobRoles")
+                        .HasForeignKey("TechnologyApplicationModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("JobRole");
+
+                    b.Navigation("TechnologyApplicationModule");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleProcess", b =>
+                {
+                    b.HasOne("HumanOS.Models.Processes.ProcessDocumentRecord", "ProcessDocument")
+                        .WithMany()
+                        .HasForeignKey("ProcessDocumentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", "TechnologyApplicationModule")
+                        .WithMany("ScopedProcesses")
+                        .HasForeignKey("TechnologyApplicationModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProcessDocument");
+
+                    b.Navigation("TechnologyApplicationModule");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModuleSkill", b =>
+                {
+                    b.HasOne("HumanOS.Models.OrgStructure.Skill", "Skill")
+                        .WithMany()
+                        .HasForeignKey("SkillId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", "TechnologyApplicationModule")
+                        .WithMany("RequiredSkills")
+                        .HasForeignKey("TechnologyApplicationModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Skill");
+
+                    b.Navigation("TechnologyApplicationModule");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationProcess", b =>
+                {
+                    b.HasOne("HumanOS.Models.Processes.ProcessDocumentRecord", "ProcessDocument")
+                        .WithMany()
+                        .HasForeignKey("ProcessDocumentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", "TechnologyApplication")
+                        .WithMany("ScopedProcesses")
+                        .HasForeignKey("TechnologyApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProcessDocument");
+
+                    b.Navigation("TechnologyApplication");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationSkill", b =>
+                {
+                    b.HasOne("HumanOS.Models.OrgStructure.Skill", "Skill")
+                        .WithMany()
+                        .HasForeignKey("SkillId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", "TechnologyApplication")
+                        .WithMany("RequiredSkills")
+                        .HasForeignKey("TechnologyApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Skill");
+
+                    b.Navigation("TechnologyApplication");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyCatalogTemplateModule", b =>
+                {
+                    b.HasOne("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyCatalogTemplate", "TechnologyCatalogTemplate")
+                        .WithMany("Modules")
+                        .HasForeignKey("TechnologyCatalogTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TechnologyCatalogTemplate");
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Transformation.Models.ChangeSponsor", b =>
                 {
                     b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
@@ -12163,6 +15954,12 @@ namespace HumanOS.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_TransformationInitiative_PriorityType");
 
+                    b.HasOne("HumanOS.Models.People.Person", "ProjectOwnerPerson")
+                        .WithMany()
+                        .HasForeignKey("ProjectOwnerPersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_TransformationInitiative_ProjectOwnerPerson");
+
                     b.HasOne("HumanOS.Models.OrgStructure.Department", "RequestingDepartment")
                         .WithMany()
                         .HasForeignKey("RequestingDepartmentId")
@@ -12220,6 +16017,8 @@ namespace HumanOS.Migrations
                     b.Navigation("LifecycleStageType");
 
                     b.Navigation("PriorityType");
+
+                    b.Navigation("ProjectOwnerPerson");
 
                     b.Navigation("RequestingDepartment");
 
@@ -12967,6 +16766,30 @@ namespace HumanOS.Migrations
                         .HasConstraintName("FK_StructuredLearningSectionStep_Section");
 
                     b.Navigation("Section");
+                });
+
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplacePractice", b =>
+                {
+                    b.HasOne("HumanOS.Models.Capabilities.Studio.StructuredLearningDocumentSection", "Section")
+                        .WithMany()
+                        .HasForeignKey("StructuredLearningDocumentSectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_StructuredLearningWorkplacePractice_Section");
+
+                    b.Navigation("Section");
+                });
+
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplacePracticeAttempt", b =>
+                {
+                    b.HasOne("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplacePractice", "Practice")
+                        .WithMany("Attempts")
+                        .HasForeignKey("StructuredLearningWorkplacePracticeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_StructuredLearningWorkplacePracticeAttempt_Practice");
+
+                    b.Navigation("Practice");
                 });
 
             modelBuilder.Entity("HumanOS.Models.Capabilities.SubjectTranslation", b =>
@@ -13986,10 +17809,20 @@ namespace HumanOS.Migrations
 
             modelBuilder.Entity("HumanOS.Models.Processes.ProcessDocumentRecord", b =>
                 {
+                    b.HasOne("HumanOS.Models.People.Person", "AuthorPerson")
+                        .WithMany()
+                        .HasForeignKey("AuthorPersonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("HumanOS.Models.OrgStructure.Skill", null)
                         .WithMany()
                         .HasForeignKey("CapabilitySkillId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HumanOS.Models.People.Person", "CreatedByPerson")
+                        .WithMany()
+                        .HasForeignKey("CreatedByPersonId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("HumanOS.Models.OrgStructure.Department", "Department")
                         .WithMany()
@@ -14011,6 +17844,10 @@ namespace HumanOS.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("AuthorPerson");
+
+                    b.Navigation("CreatedByPerson");
 
                     b.Navigation("Department");
 
@@ -14269,9 +18106,21 @@ namespace HumanOS.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability", b =>
+                {
+                    b.Navigation("Engrams");
+
+                    b.Navigation("ExpectedActions");
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.BaselineStatusType", b =>
                 {
                     b.Navigation("OutcomeMetrics");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecision", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeDecisionType", b =>
@@ -14291,9 +18140,15 @@ namespace HumanOS.Migrations
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.ChangeNarrative.Models.ChangeNarrativeVersion", b =>
                 {
+                    b.Navigation("AdoptionPlans");
+
                     b.Navigation("ChangeDecisions");
 
+                    b.Navigation("CultureContexts");
+
                     b.Navigation("ImpactRows");
+
+                    b.Navigation("MetricEvidencePlans");
 
                     b.Navigation("OutcomeMetrics");
 
@@ -14341,16 +18196,68 @@ namespace HumanOS.Migrations
                     b.Navigation("ScopeRows");
                 });
 
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment", b =>
+                {
+                    b.Navigation("ClarificationRequests");
+
+                    b.Navigation("Events");
+                });
+
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Culture.Models.CulturePrinciple", b =>
                 {
                     b.Navigation("AdaptedPrinciples");
 
                     b.Navigation("Behaviors");
+
+                    b.Navigation("ChangeCultureContexts");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceType", b =>
                 {
                     b.Navigation("EvidenceItems");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Organization.Models.RoleCard", b =>
+                {
+                    b.Navigation("OutcomeMetrics");
+
+                    b.Navigation("PersonAssignments");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone", b =>
+                {
+                    b.Navigation("ActionItems");
+
+                    b.Navigation("Artifacts");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplication", b =>
+                {
+                    b.Navigation("Modules");
+
+                    b.Navigation("RequiredSkills");
+
+                    b.Navigation("ScopedDepartments");
+
+                    b.Navigation("ScopedJobRoles");
+
+                    b.Navigation("ScopedProcesses");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyApplicationModule", b =>
+                {
+                    b.Navigation("RequiredSkills");
+
+                    b.Navigation("ScopedDepartments");
+
+                    b.Navigation("ScopedJobRoles");
+
+                    b.Navigation("ScopedProcesses");
+                });
+
+            modelBuilder.Entity("HumanOS.EnterpriseEvolution.Technology.Models.TechnologyCatalogTemplate", b =>
+                {
+                    b.Navigation("Modules");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Transformation.Models.PriorityType", b =>
@@ -14380,6 +18287,8 @@ namespace HumanOS.Migrations
                     b.Navigation("EvidenceItems");
 
                     b.Navigation("NarrativeVersions");
+
+                    b.Navigation("ProjectMilestones");
                 });
 
             modelBuilder.Entity("HumanOS.EnterpriseEvolution.Transformation.Models.TransformationLifecycleStageType", b =>
@@ -14515,6 +18424,11 @@ namespace HumanOS.Migrations
             modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningKnowledgeFact", b =>
                 {
                     b.Navigation("GraphPathSteps");
+                });
+
+            modelBuilder.Entity("HumanOS.Models.Capabilities.Studio.StructuredLearningWorkplacePractice", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 
             modelBuilder.Entity("HumanOS.Models.Capabilities.Subject", b =>

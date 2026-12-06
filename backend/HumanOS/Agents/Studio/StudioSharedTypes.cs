@@ -173,6 +173,8 @@ public sealed class AgentTokenUsage
     public int TotalTokens => InputTokens + OutputTokens;
 }
 
+public sealed record AgentResultWithUsage<T>(T Result, AgentTokenUsage Usage);
+
 /// <summary>
 /// The processing states a single module moves through in the
 /// Instructor/Métrico pipeline (fixed Paso 5, 2026-07-14 — see

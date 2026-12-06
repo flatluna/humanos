@@ -1,4 +1,4 @@
-import { apiPost, apiGet, apiPatch, apiDelete, apiPut } from './httpClient';
+import { apiPost, apiGet, apiPatch, apiDelete, apiPut, apiImageUrl } from './httpClient';
 import type { CapabilityOutlineChapter } from './pdfPipelineApi';
 
 /** Studio's THIRD course-creation method (2026-08-10), Step 2 only so
@@ -19,6 +19,14 @@ export interface StartStructuredLearningExtractionRequest {
    * (default false). Same convention as NewCapabilityPage's isGlobal. */
   isGlobal?: boolean;
   documentName: string;
+  /** See backend StructuredLearningDocument.AuthorName's own doc comment —
+   * free-text name of the professor/author creating this course. */
+  authorName?: string | null;
+  /** See backend
+   * StructuredLearningDocument.ContentOwnershipDisclosureAccepted's own
+   * doc comment. Required (enforced in the UI) for the PDF/"Información
+   * básica" wizard; optional/defaults false for other entry points. */
+  contentOwnershipDisclosureAccepted?: boolean;
   /** Required for the PDF entry point. Mutually exclusive with `description`. */
   fileName?: string | null;
   contentBase64?: string | null;
@@ -167,6 +175,30 @@ export interface StructuredLearningDocumentEntity {
 
 export function getStructuredLearningDocumentEntities(documentId: string): Promise<StructuredLearningDocumentEntity[]> {
   return apiGet<StructuredLearningDocumentEntity[]>(`/studio/structured-learning/${documentId}/entities`);
+}
+
+// ==================== Entity glossary ("¿Qué estás aprendiendo?", 2026-11-28) ====================
+// On-demand term definitions for the Learn/Real experience — reuses the same entities already
+// loaded via getStructuredLearningDocumentEntities. The backend returns the entity's cached
+// Description immediately if present; otherwise it generates one, persists it (tenant-wide,
+// reused by every Engram afterward), and returns it.
+
+export interface GetOrGenerateStructuredLearningEntityDefinitionResponse {
+  EntityId: string;
+  Definition: string;
+  WasGenerated: boolean;
+  Citations: string[];
+}
+
+export function getOrGenerateStructuredLearningEntityDefinition(
+  entityId: string,
+  sectionId: string,
+  useWebSearch: boolean
+): Promise<GetOrGenerateStructuredLearningEntityDefinitionResponse> {
+  return apiPost<GetOrGenerateStructuredLearningEntityDefinitionResponse>(
+    `/studio/structured-learning/entities/${entityId}/definition`,
+    { sectionId, useWebSearch }
+  );
 }
 
 // ==================== Knowledge Graph edges (2026-08-14) ====================
@@ -352,6 +384,13 @@ export function getStructuredLearningPedagogyStatus(runId: string): Promise<Stru
   return apiGet<StructuredLearningPedagogyRunStatus>(`/studio/structured-learning/pedagogy/${runId}/status`);
 }
 
+/** Requests cooperative cancellation of an in-progress pedagogy run
+ * (2026-11-30) — the backend stops starting new sections, but a section
+ * already mid-flight may still finish its current agent call. */
+export function cancelStructuredLearningPedagogy(runId: string): Promise<{ Cancelled: boolean }> {
+  return apiPost<{ Cancelled: boolean }>('/studio/structured-learning/pedagogy/cancel', { runId });
+}
+
 /** The single currently in-progress pedagogy (Step 3) run, if any — lets
  * the global "generating" banner find its way back after the browser lost
  * the in-memory RunId (2026-08-30). Null when nothing is running. */
@@ -413,9 +452,26 @@ export function setStructuredLearningStepContent(
   sectionId: string,
   stepType: string,
   content: string,
-  confirmed: boolean
+  confirmed: boolean,
+  editedByEmail?: string | null
 ): Promise<StructuredLearningStepDetail> {
-  return apiPost<StructuredLearningStepDetail>(`/studio/structured-learning/sections/${sectionId}/steps/${stepType}/content`, { content, confirmed });
+  return apiPost<StructuredLearningStepDetail>(`/studio/structured-learning/sections/${sectionId}/steps/${stepType}/content`, { content, confirmed, editedByEmail });
+}
+
+// ==================== Step Content edit audit trail (2026-11-18) ====================
+// Who hand-edited the AI-generated step Content directly (bypassing the
+// source-text regeneration pipeline), when, and what the text was before
+// each edit. Scoped to the Teaching ("Learn") step for now.
+
+export interface StructuredLearningStepContentVersion {
+  VersionNumber: number;
+  Content: string;
+  EditedByEmail: string | null;
+  CreatedDate: string;
+}
+
+export function getStructuredLearningStepContentVersions(stepId: string): Promise<StructuredLearningStepContentVersion[]> {
+  return apiGet<StructuredLearningStepContentVersion[]>(`/studio/structured-learning/steps/${stepId}/content/versions`);
 }
 
 export function addStructuredLearningDeepDiveCard(sectionId: string, instruction: string): Promise<StructuredLearningStepDetail> {
@@ -432,6 +488,56 @@ export function editStructuredLearningDeepDiveCard(
 
 export function deleteStructuredLearningDeepDiveCard(sectionId: string, cardIndex: number): Promise<StructuredLearningStepDetail> {
   return apiDelete<StructuredLearningStepDetail>(`/studio/structured-learning/sections/${sectionId}/deepdive/cards/${cardIndex}`);
+}
+
+// ==================== Apply Your Knowledge (2026-11-30) ====================
+// Replaces Deep Dive: worked problem + solution per card, illustrated with
+// a diagram/sketch-style image (never photorealistic). AI generation is
+// one-at-a-time: "Preview" drafts a single card (grounded in the Teaching
+// step's text + its real images) and generates its illustration, WITHOUT
+// adding it to the step yet; the professor then either Approves it (Add,
+// passing the already-generated IllustrationId through so it's never
+// regenerated) or discards it and previews another. Manual "write it
+// myself" cards go straight to Add with no IllustrationId. Edit/Delete are
+// direct field patches typed by the reviewing professor (no LLM call).
+
+export interface StructuredLearningApplyYourKnowledgeCardFields {
+  Title: string;
+  ProblemStatement: string;
+  SolutionText: string;
+  ReflectionPrompt?: string | null;
+  IllustrationPrompt?: string | null;
+  IllustrationId?: string | null;
+}
+
+export function previewStructuredLearningApplyYourKnowledgeCard(
+  sectionId: string,
+  languageCode: string,
+  additionalInstruction?: string
+): Promise<StructuredLearningApplyYourKnowledgeCardFields> {
+  return apiPost<StructuredLearningApplyYourKnowledgeCardFields>(`/studio/structured-learning/sections/${sectionId}/apply-your-knowledge/preview`, {
+    languageCode,
+    additionalInstruction: additionalInstruction?.trim() || undefined,
+  });
+}
+
+export function addStructuredLearningApplyYourKnowledgeCard(
+  sectionId: string,
+  card: StructuredLearningApplyYourKnowledgeCardFields
+): Promise<StructuredLearningStepDetail> {
+  return apiPost<StructuredLearningStepDetail>(`/studio/structured-learning/sections/${sectionId}/apply-your-knowledge/cards/add`, card);
+}
+
+export function editStructuredLearningApplyYourKnowledgeCard(
+  sectionId: string,
+  cardIndex: number,
+  card: StructuredLearningApplyYourKnowledgeCardFields
+): Promise<StructuredLearningStepDetail> {
+  return apiPost<StructuredLearningStepDetail>(`/studio/structured-learning/sections/${sectionId}/apply-your-knowledge/cards/${cardIndex}/edit`, card);
+}
+
+export function deleteStructuredLearningApplyYourKnowledgeCard(sectionId: string, cardIndex: number): Promise<StructuredLearningStepDetail> {
+  return apiDelete<StructuredLearningStepDetail>(`/studio/structured-learning/sections/${sectionId}/apply-your-knowledge/cards/${cardIndex}`);
 }
 
 // ==================== Source-text editing + versioning (2026-11-11) ====================
@@ -470,9 +576,49 @@ export function editStructuredLearningSourceText(
   newText: string | null,
   instruction: string | null,
   imageInstruction: string | null,
-  usePerplexitySearch = false
+  usePerplexitySearch = false,
+  editedByEmail: string | null = null,
+  previewedTeachingContent: string | null = null,
+  previewedIllustrationPrompt: string | null = null,
+  previewedImageBase64: string | null = null,
+  previewedImageContentType: string | null = null,
+  previewedWebSearchCitations: string[] | null = null
 ): Promise<StructuredLearningSourceTextEditResult> {
   return apiPost<StructuredLearningSourceTextEditResult>(`/studio/structured-learning/sections/${sectionId}/source-text/edit`, {
+    newText,
+    instruction,
+    imageInstruction,
+    usePerplexitySearch,
+    editedByEmail,
+    previewedTeachingContent,
+    previewedIllustrationPrompt,
+    previewedImageBase64,
+    previewedImageContentType,
+    previewedWebSearchCitations,
+  });
+}
+
+export interface StructuredLearningSourceTextPreviewResult {
+  ProposedTeachingContent: string;
+  IllustrationPrompt: string | null;
+  ImageBase64: string | null;
+  ImageContentType: string | null;
+  WebSearchCitations: string[];
+}
+
+/// Step 1 of the 2-step "Edit source text with AI" flow (2026-11-28) —
+/// returns the proposed Teaching text + illustration WITHOUT saving or
+/// regenerating anything (no audio, no Knowledge Graph/Facts, no steps
+/// rebuild). Only calling editStructuredLearningSourceText afterward (once
+/// the reviewer approves the preview) actually runs the full pipeline.
+export function previewStructuredLearningSourceTextEdit(
+  sectionId: string,
+  newText: string | null,
+  instruction: string | null,
+  imageInstruction: string | null,
+  usePerplexitySearch = false
+): Promise<StructuredLearningSourceTextPreviewResult> {
+  return apiPost<StructuredLearningSourceTextPreviewResult>(`/studio/structured-learning/sections/${sectionId}/source-text/preview`, {
     newText,
     instruction,
     imageInstruction,
@@ -482,6 +628,29 @@ export function editStructuredLearningSourceText(
 
 export function getStructuredLearningSourceTextVersions(sectionId: string): Promise<StructuredLearningSourceTextVersion[]> {
   return apiGet<StructuredLearningSourceTextVersion[]>(`/studio/structured-learning/sections/${sectionId}/source-text/versions`);
+}
+
+// ==================== Unified edit audit trail (2026-11-19) ====================
+// One merged, chronological table of every change made to this Engram via
+// the "Edit source text with AI" box: source-text replacements (who, new/
+// previous version, when), Teaching-step narration-only instructions (the
+// prompt used), and Teaching-step illustration regenerations (the prompt
+// used). Replaces the separate per-type version panels with one view.
+
+export interface StructuredLearningAuditTrailEntry {
+  /// "SourceText" | "Narration" | "Image"
+  Type: string;
+  VersionNumber: number | null;
+  PreviousVersionNumber: number | null;
+  EditedByEmail: string | null;
+  Instruction: string | null;
+  TextPreview: string | null;
+  StoragePath: string | null;
+  CreatedDate: string;
+}
+
+export function getStructuredLearningSectionAuditTrail(sectionId: string): Promise<StructuredLearningAuditTrailEntry[]> {
+  return apiGet<StructuredLearningAuditTrailEntry[]>(`/studio/structured-learning/sections/${sectionId}/audit-trail`);
 }
 
 export interface RenameStructuredLearningSectionResult {
@@ -595,6 +764,23 @@ export interface WorkplaceApplicationDto {
   PracticalActions: string[];
   AudioUrl: string;
   LanguageCode: string;
+  UserInstructions?: string;
+  WhyThisMatters?: string;
+  WorkedExamples?: WorkplaceWorkedExample[];
+}
+
+export interface WorkplaceWorkedExample {
+  Title: string;
+  Situation: string;
+  InputsAndAssumptions: string;
+  Steps: string[];
+  Artifact: string;
+  ArtifactLanguage: string;
+  ExpectedResult: string;
+  Validation: string;
+  VisualAidNeeded?: boolean;
+  VisualAidCaption?: string;
+  VisualAidImageUrl?: string;
 }
 
 export function getStructuredLearningWorkplaceApplication(
@@ -609,6 +795,52 @@ export function getStructuredLearningWorkplaceApplication(
   if (force) query.set('force', 'true');
   const qs = query.toString() ? `?${query.toString()}` : '';
   return apiGet<WorkplaceApplicationDto>(`/studio/structured-learning/sections/${sectionId}/workplace-application${qs}`);
+}
+
+/** POST variant — required the FIRST time a workplace application is generated for a given
+ * section/person (the GET above refuses to auto-generate without userInstructions). */
+export function generateStructuredLearningWorkplaceApplication(
+  sectionId: string,
+  userInstructions: string,
+  personId?: string,
+  languageCode?: string
+): Promise<WorkplaceApplicationDto> {
+  return apiPost<WorkplaceApplicationDto>(`/studio/structured-learning/sections/${sectionId}/workplace-application`, {
+    personId,
+    userInstructions,
+    languageCode,
+  });
+}
+
+/** Summary row of a past "In your role" case — every case ever generated is kept (never
+ * overwritten), so students can review old cases without losing them (2026-11-24). */
+export interface WorkplaceApplicationHistorySummary {
+  HistoryId: string;
+  AttemptNumber: number;
+  ScenarioTitle: string;
+  UserInstructions: string;
+  CreatedDate: string;
+}
+
+export function listStructuredLearningWorkplaceApplicationHistory(
+  sectionId: string,
+  personId: string
+): Promise<WorkplaceApplicationHistorySummary[]> {
+  const query = new URLSearchParams({ personId });
+  return apiGet<WorkplaceApplicationHistorySummary[]>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/history?${query.toString()}`
+  );
+}
+
+export function getStructuredLearningWorkplaceApplicationHistoryItem(
+  sectionId: string,
+  personId: string,
+  historyId: string
+): Promise<WorkplaceApplicationDto> {
+  const query = new URLSearchParams({ personId });
+  return apiGet<WorkplaceApplicationDto>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/history/${historyId}?${query.toString()}`
+  );
 }
 
 export interface WorkplaceMentorChatResponse {
@@ -697,6 +929,223 @@ export function postStructuredLearningWorkplaceChat(
   );
 }
 
+// ==================== Workplace Application Practice ("Practice My Workplace Application") ====================
+// Practice with AI feedback — NOT a formal assessment, NOT mastery. Builds on the already-generated
+// Workplace Scenario above; this feature does not generate a new scenario of its own.
+
+export type WorkplacePracticeCriterionStatus =
+  | 'Demonstrated'
+  | 'PartiallyDemonstrated'
+  | 'NotDemonstrated'
+  | 'InsufficientEvidence';
+
+/** How this practice case was generated (2026-11-24): WorkplaceArtifact uses the learner's "In Your Role"
+ *  scenario; CommunicationScenario is an AI-invented situation for foundational/conceptual Engrams with no
+ *  natural workplace artifact; UserDefined comes from the learner's own "Create your own scenario" input. */
+export type WorkplacePracticeMode = 'WorkplaceArtifact' | 'CommunicationScenario' | 'UserDefined';
+
+export interface WorkplacePracticeCriterion {
+  CriterionId: string;
+  Name: string;
+  Description: string;
+  WhatToLookFor: string;
+  IsCritical: boolean;
+  SourceReference: string;
+}
+
+export interface WorkplacePracticeDto {
+  PracticeId: string;
+  SectionId: string;
+  PersonId: string;
+  PracticeTitle: string;
+  Instructions: string;
+  ExpectedArtifact: string;
+  EvidenceModality: string;
+  Criteria: WorkplacePracticeCriterion[];
+  Constraints: string[];
+  CompletionGuidance: string;
+  CriteriaVersion: number;
+  PracticeMode: WorkplacePracticeMode;
+  VisualAidCaption: string;
+  VisualAidImageUrl: string;
+  CreatedDate: string;
+}
+
+export interface WorkplacePracticeHistorySummary {
+  PracticeId: string;
+  PracticeTitle: string;
+  CreatedDate: string;
+  AttemptCount: number;
+  PracticeMode: WorkplacePracticeMode;
+}
+
+export interface WorkplacePracticeCriterionResult {
+  CriterionId: string;
+  Status: WorkplacePracticeCriterionStatus;
+  /** 1-10 learning-feedback score for this criterion (2026-11-24). */
+  Score: number;
+  Observation: string;
+  EvidenceExcerpt: string;
+  ImprovementFeedback: string;
+  Confidence: string;
+}
+
+export interface WorkplacePracticeAttemptDto {
+  AttemptId: string;
+  PracticeId: string;
+  AttemptNumber: number;
+  SubmittedEvidenceText: string;
+  CriteriaResults: WorkplacePracticeCriterionResult[];
+  OverallFeedback: string;
+  Strengths: string[];
+  ImprovementAreas: string[];
+  SuggestedNextAttempt: string;
+  RequiresHumanReview: boolean;
+  HumanReviewReason?: string | null;
+  SubmittedAt: string;
+}
+
+/** Thrown when the Workplace Scenario ("In Your Role") was never generated for this section/person —
+ *  the practice cannot be built without it as grounding. */
+export class WorkplacePracticeScenarioRequiredError extends Error {
+  constructor() {
+    super('WorkplaceScenarioNotGenerated');
+    this.name = 'WorkplacePracticeScenarioRequiredError';
+  }
+}
+
+/** Idempotent: returns the existing practice for this section/person if one was already generated,
+ *  otherwise generates a new one from the existing Workplace Scenario. */
+export async function getOrCreateStructuredLearningWorkplacePractice(
+  sectionId: string,
+  personId: string,
+  evidenceModality?: 'Text' | 'Code' | 'Voice' | 'Audio' | 'Video',
+  forceNewCase?: boolean,
+  userScenarioContext?: string
+): Promise<WorkplacePracticeDto> {
+  try {
+    const query = new URLSearchParams({ personId });
+    if (evidenceModality) query.set('evidenceModality', evidenceModality);
+    if (forceNewCase) query.set('forceNewCase', 'true');
+    if (userScenarioContext) query.set('userScenarioContext', userScenarioContext);
+    return await apiGet<WorkplacePracticeDto>(
+      `/studio/structured-learning/sections/${sectionId}/workplace-application/practice?${query.toString()}`
+    );
+  } catch (err) {
+    if (err instanceof Error && /workplace scenario/i.test(err.message)) {
+      throw new WorkplacePracticeScenarioRequiredError();
+    }
+    throw err;
+  }
+}
+
+export function submitStructuredLearningWorkplacePracticeAttempt(
+  practiceId: string,
+  personId: string,
+  evidenceText: string
+): Promise<WorkplacePracticeAttemptDto> {
+  return apiPost<WorkplacePracticeAttemptDto>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/attempts`,
+    { personId, evidenceText }
+  );
+}
+
+/** Mints a short-lived Azure OpenAI Realtime session for a Voice/Audio practice case (2026-11-24)
+ *  — self-contained to Structured Learning Practice, unrelated to SimulationLabs. The caller
+ *  negotiates WebRTC directly against Azure using the returned RealtimeCallsUrl/ClientSecret (see
+ *  WorkplacePracticeVoiceModal), then submits the assembled transcript via the existing
+ *  submitStructuredLearningWorkplacePracticeAttempt above. */
+export interface WorkplacePracticeVoiceSessionDto {
+  ClientSecret: string;
+  RealtimeCallsUrl: string;
+  Model: string;
+  Voice: string;
+  ExpiresAtUnixSeconds?: number | null;
+  /** Full system instructions minted for this call — re-sent via `session.update` after each
+   *  learner turn to keep the model from drifting out of its counterpart role (2026-11-24). */
+  Instructions?: string;
+}
+
+export function requestStructuredLearningWorkplacePracticeVoiceSession(
+  practiceId: string,
+  personId: string
+): Promise<WorkplacePracticeVoiceSessionDto> {
+  return apiPost<WorkplacePracticeVoiceSessionDto>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/voice-session`,
+    { personId }
+  );
+}
+
+export function listStructuredLearningWorkplacePracticeAttempts(
+  practiceId: string,
+  personId: string
+): Promise<WorkplacePracticeAttemptDto[]> {
+  return apiGet<WorkplacePracticeAttemptDto[]>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/attempts?personId=${personId}`
+  );
+}
+
+export interface WorkplacePracticeImprovedDraftDto {
+  ImprovedDraftText: string;
+  ChangesMade: string[];
+}
+
+/** "Improve with AI" (2026-11-24) — rewrites the person's LAST attempt into a stronger, editable
+ *  draft using that attempt's own feedback. Never auto-submitted. */
+export function improveStructuredLearningWorkplacePracticeAttempt(
+  practiceId: string,
+  personId: string
+): Promise<WorkplacePracticeImprovedDraftDto> {
+  return apiPost<WorkplacePracticeImprovedDraftDto>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/improve`,
+    { personId }
+  );
+}
+
+/** Full practice-case history (2026-11-24) — every past practice case ever generated, newest
+ *  first. None are ever deleted; lets the student (or a reviewer) revisit an older case. */
+export function listStructuredLearningWorkplacePracticeHistory(
+  sectionId: string,
+  personId: string
+): Promise<WorkplacePracticeHistorySummary[]> {
+  return apiGet<WorkplacePracticeHistorySummary[]>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/practice/history?personId=${personId}`
+  );
+}
+
+export function getStructuredLearningWorkplacePracticeHistoryItem(
+  sectionId: string,
+  personId: string,
+  practiceId: string
+): Promise<WorkplacePracticeDto> {
+  return apiGet<WorkplacePracticeDto>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/practice/history/${practiceId}?personId=${personId}`
+  );
+}
+
+/** Deletes one past practice case and all of its attempts (2026-11-25). */
+export function deleteStructuredLearningWorkplacePracticeHistoryItem(
+  sectionId: string,
+  personId: string,
+  practiceId: string
+): Promise<void> {
+  return apiDelete(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/practice/history/${practiceId}?personId=${personId}`
+  );
+}
+
+/** Deletes one individual attempt within a practice case (2026-11-25) — the case and its other
+ *  attempts are kept. */
+export function deleteStructuredLearningWorkplacePracticeAttempt(
+  practiceId: string,
+  personId: string,
+  attemptId: string
+): Promise<void> {
+  return apiDelete(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/attempts/${attemptId}?personId=${personId}`
+  );
+}
+
 /** Video wizard tab 3 "Generar con IA" — cheap ephemeral starting-image
  * candidate, optionally guided by an uploaded reference image. */
 export function generateStructuredLearningVideoStartImage(
@@ -775,6 +1224,17 @@ export function deleteStructuredLearningLectureScene(
   sceneIndex: number
 ): Promise<{ SectionId: string; DeletedSceneIndex: number; RemainingSceneCount: number }> {
   return apiDelete(`/studio/structured-learning/sections/${sectionId}/professor-lecture/scenes/${sceneIndex}`);
+}
+
+/** Removes ONLY the generated image from one scene (2026-11-27) — keeps the
+ * scene's text/audio intact, it just plays with no image afterward. Rejected
+ * server-side if this would leave the Engram's lecture with zero scene images.
+ * See backend's RemoveStructuredLearningLectureSceneImageFunction. */
+export function removeStructuredLearningLectureSceneImage(
+  sectionId: string,
+  sceneIndex: number
+): Promise<void> {
+  return apiDelete(`/studio/structured-learning/sections/${sectionId}/professor-lecture/scenes/${sceneIndex}/image`);
 }
 
 /** Merges 2+ already-generated videos, in the given order, into one new
@@ -866,6 +1326,43 @@ export function addStructuredLearningSection(
  * DeleteStructuredLearningSectionModal). */
 export function deleteStructuredLearningSection(documentId: string, sectionId: string): Promise<void> {
   return apiDelete(`/studio/structured-learning/${documentId}/sections/${sectionId}`);
+}
+
+/** "Restructure Engram" (Course Structure Optimizer, 2026-12-01) — PUBLISHED
+ * course Engram-level Split (1 section -> targetCount) or Merge (2+
+ * ADJACENT sections, same chapter -> 1), never rewriting/shortening/
+ * expanding/summarizing content: a deterministic resolver slices/
+ * concatenates the original verbatim text. Call with `apply: false` first
+ * to get a reviewable proposal; only call again with `apply: true` after
+ * the designer confirms — new section(s) start with NotStarted pedagogy
+ * and must be (re)generated afterwards like any newly-added section. */
+export interface RestructureEngramPreview {
+  Title: string;
+  Content: string;
+}
+
+export interface RestructureEngramResponse {
+  Decision: 'Approved' | 'Alternative' | 'Rejected' | string;
+  Rationale: string;
+  CoveragePercent: number;
+  ValidationErrors: string[];
+  Applied: boolean;
+  ProposedEngrams: RestructureEngramPreview[];
+}
+
+export function restructureStructuredLearningEngram(
+  documentId: string,
+  mode: 'Split' | 'Merge',
+  sectionIds: string[],
+  targetCount: number = 2,
+  apply: boolean = false
+): Promise<RestructureEngramResponse> {
+  return apiPost<RestructureEngramResponse>(`/studio/structured-learning/${documentId}/sections/restructure`, {
+    mode,
+    sectionIds,
+    targetCount,
+    apply,
+  });
 }
 
 /** "Add AI module" feature (2026-11-12) — adds a brand-new chapter made up
@@ -1010,7 +1507,15 @@ export interface StructuredLearningSourceIllustration {
 export interface StructuredLearningDocumentDetail {
   StructuredLearningDocumentId: string;
   DocumentName: string;
+  /** Original file name of the source PDF this course was generated from, if
+   * one was attached/uploaded — null otherwise (e.g. "Texto/idea" entry
+   * point, or a course created before this field existed). */
+  SourceDocumentFileName?: string | null;
   CreatedDate: string;
+  /** UTC timestamp of the last content change after creation (e.g. a
+   * Gap-driven Engram restructure apply) — null if never restructured.
+   * Drives the "Actualizado - {fecha}" badge on the course page. */
+  ContentUpdatedAtUtc?: string | null;
   /** External code linking this document back to its origin (e.g.
    * "USA-PUBLIC-FIRST_GRADE-MATH-ELEM1-MATH-01") — the only trace of
    * country/education-system/grade for courses with no SubjectId/
@@ -1198,6 +1703,34 @@ export function updateStructuredLearningDocumentName(
   return apiPatch(`/studio/structured-learning/${documentId}/name`, { documentName });
 }
 
+/** URL to the original, as-uploaded source PDF this course was generated
+ * from — lighter-weight non-process analogue of getProcessDocumentPdfUrl.
+ * Only meaningful when StructuredLearningDocumentDetail.SourceDocumentFileName
+ * is set; otherwise the endpoint 404s. */
+export function getStructuredLearningSourcePdfUrl(documentId: string): string {
+  return apiImageUrl(`/studio/structured-learning/${documentId}/source-pdf`);
+}
+
+/** Attaches (or replaces) the original source PDF for an existing course —
+ * the retroactive "paso 1" path for courses created before PDF retention
+ * existed, or created from the "Texto/idea" entry point. */
+export function attachStructuredLearningSourcePdf(
+  documentId: string,
+  fileName: string,
+  contentBase64: string,
+): Promise<{ StructuredLearningDocumentId: string; SourceDocumentFileName: string }> {
+  return apiPost(`/studio/structured-learning/${documentId}/source-pdf`, { fileName, contentBase64 });
+}
+
+/** Generates a PDF from the course's own content (title, summary, per-Engram
+ * token counts/steps/images/source text) and attaches it as the course's
+ * "Original PDF" — for courses with nothing to show in that card otherwise. */
+export function generateStructuredLearningCoursePdf(
+  documentId: string,
+): Promise<{ StructuredLearningDocumentId: string; SourceDocumentFileName: string }> {
+  return apiPost(`/studio/structured-learning/${documentId}/generate-pdf-from-content`, {});
+}
+
 /** Lightweight read-only listing (2026-08-10) — lets the catalog page show
  * these as cards without the full Capability-model integration. */
 export interface StructuredLearningDocumentSummary {
@@ -1209,6 +1742,7 @@ export interface StructuredLearningDocumentSummary {
   CoverIllustrationId: string | null;
   Category?: string | null;
   TargetSkill?: string | null;
+  SourceVideoId?: string | null;
   PedagogicalAudience?: string | null;
   Language?: 'es' | 'en';
   IsGlobal?: boolean;
@@ -1438,6 +1972,158 @@ export function submitStructuredLearningDeepDiveAttempt(
   return apiPost<SubmitStructuredLearningDeepDiveAttemptResult>(
     `/studio/structured-learning/sections/${sectionId}/deepdive/attempt`,
     { studentResponse, tutorPromptShown: tutorPromptShown ?? null }
+  );
+}
+
+// ==================== "Ficha Técnica Académica" (2026-12-01) ====================
+// Institutional Tecnológico de Monterrey-style document for an already-built
+// Structured Learning course — see StructuredLearningFichaTecnicaAgent.cs.
+// Document counts (engrams/chapters/images/hours) are computed by the UI from
+// the already-loaded StructuredLearningDocumentDetail; only the fields a
+// reviewer must provide (certificate naming, school, audience, etc.) are
+// collected via a modal.
+
+export interface StructuredLearningFichaTecnicaAcademicCoordinator {
+  name: string;
+  highestDegree: string;
+  bio: string;
+}
+
+export interface StructuredLearningFichaTecnicaCompetitorProgram {
+  name: string;
+  programType: string;
+  university: string;
+  differentiator: string;
+}
+
+export interface StructuredLearningFichaTecnicaRequest {
+  courseName: string;
+  sourceDocumentFileName?: string | null;
+  executiveSummary?: string | null;
+  totalEngrams: number;
+  totalChapters: number;
+  totalImages: number;
+  totalEstimatedHours: number;
+  chapterTitles: string[];
+
+  certificateName: string;
+  alternativeCredentialName: string;
+  modality: string;
+  language: string;
+  level: string;
+  knowledgeArea: string;
+  /** One of: Microcertificado / Certificado Bronce / Certificado Plata / Certificado Oro / Certificación Diamante. Leave blank to let the agent pick based on SyncHours+AsyncHours. */
+  alternativeCredentialType: string;
+  /** Exact match to one of the 7 official "Escuela Nacional" options. */
+  nationalSchool: string;
+  /** Which official thematic-area catalog applies. */
+  thematicAreaCatalog: "AdministracionFinanzas" | "SEA";
+  /** Exact match to one item of the chosen catalog's official list. */
+  thematicArea: string;
+
+  // Perfil Meta
+  targetPositions: string;
+  yearsOfExperience: string;
+  recommendedAcademicLevel: string;
+  admissionRequirements: string;
+  distinctiveTraits: string;
+
+  /** Subset (any number) of the 7 official "Área Organizacional" options. */
+  organizationalAreas: string[];
+  industrySector: string;
+  /** Up to 2 of the 5 official "Nivel de Liderazgo" stages. */
+  leadershipLevels: string[];
+  /** 1-2 of "Principiante" / "Intermedio" / "Avanzado". */
+  specializationLevels: string[];
+
+  academicCoordinators: StructuredLearningFichaTecnicaAcademicCoordinator[];
+
+  // Duración del Programa
+  syncHours: number;
+  asyncHours: number;
+
+  competitorPrograms: StructuredLearningFichaTecnicaCompetitorProgram[];
+
+  additionalNotes?: string | null;
+}
+
+export interface StructuredLearningFichaTecnicaResult {
+  MarkdownDocument: string;
+}
+
+export function generateStructuredLearningFichaTecnica(
+  documentId: string,
+  request: StructuredLearningFichaTecnicaRequest
+): Promise<StructuredLearningFichaTecnicaResult> {
+  return apiPost<StructuredLearningFichaTecnicaResult>(
+    `/studio/structured-learning/${documentId}/ficha-tecnica`,
+    request
+  );
+}
+
+// ---- Persisted Ficha Técnica (2026-12-01) — so inputs/result survive a
+// modal close or page reload. See GenerateStructuredLearningFichaTecnicaFunction
+// (save) and GetStructuredLearningFichaTecnicaFunction (load). ----
+
+export interface StructuredLearningFichaTecnicaPersistedResult {
+  HasData: boolean;
+  InputsJson: string | null;
+  MarkdownDocument: string | null;
+  GeneratedAtUtc: string | null;
+}
+
+export function getStructuredLearningFichaTecnica(
+  documentId: string
+): Promise<StructuredLearningFichaTecnicaPersistedResult> {
+  return apiGet<StructuredLearningFichaTecnicaPersistedResult>(
+    `/studio/structured-learning/${documentId}/ficha-tecnica`
+  );
+}
+
+// ---- "Sugerir con IA" field suggestion (2026-12-01) ----
+// Lightweight agent that proposes values for the modal's form fields (never
+// Coordinadores Académicos / Programas Competidores) by reading the course's
+// name/summary/chapters. See StructuredLearningFichaTecnicaFieldSuggestionAgent.cs.
+
+export interface StructuredLearningFichaTecnicaFieldSuggestionRequest {
+  courseName: string;
+  sourceDocumentFileName?: string | null;
+  executiveSummary?: string | null;
+  totalEngrams: number;
+  totalChapters: number;
+  totalEstimatedHours: number;
+  chapterTitles: string[];
+}
+
+export interface StructuredLearningFichaTecnicaFieldSuggestionResult {
+  CertificateName: string;
+  AlternativeCredentialName: string;
+  KnowledgeArea: string;
+  Level: string;
+  AlternativeCredentialType: string;
+  NationalSchool: string;
+  ThematicAreaCatalog: 'AdministracionFinanzas' | 'SEA';
+  ThematicArea: string;
+  TargetPositions: string;
+  YearsOfExperience: string;
+  RecommendedAcademicLevel: string;
+  AdmissionRequirements: string;
+  DistinctiveTraits: string;
+  OrganizationalAreas: string[];
+  IndustrySector: string;
+  LeadershipLevels: string[];
+  SpecializationLevels: string[];
+  SyncHours: number;
+  AsyncHours: number;
+}
+
+export function suggestStructuredLearningFichaTecnicaFields(
+  documentId: string,
+  request: StructuredLearningFichaTecnicaFieldSuggestionRequest
+): Promise<StructuredLearningFichaTecnicaFieldSuggestionResult> {
+  return apiPost<StructuredLearningFichaTecnicaFieldSuggestionResult>(
+    `/studio/structured-learning/${documentId}/ficha-tecnica/suggest-fields`,
+    request
   );
 }
 

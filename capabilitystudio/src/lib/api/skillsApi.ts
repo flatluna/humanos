@@ -1,4 +1,4 @@
-import { apiGet } from './httpClient';
+import { apiGet, apiPostFile } from './httpClient';
 
 /**
  * Read-only client for the tenant's reusable Skill catalog (2026-08-01
@@ -64,4 +64,14 @@ export function getSkillsSummary(tenantId: string, category?: string): Promise<S
   const params = new URLSearchParams({ summary: 'true' });
   if (category) params.set('category', category);
   return apiGet<SkillSummaryDto[]>(`/tenants/${tenantId}/skills?${params.toString()}`);
+}
+
+/** (2026-11-26) Replaces the reference PDF stored in the Data Lake for a
+ * Capability/Skill — see backend's UploadSkillDocumentFunction. The
+ * backend itself deletes whatever document previously occupied this
+ * skill's storage path once the new one is safely uploaded, so this
+ * never leaves an orphaned old file behind. Returns the updated SkillDto
+ * (with the new DocumentStoragePath/DocumentFileName). */
+export function replaceSkillDocument(skillId: string, file: File): Promise<SkillDto> {
+  return apiPostFile<SkillDto>(`/skills/${skillId}/document?fileName=${encodeURIComponent(file.name)}`, file);
 }

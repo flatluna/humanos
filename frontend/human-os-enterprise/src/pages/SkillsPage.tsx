@@ -18,6 +18,7 @@ import {
   X,
   Filter,
   Sparkles,
+  Scale,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import {
@@ -26,7 +27,10 @@ import {
   syncSkillsFromJobRoles,
   type SkillDto,
 } from '@/api/skillsApi';
-import { getProcessStudioCourseStatus } from '@/api/processDocumentsApi';
+import {
+  getProcessDocumentStructure,
+  getProcessStudioCourseStatus,
+} from '@/api/processDocumentsApi';
 
 const CATEGORY_TABS = [
   {
@@ -56,6 +60,13 @@ const CATEGORY_TABS = [
     descKey: 'skills.categoryTabs.hr-processes.description',
     icon: ShieldCheck,
     color: 'rose',
+  },
+  {
+    id: 'policies',
+    labelKey: 'skills.categoryTabs.policies.label',
+    descKey: 'skills.categoryTabs.policies.description',
+    icon: Scale,
+    color: 'emerald',
   },
 ] as const;
 
@@ -105,6 +116,20 @@ function buildCapabilityStudioDetailUrl(
   return `${CAPABILITY_STUDIO_URL}${studioPath}`;
 }
 
+function buildCapabilityStudioUpdateUrl(
+  processDocumentId: string,
+  studioDocumentId: string,
+  user?: { oid: string; tid: string; email: string } | null,
+): string {
+  const params = new URLSearchParams({ processDocumentId });
+  const studioPath = `/structured-learning/${studioDocumentId}/process-update?${params.toString()}`;
+
+  if (user) {
+    return `http://localhost:7071/api/humanos/studio-launch?oid=${encodeURIComponent(user.oid)}&tid=${encodeURIComponent(user.tid)}&email=${encodeURIComponent(user.email)}&returnTo=${encodeURIComponent(studioPath)}`;
+  }
+  return `${CAPABILITY_STUDIO_URL}${studioPath}`;
+}
+
 function isCategoryTabId(value: string | undefined): value is CategoryTabId {
   return CATEGORY_TABS.some((tab) => tab.id === value);
 }
@@ -113,7 +138,8 @@ function isCategoryTabId(value: string | undefined): value is CategoryTabId {
  * se generó?" — only rendered for skills sourced from a process document (department-processes /
  * hr-processes) that already have a Studio course linked (2026-11-17). */
 function StudioCourseStatusBadge({ processDocumentId }: { processDocumentId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { user } = useAuth();
   const { data: status } = useQuery({
     queryKey: ['process-studio-course-status', processDocumentId],
     queryFn: () => getProcessStudioCourseStatus(processDocumentId),
@@ -122,11 +148,31 @@ function StudioCourseStatusBadge({ processDocumentId }: { processDocumentId: str
     // triggered — refetch periodically so the badge flips to "completo" without a manual refresh.
     refetchInterval: (query) => (query.state.data?.pendingCount ? 15000 : false),
   });
+  const { data: processStructure } = useQuery({
+    queryKey: ['process-document-structure', processDocumentId],
+    queryFn: () => getProcessDocumentStructure(processDocumentId, user?.tenantId),
+    enabled: !!processDocumentId,
+  });
 
-  if (!status || !status.studioDocumentId) return null;
+  if (!status) return null;
 
-  if (status.pendingCount > 0) {
-    return (
+  const lastVersionUpdatedAtUtc =
+    status.lastVersionUpdatedAtUtc ?? processStructure?.uploaded_at_utc ?? null;
+  const rawUpdatedBy =
+    status.lastVersionUpdatedBy ?? processStructure?.uploaded_by ?? null;
+  const lastVersionUpdatedBy =
+    rawUpdatedBy && rawUpdatedBy === user?.oid ? user.email : rawUpdatedBy;
+  const currentVersion = status.currentVersion ?? processStructure?.version ?? null;
+  const updatedAt = lastVersionUpdatedAtUtc
+    ? new Intl.DateTimeFormat(i18n.language, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(lastVersionUpdatedAtUtc))
+    : null;
+
+  let courseBadge: React.ReactNode = null;
+  if (status.studioDocumentId && status.pendingCount > 0) {
+    courseBadge = (
       <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
         {t('skills.studioCourseGenerating', '{{pending}} de {{total}} engrams pendientes', {
           pending: status.pendingCount,
@@ -134,10 +180,8 @@ function StudioCourseStatusBadge({ processDocumentId }: { processDocumentId: str
         })}
       </span>
     );
-  }
-
-  if (status.isOutdated) {
-    return (
+  } else if (status.isOutdated) {
+    courseBadge = (
       <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
         {t('skills.studioCourseOutdated', 'Desactualizado (curso v{{generated}}, proceso v{{current}})', {
           generated: status.generatedFromVersion ?? '?',
@@ -145,17 +189,88 @@ function StudioCourseStatusBadge({ processDocumentId }: { processDocumentId: str
         })}
       </span>
     );
-  }
-
-  if (status.isComplete) {
-    return (
+  } else if (status.isComplete) {
+    courseBadge = (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
-        {t('skills.studioCourseComplete', 'Curso completo (v{{version}})', { version: status.currentVersion ?? '?' })}
+        {t('skills.studioCourseComplete', 'Curso completo (v{{version}})', { version: currentVersion ?? '?' })}
       </span>
     );
   }
 
-  return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {courseBadge}
+      <span className="text-[11px] text-slate-500 dark:text-white/45">
+        {t('skills.processLatestVersion', 'Última versión v{{version}}', {
+          version: currentVersion ?? '?',
+        })}
+        {updatedAt && (
+          <>
+            {' · '}
+            {updatedAt}
+          </>
+        )}
+        {lastVersionUpdatedBy && (
+          <>
+            {' · '}
+            {t('skills.processVersionUpdatedBy', 'por {{author}}', {
+              author: lastVersionUpdatedBy,
+            })}
+          </>
+        )}
+        {!lastVersionUpdatedBy && (
+          <>
+            {' · '}
+            {t('skills.processVersionAuthorUnavailable', 'autor no registrado')}
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function ProcessCourseUpdateLink({
+  skill,
+  user,
+}: {
+  skill: SkillDto;
+  user: { oid: string; tid: string; email: string } | null;
+}) {
+  const { t } = useTranslation();
+  const processDocumentId = skill.sourceProcessDocumentId;
+  const { data: status } = useQuery({
+    queryKey: ['process-studio-course-status', processDocumentId],
+    queryFn: () => getProcessStudioCourseStatus(processDocumentId!),
+    enabled: !!processDocumentId,
+  });
+
+  if (!processDocumentId) {
+    return (
+      <a
+        href={buildGenerateCourseUrl(skill, user)}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-500/30 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+      >
+        <RefreshCw className="h-3 w-3" />
+        {t('skills.recreateCourse')}
+      </a>
+    );
+  }
+
+  if (!status?.isOutdated || !status.studioDocumentId) return null;
+
+  return (
+    <a
+      href={buildCapabilityStudioUpdateUrl(processDocumentId, status.studioDocumentId, user)}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+    >
+      <RefreshCw className="h-3 w-3" />
+      {t('skills.updateCourse', 'Actualizar curso')}
+    </a>
+  );
 }
 
 const COLOR_STYLES: Record<(typeof CATEGORY_TABS)[number]['color'], { chip: string; button: string; border: string }> = {
@@ -178,6 +293,11 @@ const COLOR_STYLES: Record<(typeof CATEGORY_TABS)[number]['color'], { chip: stri
     chip: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
     button: 'bg-gradient-to-r from-rose-600 to-rose-500 shadow-rose-500/30',
     border: 'border-rose-200 dark:border-rose-500/30',
+  },
+  emerald: {
+    chip: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    button: 'bg-gradient-to-r from-emerald-600 to-emerald-500 shadow-emerald-500/30',
+    border: 'border-emerald-200 dark:border-emerald-500/30',
   },
 };
 
@@ -264,6 +384,7 @@ export function SkillsPage() {
       'soft-skills': 0,
       'department-processes': 0,
       'hr-processes': 0,
+      'policies': 0,
     };
 
     for (const skill of allSkills) {
@@ -517,7 +638,10 @@ export function SkillsPage() {
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {skill.sourceProcessDepartmentName && (
                         <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
-                          {t('skills.sourceProcessDepartment', { department: skill.sourceProcessDepartmentName })}
+                          {t(
+                            skill.category === 'policies' ? 'skills.sourceProcessDepartmentPolicy' : 'skills.sourceProcessDepartment',
+                            { department: skill.sourceProcessDepartmentName },
+                          )}
                         </span>
                       )}
                       {skill.jobRoles.length === 0 ? (
@@ -563,15 +687,7 @@ export function SkillsPage() {
                               <ExternalLink className="h-3 w-3" />
                             </a>
                           ))}
-                          <a
-                            href={buildGenerateCourseUrl(skill, user)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-500/30 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            {t('skills.recreateCourse')}
-                          </a>
+                          <ProcessCourseUpdateLink skill={skill} user={user} />
                         </div>
                       ) : skill.matchedCapabilityId ? (
                         <>
@@ -585,15 +701,7 @@ export function SkillsPage() {
                             {t('skills.courseCreated')}
                             <ExternalLink className="h-3 w-3" />
                           </a>
-                          <a
-                            href={buildGenerateCourseUrl(skill, user)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="ml-2 inline-flex items-center gap-1.5 rounded-full border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-500/30 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            {t('skills.recreateCourse')}
-                          </a>
+                          <ProcessCourseUpdateLink skill={skill} user={user} />
                         </>
                       ) : (
                         <a
@@ -620,7 +728,11 @@ export function SkillsPage() {
                     <button
                       type="button"
                       title={t('common.edit')}
-                      onClick={() => navigate(`/skills/${skill.skillId}/edit`)}
+                      onClick={() =>
+                        skill.sourceProcessDocumentId
+                          ? navigate(`/enterprise-evolution/foundations/business-processes?id=${skill.sourceProcessDocumentId}`)
+                          : navigate(`/skills/${skill.skillId}/edit`)
+                      }
                       className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10"
                     >
                       <Pencil className="h-3.5 w-3.5" />

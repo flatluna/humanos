@@ -162,6 +162,14 @@ public sealed class StartStructuredLearningExtractionFunction
         /// <summary>Opt-in Perplexity AI web search for each engram — grounds
         /// every lesson/engram in real-time web results and saves sources in metadata.</summary>
         public bool UsePerplexitySearch { get; set; }
+
+        /// <summary>See StructuredLearningDocument.AuthorName's own doc
+        /// comment — free-text name of the professor/author of this course.</summary>
+        public string? AuthorName { get; set; }
+
+        /// <summary>See StructuredLearningDocument.ContentOwnershipDisclosureAccepted's
+        /// own doc comment — required true before a course can be created.</summary>
+        public bool ContentOwnershipDisclosureAccepted { get; set; }
     }
 
     [Function("StartStructuredLearningExtraction")]
@@ -252,7 +260,9 @@ public sealed class StartStructuredLearningExtractionFunction
             ExpandSparseContent = body.ExpandSparseContent,
             ContentExpansionModel = body.ContentExpansionModel,
             UseWebGroundingForExpansion = body.UseWebGroundingForExpansion,
-            UsePerplexitySearch = body.UsePerplexitySearch
+            UsePerplexitySearch = body.UsePerplexitySearch,
+            AuthorName = string.IsNullOrWhiteSpace(body.AuthorName) ? null : body.AuthorName,
+            ContentOwnershipDisclosureAccepted = body.ContentOwnershipDisclosureAccepted
         };
 
         try

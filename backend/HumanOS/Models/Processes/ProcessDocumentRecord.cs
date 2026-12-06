@@ -30,6 +30,19 @@ public sealed class ProcessDocumentRecord
 
     public Person? OwnerPerson { get; set; }
 
+    /// <summary>Person who authored the document content. This is independent from
+    /// the authenticated person who created the record.</summary>
+    public Guid? AuthorPersonId { get; set; }
+
+    public Person? AuthorPerson { get; set; }
+
+    /// <summary>Authenticated tenant person who created the record.</summary>
+    public Guid? CreatedByPersonId { get; set; }
+
+    public Person? CreatedByPerson { get; set; }
+
+    public string DocumentType { get; set; } = "BusinessProcess";
+
     public string Title { get; set; } = null!;
 
     public string? Code { get; set; }
@@ -108,4 +121,32 @@ public sealed class ProcessDocumentRecord
     /// UI show "course built from v1.0, process is now v2.0" even when nothing is currently
     /// flagged stale (2026-11-17).</summary>
     public string? StudioCourseGeneratedFromVersion { get; set; }
+
+    /// <summary>Cached JSON of the last <c>EngramGapRestructureResponse</c> built by
+    /// StructuredLearningEngramGapRestructureAgent for this process (2026-12-04) — building this
+    /// proposal reads every current Engram's full text through an LLM call, so re-running it on
+    /// every page load/reload would burn tokens for nothing. The gap-restructure review page loads
+    /// this cache first and only calls the agent again when the reviewer explicitly asks to
+    /// regenerate (e.g. the Gap Analysis itself changed).</summary>
+    public string? GapRestructureProposalJson { get; set; }
+
+    /// <summary>The Gap Analysis action item id the cached proposal above was built from — if the
+    /// reviewer opens this page for a DIFFERENT Gap Analysis item, the cache is stale/irrelevant
+    /// and must not be served.</summary>
+    public Guid? GapRestructureProposalGapAnalysisActionItemId { get; set; }
+
+    /// <summary>When the cached proposal above was generated — shown to the reviewer so they know
+    /// how fresh it is before deciding whether to regenerate.</summary>
+    public DateTime? GapRestructureProposalGeneratedAtUtc { get; set; }
+
+    /// <summary>The Gap Analysis action item id whose proposal was last successfully applied via
+    /// <c>ApplyGapRestructureAsync</c> (2026-12-04) — lets the review page detect "this exact
+    /// restructure was already applied" on load/reload and show a confirmation banner instead of
+    /// the "Aplicar cambios aprobados" button again, preventing a reviewer from re-applying (and
+    /// duplicating) an already-applied proposal.</summary>
+    public Guid? GapRestructureAppliedGapAnalysisActionItemId { get; set; }
+
+    /// <summary>When the restructure above was applied — shown to the reviewer in the
+    /// "already applied" banner.</summary>
+    public DateTime? GapRestructureAppliedAtUtc { get; set; }
 }

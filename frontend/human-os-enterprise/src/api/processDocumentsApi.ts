@@ -133,6 +133,10 @@ export interface ProcessTableDto {
 export interface ProcessDocumentStructureDto {
   document_id: string;
   process_name: string;
+  document_type?: 'BusinessProcess' | 'Policy';
+  author_person_id?: string | null;
+  created_at_utc?: string | null;
+  department_id?: string | null;
   process_code: string;
   document_title: string;
   source_file: {
@@ -402,6 +406,9 @@ export async function getCourseOutline(payload: CourseOutlineRequest): Promise<C
 export interface UploadProcessDocumentOptions {
   processName?: string;
   processDescription?: string;
+  documentType?: 'BusinessProcess' | 'Policy';
+  authorPersonId?: string;
+  departmentId?: string;
   organizationId?: string;
   isAsync?: boolean;
   onUploadProgress?: (progressEvent: { loaded: number; total?: number }) => void;
@@ -419,6 +426,15 @@ export async function uploadProcessDocument(
   }
   if (options?.processDescription) {
     formData.append('process_description', options.processDescription);
+  }
+  if (options?.documentType) {
+    formData.append('document_type', options.documentType);
+  }
+  if (options?.authorPersonId) {
+    formData.append('author_person_id', options.authorPersonId);
+  }
+  if (options?.departmentId) {
+    formData.append('department_id', options.departmentId);
   }
   if (options?.isAsync) {
     formData.append('is_async', 'true');
@@ -464,7 +480,11 @@ export interface ProcessDocumentListItemDto {
   code?: string;
   version: string;
   status: string;
+  documentType: 'BusinessProcess' | 'Policy';
+  authorPersonId?: string | null;
+  createdByPersonId?: string | null;
   ownerPersonId?: string | null;
+  departmentId?: string | null;
   totalStepsCount: number;
   uniqueSkillsCount: number;
   createdDate: string;
@@ -1084,6 +1104,9 @@ export interface ProcessDocumentDetailDto {
   departmentId?: string | null;
   jobRoleId?: string | null;
   ownerPersonId?: string | null;
+  documentType: 'BusinessProcess' | 'Policy';
+  authorPersonId?: string | null;
+  createdByPersonId?: string | null;
   status: string;
   totalStepsCount: number;
   uniqueSkillsCount: number;
@@ -1133,6 +1156,32 @@ export async function updateProcessDocumentOwner(
   return response.data;
 }
 
+/** Corrects Document Type / Author / Department after upload (e.g. legacy records saved
+ * before these fields existed). Same lightweight inline-edit pattern as `updateProcessDocumentOwner`. */
+export async function updateProcessDocumentMetadata(
+  documentId: string,
+  updates: {
+    documentType?: 'BusinessProcess' | 'Policy';
+    authorPersonId?: string | null;
+    departmentId?: string | null;
+  },
+  organizationId?: string,
+): Promise<{ processDocumentId: string; documentType: string; authorPersonId: string | null; departmentId: string | null }> {
+  const params = organizationId ? { organizationId } : undefined;
+  const response = await apiClient.put<{ processDocumentId: string; documentType: string; authorPersonId: string | null; departmentId: string | null }>(
+    `/process-documents/${encodeURIComponent(documentId)}/metadata`,
+    {
+      documentType: updates.documentType,
+      authorPersonId: updates.authorPersonId ?? undefined,
+      departmentId: updates.departmentId ?? undefined,
+      clearAuthor: updates.authorPersonId === null,
+      clearDepartment: updates.departmentId === null,
+    },
+    { params },
+  );
+  return response.data;
+}
+
 /** Persists "Who must follow this process?" immediately on toggle (Step 2), instead of requiring
  * the full save-analysis flow to be reached — see SetProcessDocumentScope on the backend. */
 export async function updateProcessDocumentScope(
@@ -1158,6 +1207,8 @@ export interface ProcessStudioCourseStatusDto {
   currentVersion: string | null;
   generatedFromVersion: string | null;
   isOutdated: boolean;
+  lastVersionUpdatedAtUtc: string | null;
+  lastVersionUpdatedBy: string | null;
 }
 
 /** Lets Department Processes (Enterprise) show whether the Studio course is fully generated
@@ -1169,4 +1220,3 @@ export async function getProcessStudioCourseStatus(documentId: string): Promise<
   );
   return response.data;
 }
-

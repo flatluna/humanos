@@ -18,12 +18,12 @@ public sealed class PostTecContigoChatFunction
 {
     private readonly TecContigoAgent _agent;
     private readonly TecContigoContextBuilder _contextBuilder;
-    private readonly PerplexitySearchService _perplexitySearch;
+    private readonly WebGroundingSearchService _perplexitySearch;
 
     public PostTecContigoChatFunction(
         TecContigoAgent agent,
         TecContigoContextBuilder contextBuilder,
-        PerplexitySearchService perplexitySearch)
+        WebGroundingSearchService perplexitySearch)
     {
         _agent = agent;
         _contextBuilder = contextBuilder;

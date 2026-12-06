@@ -45,6 +45,7 @@ export default function VoiceTutorAgent({
   autoConnect = true,
   compact = false,
   engramSessionId,
+  illustrationId,
 }: {
   /** Live-session path: the student is actually on (or has already completed) this step. */
   learningSessionStepId?: string;
@@ -76,6 +77,12 @@ export default function VoiceTutorAgent({
    * call is happening during (2026-10-02) — attaches reported usage to
    * that session instead of a lifetime-per-person bucket. */
   engramSessionId?: string;
+  /** "Ask about this image" voice path (ported from Studio) — a single
+   * StructuredLearningIllustration id. Provide this ALONE instead of every
+   * other target prop; the voice Agent greets once then waits silently for
+   * spoken questions about THAT image, grounded server-side the same way
+   * as the text version (StructuredLearningImageQaChatService). */
+  illustrationId?: string;
 }) {
   const { t, language } = useI18n();
 
@@ -88,7 +95,7 @@ export default function VoiceTutorAgent({
     error: t.voiceError,
   };
   const targetKey =
-    (structuredLearningSectionStepId ?? learningSessionStepId ?? (aiAgentQuestion ? `aiAgentQuestion:${aiAgentQuestion.question}` : `${capabilityGraphNodeId}:${stepType}`)) +
+    (structuredLearningSectionStepId ?? learningSessionStepId ?? illustrationId ?? (aiAgentQuestion ? `aiAgentQuestion:${aiAgentQuestion.question}` : `${capabilityGraphNodeId}:${stepType}`)) +
     (exampleCardIndex !== undefined ? ':' + exampleCardIndex : '') +
     (isQaMode ? ':qa' : '');
 
@@ -118,6 +125,7 @@ export default function VoiceTutorAgent({
   // StructuredLearningEngramUsageService). Only meaningful for the
   // Structured Learning Q&A path (structuredLearningSectionStepId set).
   const connectedAtRef = useRef<number | null>(null);
+  const voiceCallIdRef = useRef<string | undefined>(undefined);
 
   const teardown = useCallback(() => {
     if (animationFrameRef.current !== null) {
@@ -135,7 +143,14 @@ export default function VoiceTutorAgent({
       const durationSeconds = Math.round((Date.now() - connectedAtRef.current) / 1000);
       connectedAtRef.current = null;
       if (durationSeconds > 0) {
-        reportStructuredLearningVoiceUsage(structuredLearningSectionStepId, durationSeconds, personId, engramSessionId).catch(() => undefined);
+        reportStructuredLearningVoiceUsage(
+          structuredLearningSectionStepId,
+          durationSeconds,
+          personId,
+          engramSessionId,
+          voiceCallIdRef.current
+        ).catch(() => undefined);
+        voiceCallIdRef.current = undefined;
       }
     } else if (aiAgentQuestion && connectedAtRef.current !== null) {
       // Free-roaming /ai-agents "Talk about this" voice call — no step to
@@ -230,6 +245,8 @@ export default function VoiceTutorAgent({
           })
         : aiAgentQuestion
         ? await requestVoiceTutorSession({ aiAgentQuestion, personName, personId })
+        : illustrationId
+        ? await requestVoiceTutorSession({ illustrationId, personName, personId })
         : learningSessionStepId
         ? await requestVoiceTutorSession({
             learningSessionStepId,
@@ -407,6 +424,7 @@ export default function VoiceTutorAgent({
           structuredLearningSectionStepId, session.ClientSecret, offer.sdp!, usesTools, personId, engramSessionId
         );
         answerSdp = sdpResult.Sdp;
+        voiceCallIdRef.current = sdpResult.CallId ?? undefined;
       } else {
         const sdpResponse = await fetch(session.RealtimeCallsUrl, {
           method: 'POST',

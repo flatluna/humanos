@@ -10,10 +10,11 @@ namespace HumanOS.EnterpriseEvolution.ChangeNarrative.Models;
 ///
 /// <see cref="ReferenceId"/> is a polymorphic pointer: depending on
 /// <see cref="ScopeTypeId"/> it may point at an existing governed row
-/// (e.g. HumanOS Department for DEPARTMENT, Person for ROLE/POPULATION
-/// holder) or be null when the element is proposed/not yet modeled in
-/// HumanOS (e.g. PROCESS, POLICY, TECHNOLOGY — no dedicated tables exist
-/// yet). Because the target table varies by type, this is NOT a database
+/// (e.g. HumanOS Department for DEPARTMENT, JobRole for ROLE, ProcessDocument
+/// for PROCESS/POLICY, TechnologyApplication for TECHNOLOGY) or be null when
+/// the element is a genuinely new item not yet registered in HumanOS, or for
+/// types with no dedicated inventory (ORGANIZATION, LOCATION, POPULATION).
+/// Because the target table varies by type, this is NOT a database
 /// foreign key; it is validated at the application layer against the table
 /// implied by ScopeTypeId.
 /// </summary>
@@ -40,8 +41,19 @@ public sealed class ChangeScope
     /// <summary>FK to ref.ScopeChangeType. Optional: may not be known yet.</summary>
     public short? ChangeTypeId { get; set; }
 
-    /// <summary>Readable boundary statement. 1-1,000 characters.</summary>
+    /// <summary>Readable boundary statement — doubles as the "future state" (how
+    /// this will work after the change) for Process/Policy scope elements; for
+    /// other scope types it is simply the boundary description. Human-authored,
+    /// may also be AI-suggested. 1-1,000 characters.</summary>
     public string ScopeStatement { get; set; } = null!;
+
+    /// <summary>How this process/policy works today, before the change. Only
+    /// meaningful when ScopeTypeId is Process or Policy. Always human-authored —
+    /// the AI has no way to know the organization's actual as-is practice, so this
+    /// is never suggested/pre-filled. Null for other scope types (Technology,
+    /// Organization, Department, Role, Location, Population), which don't have a
+    /// current/future state of their own.</summary>
+    public string? CurrentStateStatement { get; set; }
 
     /// <summary>FK to ref.InformationConfidenceType. Confidence in this scope statement.</summary>
     public short InformationConfidenceTypeId { get; set; }
@@ -49,6 +61,12 @@ public sealed class ChangeScope
     /// <summary>FK to ref.ChangeRoleType. BPMN swimlane role of the contributor who
     /// authored this scope row (e.g. Process Owner/SME). Null when not yet known.</summary>
     public short? ContributorRoleTypeId { get; set; }
+
+    /// <summary>Optional traceability link to the specific <see cref="ChangeItem"/>
+    /// (Process/Application/Tool/Job role/etc.) this scope row was originated by or
+    /// added in support of. Null for legacy rows or rows not yet attributed to a
+    /// specific change — this never blocks adding/editing a scope row.</summary>
+    public Guid? ChangeItemId { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
 
@@ -84,6 +102,8 @@ public sealed class ChangeScope
     public InformationConfidenceType InformationConfidenceType { get; set; } = null!;
 
     public ChangeRoleType? ContributorRoleType { get; set; }
+
+    public ChangeItem? ChangeItem { get; set; }
 
     public ICollection<ChangeImpact> Impacts { get; set; } = [];
 

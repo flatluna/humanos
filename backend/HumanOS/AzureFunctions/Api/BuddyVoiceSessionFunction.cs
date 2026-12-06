@@ -17,6 +17,17 @@ public sealed class BuddyVoiceSessionRequest
     public string? LanguageCode { get; set; }
 }
 
+public sealed class BuddyVoiceSdpRequest
+{
+    public string ClientSecret { get; set; } = string.Empty;
+    public string Sdp { get; set; } = string.Empty;
+}
+
+public sealed class BuddyVoiceSdpResponse
+{
+    public string Sdp { get; set; } = string.Empty;
+}
+
 /// <summary>
 /// Buddy (2026-09-22) — mints a short-lived Azure OpenAI Realtime session
 /// for the employee portal's main-page voice companion (replaces the
@@ -32,20 +43,20 @@ public sealed class BuddyVoiceSessionFunction
     private readonly RealtimeVoiceSessionService _voiceSessionService;
     private readonly BuddyContextBuilder _buddyContextBuilder;
     private readonly PersonService _personService;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
     private readonly TenantQuotaService _quotaService;
 
     public BuddyVoiceSessionFunction(
         RealtimeVoiceSessionService voiceSessionService,
         BuddyContextBuilder buddyContextBuilder,
         PersonService personService,
-        PerplexitySearchService perplexityService,
+        WebGroundingSearchService webGroundingService,
         TenantQuotaService quotaService)
     {
         _voiceSessionService = voiceSessionService;
         _buddyContextBuilder = buddyContextBuilder;
         _personService = personService;
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
         _quotaService = quotaService;
     }
 
@@ -114,7 +125,7 @@ public sealed class BuddyVoiceSessionFunction
         }
 
         var instructions = await _buddyContextBuilder.BuildInstructionsAsync(employeeId, body.PersonName, isEnglish, cancellationToken);
-        var tools = _perplexityService.IsConfigured ? BuildTools() : null;
+        var tools = _webGroundingService.IsConfigured ? BuildTools() : null;
 
         try
         {
@@ -136,6 +147,46 @@ public sealed class BuddyVoiceSessionFunction
         }
     }
 
+    [Function("BuddyVoiceSdp")]
+    public async Task<HttpResponseData> RunSdpAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "humanos/buddy/voice-session/sdp")]
+        HttpRequestData request,
+        CancellationToken cancellationToken)
+    {
+        BuddyVoiceSdpRequest? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<BuddyVoiceSdpRequest>(
+                request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true },
+                cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidJson", "The request body contains invalid JSON.", cancellationToken);
+        }
+
+        if (body is null || string.IsNullOrWhiteSpace(body.ClientSecret) || string.IsNullOrWhiteSpace(body.Sdp))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "MissingFields", "ClientSecret and Sdp are required.", cancellationToken);
+        }
+
+        try
+        {
+            var (answerSdp, _) = await _voiceSessionService.NegotiateSdpAsync(
+                body.ClientSecret, body.Sdp, usesTools: true, cancellationToken);
+            return await FunctionResponseFactory.SuccessResponseAsync(
+                request, new BuddyVoiceSdpResponse { Sdp = answerSdp }, cancellationToken: cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadGateway, "BuddyVoiceSdpNegotiationFailed", ex.Message, cancellationToken);
+        }
+    }
+
     private async Task<Guid?> ResolveAuthenticatedEmployeeIdAsync(HttpRequestData request, CancellationToken cancellationToken)
     {
         if (request.Headers.TryGetValues("X-Azure-OID", out var oidValues) && !string.IsNullOrWhiteSpace(oidValues.FirstOrDefault()) &&
@@ -152,7 +203,7 @@ public sealed class BuddyVoiceSessionFunction
     }
 
     /// <summary>Buddy's only Realtime tool (2026-09-28): lets the model search the live
-    /// web via Perplexity Sonar (see BuddyWebSearchFunction/PerplexitySearchService) instead
+    /// web via Perplexity Sonar (see BuddyWebSearchFunction/WebGroundingSearchService) instead
     /// of ever inventing external facts. The browser executes the actual call (it can't reach
     /// the Perplexity API key directly) and answers back with a function_call_output
     /// over the Realtime data channel — same pattern as EngramReviewAgent's

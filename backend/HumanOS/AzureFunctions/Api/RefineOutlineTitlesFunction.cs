@@ -18,6 +18,8 @@ public sealed class RefineOutlineTitlesRequest
     /// doc comment.</summary>
     public string? CustomInstruction { get; set; }
 
+    public string LanguageCode { get; set; } = "es";
+
     /// <summary>The current outline exactly as returned by
     /// PreviewCapabilityOutline (or already hand-edited by the designer) —
     /// StartMarker/TotalCharacters/TotalTokens are echoed back unchanged;
@@ -77,6 +79,7 @@ public sealed class RefineOutlineTitlesFunction
         {
             DocumentType = string.IsNullOrWhiteSpace(body.DocumentType) ? "Unknown" : body.DocumentType,
             CustomInstruction = string.IsNullOrWhiteSpace(body.CustomInstruction) ? null : body.CustomInstruction,
+            LanguageCode = body.LanguageCode.Trim().ToLowerInvariant() == "en" ? "en" : "es",
             Chapters = body.Chapters.Select((chapter, index) => new OutlineTitleRefinementChapterInput
             {
                 Index = index,

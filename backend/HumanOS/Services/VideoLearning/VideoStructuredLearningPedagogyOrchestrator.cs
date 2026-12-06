@@ -559,10 +559,28 @@ public sealed class VideoStructuredLearningPedagogyOrchestrator
                 });
                 nextSceneIndex++;
             }
+
+            // Safety net (2026-11-27 fix): if the vision-grounded alignment
+            // agent decided EVERY single frame was a duplicate/no-content
+            // skip, "scenes" ends up completely empty here — the section
+            // then silently loses its real sequential pictures entirely
+            // (falls back to just the single forced Teaching illustration),
+            // which looks identical to the "no frames extracted" case even
+            // though SourceFrames.Count was > 1. Rather than ever leaving a
+            // multi-frame section with zero Scenes, fall through to the
+            // never-skip regrouping fallback below so every real frame
+            // still gets its own Scene.
+            if (scenes.Count == 0)
+            {
+                DebugLog($"Sequential alignment skipped every frame for section {section.SectionId} (frames={section.SourceFrames.Count}); falling back to never-skip regrouping.");
+                canUseSequentialAlignment = false;
+            }
         }
-        else
+
+        if (!canUseSequentialAlignment)
         {
-            // Fallback (agent not configured / no approved script): narrate
+            // Fallback (agent not configured / no approved script / every
+            // frame skipped above): narrate
             // the ALREADY GENERATED, already-approved, LLM-expanded lecture —
             // using the SAME per-beat "Scenes" breakdown the Professor
             // Lecture Agent itself already produced (see

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
 export interface ComboboxOption {
@@ -20,6 +20,8 @@ interface SearchableComboboxProps {
    * record id), not just its display label. */
   onSelect?: (option: ComboboxOption) => void;
   disabled?: boolean;
+  leadingIcon?: ReactNode;
+  emphasized?: boolean;
 }
 
 /**
@@ -38,6 +40,8 @@ export default function SearchableCombobox({
   emptyOptionsText,
   onSelect,
   disabled,
+  leadingIcon,
+  emphasized = false,
 }: SearchableComboboxProps) {
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -98,7 +102,9 @@ export default function SearchableCombobox({
   return (
     <div ref={containerRef} className="relative">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+        <span className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${emphasized ? 'text-cyan-300' : 'text-slate-500'}`}>
+          {leadingIcon ?? <Search className="h-4 w-4" />}
+        </span>
         <input
           ref={inputRef}
           type="text"
@@ -111,7 +117,20 @@ export default function SearchableCombobox({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className={`input ${value ? 'pl-9 pr-16' : 'pl-9 pr-9'} disabled:cursor-not-allowed disabled:opacity-50`}
+          // Padding is set inline (not via pl-10/pr-16 utility classes) because
+          // the global .input rule in index.css is declared after @tailwind
+          // utilities in source order, so its px-4 wins the cascade and the
+          // utility overrides are silently ignored — causing the leading icon
+          // to overlap the first character(s) of the value.
+          style={{
+            paddingLeft: emphasized ? '4rem' : '2.5rem',
+            paddingRight: emphasized ? '4rem' : value ? '4rem' : '2.25rem',
+          }}
+          className={`input ${
+            emphasized
+              ? 'border-cyan-400/45 bg-gradient-to-r from-indigo-500/15 via-violet-500/10 to-cyan-500/15 text-center font-semibold text-cyan-50 shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_8px_30px_rgba(79,70,229,0.14)]'
+              : ''
+          } ${disabled ? 'cursor-not-allowed' : ''} ${disabled && !emphasized ? 'opacity-50' : ''}`}
         />
         <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
           {value && !disabled && (
@@ -128,7 +147,9 @@ export default function SearchableCombobox({
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             disabled={disabled}
-            className="rounded-lg p-1 text-slate-500 transition-colors hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`rounded-lg p-1 transition-colors hover:text-slate-200 disabled:cursor-not-allowed ${
+              emphasized ? 'text-cyan-400/70' : 'text-slate-500'
+            } ${disabled && !emphasized ? 'disabled:opacity-50' : ''}`}
             aria-label="Toggle options"
           >
             <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />

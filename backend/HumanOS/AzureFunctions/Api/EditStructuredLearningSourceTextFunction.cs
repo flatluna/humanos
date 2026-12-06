@@ -25,6 +25,23 @@ public sealed class EditStructuredLearningSourceTextRequest
 
     /// <summary>When true, enables real-time web grounding via Perplexity AI to supplement the edit.</summary>
     public bool UsePerplexitySearch { get; set; }
+
+    /// <summary>Email of the reviewer making this edit, for the unified
+    /// audit trail (2026-11-19) — see
+    /// <see cref="HumanOS.Models.Capabilities.Studio.StructuredLearningSectionTextVersion.EditedByEmail"/>.</summary>
+    public string? EditedByEmail { get; set; }
+
+    /// <summary>The exact Teaching text/image/citations the reviewer already
+    /// saw in the step-1 PREVIEW (PreviewStructuredLearningSourceText) and
+    /// approved — when supplied, this is persisted VERBATIM instead of
+    /// calling the editor agent/image model again (2026-11-28 fix: a second,
+    /// independent generation call almost never reproduces the exact text/
+    /// image the reviewer just approved).</summary>
+    public string? PreviewedTeachingContent { get; set; }
+    public string? PreviewedIllustrationPrompt { get; set; }
+    public string? PreviewedImageBase64 { get; set; }
+    public string? PreviewedImageContentType { get; set; }
+    public List<string>? PreviewedWebSearchCitations { get; set; }
 }
 
 public sealed class EditStructuredLearningSourceTextResponseDto
@@ -89,7 +106,8 @@ public sealed class EditStructuredLearningSourceTextFunction
         try
         {
             var result = await _service.EditSourceTextAsync(
-                _dbContext, sectionId, body.NewText, body.Instruction, body.ImageInstruction, body.UsePerplexitySearch, cancellationToken);
+                _dbContext, sectionId, body.NewText, body.Instruction, body.ImageInstruction, body.UsePerplexitySearch, body.EditedByEmail, cancellationToken,
+                body.PreviewedTeachingContent, body.PreviewedIllustrationPrompt, body.PreviewedImageBase64, body.PreviewedImageContentType, body.PreviewedWebSearchCitations);
             return await FunctionResponseFactory.SuccessResponseAsync(request, new EditStructuredLearningSourceTextResponseDto
             {
                 Text = result.Text,

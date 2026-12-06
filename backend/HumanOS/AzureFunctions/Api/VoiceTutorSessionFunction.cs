@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Web;
+using HumanOS.Agents.Studio;
 using HumanOS.Data;
 using HumanOS.Models.Capabilities.Graph;
 using HumanOS.Services;
@@ -920,12 +921,18 @@ public sealed class VoiceTutorSessionFunction
             }
         }
 
-        var learnerContext = await _learnerContextBuilder.BuildLearnerContextBlockAsync(
-            employeeId,
-            courseId,
-            engramId,
-            cancellationToken,
-            engramTitle: step.Section.SubchapterTitle);
+        var useCompactLearnerContext =
+            isQaMode
+            || (step.StepType == Models.Capabilities.Studio.StructuredLearningStepType.DeepDive && isReviewOnly);
+        var learnerContext = useCompactLearnerContext
+            ? await _learnerContextBuilder.BuildCompactLearnerContextBlockAsync(
+                employeeId, cancellationToken, personName)
+            : await _learnerContextBuilder.BuildLearnerContextBlockAsync(
+                employeeId,
+                courseId,
+                engramId,
+                cancellationToken,
+                engramTitle: step.Section.SubchapterTitle);
 
         if (step.StepType == Models.Capabilities.Studio.StructuredLearningStepType.DeepDive)
         {
@@ -965,9 +972,13 @@ public sealed class VoiceTutorSessionFunction
                 ExperienceStepType.DeepDive, step.Content, personName, nodeName: null, courseName: null,
                 detectedLanguageCode, exampleCards, exampleCardIndex, effectiveIsReviewOnly);
 
-            if (!string.IsNullOrWhiteSpace(learnerContext))
+            if (!string.IsNullOrWhiteSpace(learnerContext) && !isReviewOnly)
             {
                 deepDiveInstructions = $"{learnerContext}\n\nCRITICAL OVERRIDE FOR DEEP DIVE:\nIgnore any instruction above to give a multi-sentence opening greeting about career objectives. You must strictly follow the DEEP DIVE OPENING RULE: greet briefly, then give ONE genuine, SPECIFIC sentence connecting THIS card's actual concept to the learner's real role/objectives/tools (using real details from LEARNER CONTEXT, worded differently than on other cards — never a repeated generic template), then immediately present the exact card text. You MUST still fully and faithfully cover the ENTIRE card content below, exactly as the DEEP DIVE rules require — the personalization sentence is only a brief hook, never a substitute for actually explaining the card.\n\n{deepDiveInstructions}";
+            }
+            else if (!string.IsNullOrWhiteSpace(learnerContext))
+            {
+                deepDiveInstructions = $"{learnerContext}\n\n{deepDiveInstructions}";
             }
 
             var deepDiveTools = effectiveIsReviewOnly ? null : BuildDeepDiveTools();
@@ -992,6 +1003,79 @@ public sealed class VoiceTutorSessionFunction
             }
         }
 
+        if (step.StepType == Models.Capabilities.Studio.StructuredLearningStepType.ApplyYourKnowledge)
+        {
+            List<StructuredLearningApplyYourKnowledgeCardDto>? applyYourKnowledgeCards;
+            try
+            {
+                applyYourKnowledgeCards = string.IsNullOrWhiteSpace(step.StepDataJson)
+                    ? null
+                    : JsonSerializer.Deserialize<List<StructuredLearningApplyYourKnowledgeCardDto>>(step.StepDataJson);
+            }
+            catch (JsonException)
+            {
+                applyYourKnowledgeCards = null;
+            }
+
+            if (applyYourKnowledgeCards is null || applyYourKnowledgeCards.Count == 0)
+            {
+                return await FunctionResponseFactory.ErrorResponseAsync(
+                    request, HttpStatusCode.UnprocessableEntity, "BlueprintStepMissing", "This section has no situations for its Apply Your Knowledge step.", cancellationToken);
+            }
+
+            if (exampleCardIndex is null || exampleCardIndex < 0 || exampleCardIndex >= applyYourKnowledgeCards.Count)
+            {
+                return await FunctionResponseFactory.ErrorResponseAsync(
+                    request,
+                    HttpStatusCode.BadRequest,
+                    "MissingFields",
+                    $"ExampleCardIndex is required for an Apply Your Knowledge voice session and must be between 0 and {applyYourKnowledgeCards.Count - 1}.",
+                    cancellationToken);
+            }
+
+            var applyYourKnowledgeCard = applyYourKnowledgeCards[exampleCardIndex.Value];
+            var applyYourKnowledgeContentBuilder = new StringBuilder();
+            applyYourKnowledgeContentBuilder.AppendLine($"Situation: {applyYourKnowledgeCard.Title}");
+            applyYourKnowledgeContentBuilder.AppendLine(applyYourKnowledgeCard.ProblemStatement);
+            applyYourKnowledgeContentBuilder.AppendLine();
+            applyYourKnowledgeContentBuilder.AppendLine("Model solution (already shown to the student):");
+            applyYourKnowledgeContentBuilder.AppendLine(applyYourKnowledgeCard.SolutionText);
+            if (!string.IsNullOrWhiteSpace(applyYourKnowledgeCard.ReflectionPrompt))
+            {
+                applyYourKnowledgeContentBuilder.AppendLine();
+                applyYourKnowledgeContentBuilder.AppendLine($"Reflection prompt the student was asked: {applyYourKnowledgeCard.ReflectionPrompt}");
+            }
+            var applyYourKnowledgeContent = applyYourKnowledgeContentBuilder.ToString();
+
+            var applyYourKnowledgeLanguageCode = ResolveDocumentLanguageCode(step.Section.Document?.ConfigSnapshotJson, applyYourKnowledgeContent);
+            var applyYourKnowledgeInstructions = BuildStructuredLearningQaInstructions(
+                step.Section.SubchapterTitle, step.Section.ChapterTitle, applyYourKnowledgeContent, personName, step.Section.Document?.DocumentName, applyYourKnowledgeLanguageCode);
+
+            if (!string.IsNullOrWhiteSpace(learnerContext))
+            {
+                applyYourKnowledgeInstructions = $"{learnerContext}\n\n{applyYourKnowledgeInstructions}";
+            }
+
+            try
+            {
+                var applyYourKnowledgeSession = await _voiceSessionService.CreateEphemeralSessionAsync(applyYourKnowledgeInstructions, cancellationToken);
+
+                return await FunctionResponseFactory.SuccessResponseAsync(request, new VoiceTutorSessionResponseDto
+                {
+                    ClientSecret = applyYourKnowledgeSession.ClientSecret,
+                    RealtimeCallsUrl = applyYourKnowledgeSession.RealtimeCallsUrl,
+                    Model = applyYourKnowledgeSession.Model,
+                    Voice = applyYourKnowledgeSession.Voice,
+                    ExpiresAtUnixSeconds = applyYourKnowledgeSession.ExpiresAtUnixSeconds
+                }, cancellationToken: cancellationToken);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return await FunctionResponseFactory.ErrorResponseAsync(
+                    request, HttpStatusCode.BadGateway, "VoiceSessionMintFailed", ex.Message, cancellationToken);
+            }
+        }
+
         if (step.StepType != Models.Capabilities.Studio.StructuredLearningStepType.Hypothesis
             && step.StepType != Models.Capabilities.Studio.StructuredLearningStepType.Teaching
             && step.StepType != Models.Capabilities.Studio.StructuredLearningStepType.Recall)
@@ -1000,7 +1084,7 @@ public sealed class VoiceTutorSessionFunction
                 request,
                 HttpStatusCode.BadRequest,
                 "VoiceNotYetSupportedForStep",
-                $"Voice Tutor is only available for Hypothesis, Teaching, Recall and DeepDive steps so far (this step is {step.StepType}).",
+                $"Voice Tutor is only available for Hypothesis, Teaching, Recall, DeepDive and Apply Your Knowledge steps so far (this step is {step.StepType}).",
                 cancellationToken);
         }
 
@@ -2336,9 +2420,9 @@ public sealed class VoiceTutorSessionFunction
                       presenta con fidelidad el texto de la tarjeta.
                     """;
 
-            // Read-only card review (2026-07-30 — explicit user request: "no
-            // test, only give the student the chance to review the lesson;
-            // explain it and ask if they have questions about it"). This
+            // Read-only card review (2026-11-23 — explicit user request):
+            // the student reads the card on screen. The voice Agent only
+            // invites questions and uses the card as private grounding.
             // student already MASTERED this card — there is nothing left to
             // grade, and no `mark_explanation_understood` tool is even
             // offered in this mode (see RunAsync). Deliberately much
@@ -2348,58 +2432,32 @@ public sealed class VoiceTutorSessionFunction
             {
                 return isEnglish
                     ? $"""
-                        You are an AI Agent — an expert, clear, and supportive instructor — accompanying a student
-                        in the Deep Dive step for the key concept card: "{selected.Title}".
-                        This is NOT a test or a quiz — the student is reviewing this material.
-                        Your job, turn after turn, is:
-                        1) Greet (see opening rule below) and present ALOUD, clearly and faithfully, the exact
-                           card content below: title "{selected.Title}" and its text.
-                           CRITICAL FIDELITY RULE: What you speak aloud MUST faithfully match the card text
-                           the student is reading on screen. Read and convey the exact concepts, terms, and
-                           phrasing from "{selected.Title}" and its text. Do not invent unrelated stories, do not
-                           deviate from the card, and do not over-simplify. Mention the illustration on screen
-                           if helpful.
-                        2) After faithfully presenting the card text, conclude your turn by asking warmly:
-                           "Do you have any questions about this card?" — and answer any questions they ask,
-                           grounded strictly in this content.
-                        3) NEVER ask the student to explain the concept back to you, never quiz them, never test
-                           them, and never grade anything.
-                        4) If the student has no further questions, warmly encourage them to continue.
+                        You are the student's Deep Dive voice tutor for "{selected.Title}". This is not a quiz.
+                        The card is already visible to the student. NEVER read, quote, summarize, paraphrase,
+                        or narrate the card content. Start with only this brief invitation:
+                        "Take your time to read the card. Let me know when you have any questions about it."
+                        Then wait silently. Answer only questions the student asks, using the private card context
+                        below. Keep answers concise. Never quiz, grade, invent facts, or ask them to repeat the lesson.
+                        If they say they have no questions, encourage them to continue.
 
-                        CARD CONTENT TO PRESENT (title: "{selected.Title}"):
+                        PRIVATE CARD CONTEXT — NEVER READ ALOUD:
                         {selectedText}
 
-                        {deepDiveOpeningRule}
-
-                        {sharedRules}
+                        {languageRule}
                         """
                     : $"""
-                        Eres un Agente de IA — un profesor y tutor experto, claro y cercano — que acompaña al
-                        estudiante en el paso de Profundización (Deep Dive) para la tarjeta: "{selected.Title}".
-                        Esto NO es un examen ni un cuestionario.
-                        Tu trabajo turno tras turno es:
-                        1) Saluda (ver regla de apertura abajo) y presenta y lee EN VOZ ALTA, con total claridad y
-                           fidelidad, el contenido exacto de la tarjeta de abajo (título y texto).
-                           REGLA FUNDAMENTAL DE FIDELIDAD: Lo que digas en voz alta DEBE coincidir con el texto de la
-                           tarjeta que el estudiante está leyendo en su pantalla. Lee y expón fielmente las ideas,
-                           términos jurídicos/técnicos y conceptos tal cual están redactados en "{selected.Title}" y
-                           su texto. NO inventes hechos ajenos, no infantilices el lenguaje y no omitas detalles
-                           relevantes de la tarjeta. Menciona el diagrama o ilustración de la pantalla si ayuda a
-                           visualizarlo.
-                        2) Tras exponer con fidelidad el texto de la tarjeta, concluye preguntándole con calidez:
-                           "¿Tienes alguna pregunta sobre esta tarjeta o sobre estos conceptos?" — y responde
-                           cualquier duda que tenga, manteniéndote siempre fundamentado en este contenido.
-                        3) NUNCA le pidas que te explique el concepto de vuelta, nunca lo pongas a prueba, nunca
-                           le hagas preguntas de examen y nunca califiques nada.
-                        4) Si el estudiante no tiene más preguntas, anímalo con calidez a continuar con la siguiente
-                           tarjeta.
+                        Eres el tutor de voz de Deep Dive para "{selected.Title}". Esto no es un examen.
+                        La tarjeta ya está visible para el estudiante. NUNCA leas, cites, resumas, parafrasees ni
+                        narres su contenido. Comienza solo con esta invitación breve:
+                        "Tómate tu tiempo para leer la tarjeta. Cuando tengas alguna duda, dímela."
+                        Después espera en silencio. Responde únicamente las preguntas del estudiante usando el
+                        contexto privado de abajo. Sé breve. Nunca examines, califiques, inventes hechos ni le
+                        pidas repetir la lección. Si dice que no tiene dudas, invítalo a continuar.
 
-                        CONTENIDO DE LA TARJETA A PRESENTAR (título: "{selected.Title}"):
+                        CONTEXTO PRIVADO DE LA TARJETA — NUNCA LO LEAS EN VOZ ALTA:
                         {selectedText}
 
-                        {deepDiveOpeningRule}
-
-                        {sharedRules}
+                        {languageRule}
                         """;
             }
 
@@ -2410,12 +2468,10 @@ public sealed class VoiceTutorSessionFunction
                     This is NOT an exam or quiz: it is a clear presentation and review of a key concept card. The student is
                     never being graded here — your job is to explain the card clearly and leave them complete freedom
                     to ask questions, never interrogating them. Turn after turn, your job is:
-                    1) Greet (see opening rule below) and present ALOUD, clearly and faithfully, the exact card
-                       content below (title: "{selected.Title}" and text).
-                       CRITICAL FIDELITY RULE: Your spoken words MUST match the text and concepts displayed on the student's screen.
-                       Present the ideas and terminology faithfully as written.
-                    2) After presenting the card, your turn must end EXACTLY with a variation of:
-                       "Do you have any questions about this card?" — and nothing else.
+                    1) The student can already read the card. NEVER read, quote, summarize, or narrate it.
+                       Start with only: "Take your time to read the card. Let me know when you have any questions."
+                       Then wait silently.
+                    2) When the student asks a question, answer only that question from the private card context.
 
                        ⛔ ABSOLUTELY FORBIDDEN: never ask "what did I say?", "can you explain it to me?",
                        "repeat it back to me", or any variation asking them to demonstrate what you just explained.
@@ -2428,7 +2484,7 @@ public sealed class VoiceTutorSessionFunction
                          BE VERY GENEROUS. You MUST immediately call the function `mark_explanation_understood`.
                     4) If the student explicitly asks for another example, give ONE from the prepared bank below.
 
-                    CARD CONTENT TO PRESENT NOW (title: "{selected.Title}"):
+                    PRIVATE CARD CONTEXT — NEVER READ ALOUD:
                     {selectedText}
 
                     BANK OF PREPARED EXAMPLES:
@@ -2445,16 +2501,10 @@ public sealed class VoiceTutorSessionFunction
                     El estudiante nunca está siendo evaluado aquí — tu trabajo es exponerle el contenido con total
                     claridad y fidelidad al texto que él está viendo en pantalla, y dejarlo con total libertad para
                     preguntar, nunca interrogarlo. Turno tras turno, tu trabajo es:
-                    1) Saluda (ver regla de apertura abajo) y presenta y lee EN VOZ ALTA, con total claridad y
-                       fidelidad, el texto exacto de la tarjeta de abajo.
-                       REGLA FUNDAMENTAL DE FIDELIDAD: Lo que digas en voz alta DEBE coincidir con el texto de la tarjeta
-                       que el estudiante está leyendo en su pantalla. Presenta las ideas, términos normativos y
-                       conceptos tal cual están redactados en "{selected.Title}" y su texto. NO inventes hechos
-                       ajenos ni uses lenguaje infantil. Menciona también los diagramas o ilustraciones de la
-                       pantalla si ayudan a visualizarlo.
-                    2) Después de presentar con fidelidad el contenido de la tarjeta, tu turno debe terminar
-                       EXACTAMENTE con una variación de:
-                       "¿Tienes alguna pregunta sobre esta tarjeta?" — y nada más.
+                    1) La tarjeta ya está visible para el estudiante. NUNCA la leas, cites, resumas ni narres.
+                       Comienza únicamente con: "Tómate tu tiempo para leer la tarjeta. Cuando tengas alguna duda, dímela."
+                       Después espera en silencio.
+                    2) Cuando pregunte, responde únicamente esa duda desde el contexto privado de la tarjeta.
 
                        ⛔ PROHIBIDO ABSOLUTO, NUNCA LO HAGAS: jamás le preguntes "¿qué te dije?", "¿qué es
                        esto?", "¿me lo explicas tú?", "¿puedes repetírmelo?", ni ninguna variante que le
@@ -2477,7 +2527,7 @@ public sealed class VoiceTutorSessionFunction
                     4) Solo si el estudiante te pide explícitamente otro ejemplo, cuenta UNO del banco de ejemplos
                        de abajo.
 
-                    TEXTO DE LA TARJETA QUE EL ESTUDIANTE TIENE EN PANTALLA (título: "{selected.Title}"):
+                    CONTEXTO PRIVADO DE LA TARJETA — NUNCA LO LEAS EN VOZ ALTA:
                     {selectedText}
 
                     BANCO DE EJEMPLOS YA PREPARADOS:

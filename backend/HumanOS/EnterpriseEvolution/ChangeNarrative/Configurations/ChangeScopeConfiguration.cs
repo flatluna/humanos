@@ -35,11 +35,16 @@ public sealed class ChangeScopeConfiguration : IEntityTypeConfiguration<ChangeSc
             .HasMaxLength(1000)
             .IsRequired();
 
+        builder.Property(x => x.CurrentStateStatement)
+            .HasMaxLength(2000);
+
         builder.Property(x => x.InformationConfidenceTypeId)
             .HasDefaultValue((short)1) // PRELIMINARY
             .IsRequired();
 
         builder.Property(x => x.ContributorRoleTypeId);
+
+        builder.Property(x => x.ChangeItemId);
 
         builder.Property(x => x.CreatedAtUtc)
             .HasColumnType("datetime2(7)")
@@ -111,6 +116,12 @@ public sealed class ChangeScopeConfiguration : IEntityTypeConfiguration<ChangeSc
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_ChangeScope_ContributorRoleType");
 
+        builder.HasOne(x => x.ChangeItem)
+            .WithMany()
+            .HasForeignKey(x => x.ChangeItemId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_ChangeScope_ChangeItem");
+
         builder.HasOne(x => x.CreatedByPerson)
             .WithMany()
             .HasForeignKey(x => x.CreatedByPersonId)
@@ -156,6 +167,9 @@ public sealed class ChangeScopeConfiguration : IEntityTypeConfiguration<ChangeSc
 
         builder.HasIndex(x => x.ContributorRoleTypeId)
             .HasDatabaseName("IX_ChangeScope_ContributorRoleTypeId");
+
+        builder.HasIndex(x => x.ChangeItemId)
+            .HasDatabaseName("IX_ChangeScope_ChangeItemId");
 
         builder.HasIndex(x => x.CreatedByPersonId)
             .HasDatabaseName("IX_ChangeScope_CreatedByPersonId");

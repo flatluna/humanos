@@ -10,8 +10,10 @@ public sealed class PlatformCoursesGeneratedMonthlyResponse
     public string YearMonth { get; set; } = string.Empty;
     public int CoursesCreatedCount { get; set; }
     public long InputTokens { get; set; }
+    public long CachedInputTokens { get; set; }
     public long OutputTokens { get; set; }
     public int ImagesGeneratedCount { get; set; }
+    public decimal ImageCostUsd { get; set; }
     public int VideosGeneratedCount { get; set; }
     public decimal EstimatedCostUsd { get; set; }
 }
@@ -27,8 +29,13 @@ public sealed class PlatformCoursesTakenMonthlyResponse
     public int VoiceSessionCount { get; set; }
     public int VoiceDurationSeconds { get; set; }
     public long InputTokens { get; set; }
+    public long CachedInputTokens { get; set; }
     public long OutputTokens { get; set; }
     public long TextToSpeechCharacterCount { get; set; }
+    public int ImagesGeneratedCount { get; set; }
+    public int TextCallCount { get; set; }
+    public int PracticeCasesGenerated { get; set; }
+    public int PracticeAttemptsCompleted { get; set; }
     public decimal EstimatedCostUsd { get; set; }
 }
 
@@ -55,7 +62,10 @@ public sealed class PlatformAgentUsageMonthlyResponse
     public string Channel { get; set; } = string.Empty;
     public int CallCount { get; set; }
     public long InputTokens { get; set; }
+    public long CachedInputTokens { get; set; }
     public long OutputTokens { get; set; }
+    public int VoiceDurationSeconds { get; set; }
+    public int ImagesGeneratedCount { get; set; }
     public decimal EstimatedCostUsd { get; set; }
 }
 

@@ -157,10 +157,10 @@ export async function apiDeleteRaw<T = void>(path: string): Promise<T> {
   return handleResponseRaw<T>(response);
 }
 
-/** Audio variant of apiPost (2026-10-25) — for endpoints that return raw
- * binary audio (e.g. SynthesizeSpeechFunction's audio/mpeg body) instead
- * of JSON. Returns a Blob the caller can play via `URL.createObjectURL`. */
-export async function apiPostAudio(path: string, body?: unknown): Promise<Blob> {
+/** PDF variant of apiPostAudio (2026-11-26) — for endpoints that return raw
+ * binary PDF bytes (e.g. GenerateOutlinePreviewPdfFunction) instead of
+ * JSON. Returns a Blob the caller can download via a temporary <a> link. */
+export async function apiPostPdf(path: string, body?: unknown): Promise<Blob> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getIdentityHeaders() },

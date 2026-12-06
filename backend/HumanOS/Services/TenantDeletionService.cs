@@ -7,9 +7,9 @@ namespace HumanOS.Services;
 /// <summary>Per-table/category row counts (and blob counts) actually
 /// removed by <see cref="TenantDeletionService.DeleteTenantAsync"/> — shown
 /// to the reviewer as the "mega warning" deletion receipt. Global/shared
-/// catalog content (Capability, CapabilityGraph, StructuredLearningDocument
-/// and everything under them) is NEVER touched — only this tenant's own
-/// data and its people's enrollment/session link rows into that content.</summary>
+/// catalog content (Capability, CapabilityGraph, Programs) is never touched.
+/// Structured Learning courses and Engrams owned by the tenant are deleted,
+/// including their generated media, runtime usage, and enrollment links.</summary>
 public sealed class TenantDeletionSummary
 {
     public Guid TenantId { get; set; }
@@ -27,12 +27,9 @@ public sealed class TenantDeletionSummary
 /// by it (2026-10-01) — its people and every one of their records, its org
 /// catalog (Departments/JobRoles/Skills/Certifications/Responsibilities/
 /// Tools/Activities/ExperienceRequirements), its Film/Video Productions,
-/// its invitations, and its logo. Deliberately does NOT delete shared
-/// global content (Capability, CapabilityGraph, StructuredLearningDocument,
-/// Programs, etc.) even if this tenant happens to be the one that
-/// originally authored it — only the tenant's own people's enrollment/
-/// session rows into that content are removed, per explicit product
-/// decision (2026-10-01).</summary>
+/// its invitations, logo, and every Structured Learning course/Engram owned
+/// by the tenant. Shared Capability, CapabilityGraph and Program catalogs
+/// are not deleted.</summary>
 public sealed class TenantDeletionService
 {
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
@@ -40,6 +37,7 @@ public sealed class TenantDeletionService
     private readonly PersonProfilePhotoStorageService _photoStorage;
     private readonly SkillDocumentStorageService _skillDocumentStorage;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly CapabilityMaterialStorageService _materialStorage;
     private readonly VideoProductionOrchestrator _videoProductionOrchestrator;
 
     public TenantDeletionService(
@@ -48,6 +46,7 @@ public sealed class TenantDeletionService
         PersonProfilePhotoStorageService photoStorage,
         SkillDocumentStorageService skillDocumentStorage,
         CapabilityGraphIllustrationStorageService illustrationStorage,
+        CapabilityMaterialStorageService materialStorage,
         VideoProductionOrchestrator videoProductionOrchestrator)
     {
         _dbContextFactory = dbContextFactory;
@@ -55,6 +54,7 @@ public sealed class TenantDeletionService
         _photoStorage = photoStorage;
         _skillDocumentStorage = skillDocumentStorage;
         _illustrationStorage = illustrationStorage;
+        _materialStorage = materialStorage;
         _videoProductionOrchestrator = videoProductionOrchestrator;
     }
 
@@ -86,6 +86,8 @@ public sealed class TenantDeletionService
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var personIdsSql = "(SELECT PersonId FROM Person WHERE TenantId = {0})";
+        var documentIdsSql =
+            $"(SELECT StructuredLearningDocumentId FROM StructuredLearningDocument WHERE TenantId = '{tenantId}')";
 
         async Task ExecAsync(string label, string sql)
         {
@@ -120,7 +122,21 @@ public sealed class TenantDeletionService
         await ExecAsync("LearningSession",
             $"DELETE FROM LearningSessions WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
 
-        // Structured Learning (link rows / per-student runtime state only — never the document/sections themselves)
+        // Structured Learning runtime rows intentionally have no FKs to their
+        // documents, sections or sessions, so remove them explicitly before the
+        // owned course graph.
+        await ExecAsync("StructuredLearningEngramRuntimeUsage",
+            $"DELETE FROM StructuredLearningEngramRuntimeUsages WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")} OR StructuredLearningDocumentId IN {documentIdsSql}");
+        await ExecAsync("StructuredLearningEngramSessionStep",
+            $"DELETE st FROM StructuredLearningEngramSessionSteps st INNER JOIN StructuredLearningEngramSessions s ON st.StructuredLearningEngramSessionId = s.StructuredLearningEngramSessionId WHERE s.PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")} OR s.StructuredLearningDocumentId IN {documentIdsSql}");
+        await ExecAsync("StructuredLearningEngramSession",
+            $"DELETE FROM StructuredLearningEngramSessions WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")} OR StructuredLearningDocumentId IN {documentIdsSql}");
+        await ExecAsync("StructuredLearningGenerationUsage",
+            $"DELETE FROM StructuredLearningGenerationUsage WHERE StructuredLearningDocumentId IN {documentIdsSql}");
+        await ExecAsync("StructuredLearningDocumentEnrollment (all learners)",
+            $"DELETE FROM StructuredLearningDocumentEnrollment WHERE StructuredLearningDocumentId IN {documentIdsSql}");
+
+        // Structured Learning per-student state.
         await ExecAsync("StructuredLearningAssessmentQuestionAttempt",
             $"DELETE a FROM StructuredLearningAssessmentQuestionAttempt a INNER JOIN StructuredLearningAssessmentRound r ON a.StructuredLearningAssessmentRoundId = r.StructuredLearningAssessmentRoundId WHERE r.PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("StructuredLearningAssessmentRound",
@@ -185,9 +201,9 @@ public sealed class TenantDeletionService
         await ExecAsync("ContentRecommendationSavedSearch",
             $"DELETE FROM ContentRecommendationSavedSearch WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("GrowthAction",
-            $"DELETE FROM GrowthAction WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
+            $"DELETE FROM GrowthAction WHERE TenantId = '{tenantId}' OR PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("AgentMessage",
-            $"DELETE FROM AgentMessage WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
+            $"DELETE FROM AgentMessage WHERE TenantId = '{tenantId}' OR PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("PersonCurrentSituation",
             $"DELETE FROM PersonCurrentSituation WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("PersonFutureDirection",
@@ -195,7 +211,7 @@ public sealed class TenantDeletionService
         await ExecAsync("PersonStartingPoint",
             $"DELETE FROM PersonStartingPoint WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("HumanState",
-            $"DELETE FROM HumanState WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
+            $"DELETE FROM HumanState WHERE TenantId = '{tenantId}' OR PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
         await ExecAsync("HumanProfile",
             $"DELETE FROM HumanProfile WHERE PersonId IN {string.Format(personIdsSql, $"'{tenantId}'")}");
 
@@ -224,6 +240,46 @@ public sealed class TenantDeletionService
         await ExecAsync("FilmProduction", $"DELETE FROM FilmProduction WHERE TenantId = '{tenantId}'");
         // Video Productions: rows + blobs already fully removed by
         // VideoProductionOrchestrator.DeleteProductionAsync in DeleteBlobsAsync above.
+
+        // Structured Learning courses/Engrams owned by this tenant. Knowledge
+        // graph links with Restrict delete behavior are removed first; deleting
+        // each document then cascades to its sections, pedagogy steps,
+        // illustrations, assessments, facts and the rest of its Engram graph.
+        await ExecAsync("StructuredLearningKnowledgeFactGraphPathStep",
+            $"DELETE p FROM KnowledgeFactGraphPathSteps p INNER JOIN StructuredLearningConnection c ON p.ConnectionId = c.StructuredLearningConnectionId WHERE c.TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningConnection",
+            $"DELETE FROM StructuredLearningConnection WHERE TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningEntitySection",
+            $"DELETE FROM StructuredLearningEntitySection WHERE TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningChapterDesign",
+            $"DELETE FROM StructuredLearningChapterDesign WHERE StructuredLearningDocumentId IN {documentIdsSql}");
+        await ExecAsync("StructuredLearningDocumentVisibilityAudit",
+            $"DELETE FROM StructuredLearningDocumentVisibilityAudit WHERE StructuredLearningDocumentId IN {documentIdsSql}");
+        await ExecAsync("StructuredLearningVideoGenerationLog",
+            $"DELETE FROM StructuredLearningVideoGenerationLogs WHERE TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningDocument (courses and Engrams)",
+            $"DELETE FROM StructuredLearningDocument WHERE TenantId = '{tenantId}'");
+
+        // Tenant-scoped ontology catalogs that remain after owned documents
+        // are gone. Shared Capability/CapabilityGraph/Program catalogs are
+        // intentionally outside this deletion scope.
+        await ExecAsync("StructuredLearningEntity",
+            $"DELETE FROM StructuredLearningEntity WHERE TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningEntityClass",
+            $"DELETE FROM StructuredLearningEntityClass WHERE TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningRelationshipClass",
+            $"DELETE FROM StructuredLearningRelationshipClass WHERE TenantId = '{tenantId}'");
+        await ExecAsync("StructuredLearningTopic",
+            $"DELETE FROM StructuredLearningTopic WHERE TenantId = '{tenantId}'");
+
+        // Family data has a Restrict FK from FamilyMaster to Tenant. Remove
+        // its education rows before members, then the master.
+        await ExecAsync("FamilyMemberEducation",
+            $"DELETE FROM FamilyMemberEducation WHERE TenantId = '{tenantId}' OR FamilyId IN (SELECT FamilyId FROM FamilyMaster WHERE TenantId = '{tenantId}')");
+        await ExecAsync("FamilyMember",
+            $"DELETE FROM FamilyMember WHERE FamilyId IN (SELECT FamilyId FROM FamilyMaster WHERE TenantId = '{tenantId}')");
+        await ExecAsync("FamilyMaster",
+            $"DELETE FROM FamilyMaster WHERE TenantId = '{tenantId}'");
 
         // People themselves
         await ExecAsync("Person", $"DELETE FROM Person WHERE TenantId = '{tenantId}'");
@@ -276,6 +332,15 @@ public sealed class TenantDeletionService
 
         try
         {
+            if (await _materialStorage.DeleteTenantContainerAsync(tenantId, cancellationToken))
+            {
+                summary.DeletedBlobCount++;
+            }
+        }
+        catch (Exception) when (true) { /* best-effort, never blocks */ }
+
+        try
+        {
             if (await _logoStorage.DeleteLogoAsync(tenantId, cancellationToken))
             {
                 summary.DeletedBlobCount++;
@@ -292,6 +357,44 @@ public sealed class TenantDeletionService
             foreach (var path in skillDocPaths)
             {
                 await _skillDocumentStorage.DeleteSkillDocumentAsync(tenantId, path, cancellationToken);
+                summary.DeletedBlobCount++;
+            }
+        }
+        catch (Exception) when (true) { /* best-effort */ }
+
+        try
+        {
+            var documentIds = await dbContext.StructuredLearningDocuments
+                .Where(d => d.TenantId == tenantId)
+                .Select(d => d.StructuredLearningDocumentId)
+                .ToListAsync(cancellationToken);
+
+            var sectionIds = await dbContext.StructuredLearningDocumentSections
+                .Where(s => documentIds.Contains(s.StructuredLearningDocumentId))
+                .Select(s => s.StructuredLearningDocumentSectionId)
+                .ToListAsync(cancellationToken);
+
+            var paths = new List<string>();
+            paths.AddRange(await dbContext.StructuredLearningDocuments
+                .Where(d => documentIds.Contains(d.StructuredLearningDocumentId) && d.BrandLogoStoragePath != null)
+                .Select(d => d.BrandLogoStoragePath!)
+                .ToListAsync(cancellationToken));
+            paths.AddRange(await dbContext.StructuredLearningChapterDesigns
+                .Where(d => documentIds.Contains(d.StructuredLearningDocumentId) && d.BrandLogoStoragePath != null)
+                .Select(d => d.BrandLogoStoragePath!)
+                .ToListAsync(cancellationToken));
+            paths.AddRange(await dbContext.StructuredLearningIllustrations
+                .Where(i => sectionIds.Contains(i.StructuredLearningDocumentSectionId))
+                .Select(i => i.StoragePath)
+                .ToListAsync(cancellationToken));
+            paths.AddRange(await dbContext.StructuredLearningIllustrations
+                .Where(i => sectionIds.Contains(i.StructuredLearningDocumentSectionId) && i.AiExplanationAudioStoragePath != null)
+                .Select(i => i.AiExplanationAudioStoragePath!)
+                .ToListAsync(cancellationToken));
+
+            foreach (var path in paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct())
+            {
+                await _illustrationStorage.DeleteIllustrationAsync(path, cancellationToken);
                 summary.DeletedBlobCount++;
             }
         }

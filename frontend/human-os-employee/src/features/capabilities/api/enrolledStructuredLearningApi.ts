@@ -17,6 +17,9 @@ export interface EnrolledStructuredLearningDocument {
   enrolledDate: string;
   /** "es"/"en" — see StructuredLearningLanguageHeuristic (server-side). */
   language?: string;
+  /** True when this course was generated from a video (Engrams/Video pipeline)
+   * rather than a PDF/process document. */
+  isVideoSourced?: boolean;
 }
 
 export interface StructuredLearningDocumentEnrollmentAction {

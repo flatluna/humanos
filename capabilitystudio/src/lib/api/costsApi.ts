@@ -156,6 +156,12 @@ export interface StructuredLearningEngramCost {
   VideosGeneratedCount: number;
   VideoModelBreakdown: StructuredLearningEngramVideoModelCost[];
   VideoCostUsd: number;
+  PracticeCaseCount: number;
+  PracticeAttemptCount: number;
+  PracticeVoiceSessionCount: number;
+  PracticeVoiceDurationSeconds: number;
+  PracticeImagesGeneratedCount: number;
+  PracticeCostUsd: number;
   TotalCostUsd: number;
   IsEstimate: boolean;
 }
@@ -164,4 +170,3 @@ export function getStructuredLearningCostPerEngram(documentId: string, sectionId
   const query = sectionId ? `?sectionId=${sectionId}` : '';
   return apiGet<StructuredLearningEngramCost[]>(`/studio/structured-learning-costs/${documentId}/per-engram${query}`);
 }
-

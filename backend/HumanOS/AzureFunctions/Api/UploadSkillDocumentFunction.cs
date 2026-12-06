@@ -80,6 +80,19 @@ public sealed class UploadSkillDocumentFunction
             "application/pdf",
             cancellationToken);
 
+        // (2026-11-26) If this skill already had a document and the new
+        // upload used a DIFFERENT file name (e.g. the designer replaced
+        // "old.pdf" with "new.pdf" from Capability Studio), the new blob
+        // lives at a different path than the old one — delete the old
+        // blob so a replace never leaves an orphaned file behind in the
+        // Data Lake.
+        var previousStoragePath = skill.DocumentStoragePath;
+        if (!string.IsNullOrWhiteSpace(previousStoragePath)
+            && !string.Equals(previousStoragePath, storagePath, StringComparison.OrdinalIgnoreCase))
+        {
+            await _storageService.DeleteSkillDocumentAsync(skill.TenantId, previousStoragePath, cancellationToken);
+        }
+
         var updatedSkill = await _skillService.UpdateDocumentPathAsync(
             skillId,
             storagePath,

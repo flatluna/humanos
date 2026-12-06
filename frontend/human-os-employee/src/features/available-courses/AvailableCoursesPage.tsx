@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookCheck,
@@ -11,6 +11,7 @@ import {
   Search,
   Sparkles,
   ExternalLink,
+  Video,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { Card } from '@/components/ui/Card';
@@ -70,6 +71,10 @@ export interface AvailableCourseCardItem {
    *  (structured-learning docs, programs) — those always match every
    *  language filter instead of being hidden. */
   contentLanguageCode?: string;
+  /** True when this Structured Learning course was generated from a video
+   * (Engrams/Video pipeline) rather than a PDF/process document — lets the
+   * catalog show video-generated courses in their own section (2026-11-30). */
+  isVideoSourced?: boolean;
 }
 
 const CATEGORY_STYLES: Record<
@@ -153,6 +158,8 @@ function detectLanguageHeuristic(sampleText: string): 'es' | 'en' {
 
 export function AvailableCoursesPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const videoOnly = searchParams.get('videoOnly') === '1';
   const queryClient = useQueryClient();
   const { language } = useI18n();
   const isEn = language === 'en';
@@ -353,6 +360,7 @@ export function AvailableCoursesPage() {
           existing.isEnrolled = true;
           existing.enrolledDate = doc.enrolledDate;
           existing.contentLanguageCode = existing.contentLanguageCode ?? doc.language;
+          existing.isVideoSourced = existing.isVideoSourced ?? doc.isVideoSourced;
         } else {
           itemsMap.set(key, {
             id: doc.structuredLearningDocumentId,
@@ -370,6 +378,7 @@ export function AvailableCoursesPage() {
             enrolledDate: doc.enrolledDate,
             gradient: CATEGORY_STYLES.general.gradient,
             contentLanguageCode: doc.language,
+            isVideoSourced: doc.isVideoSourced,
           });
         }
       }
@@ -383,6 +392,7 @@ export function AvailableCoursesPage() {
         const existingSl = itemsMap.get(key);
         if (existingSl) {
           existingSl.contentLanguageCode = existingSl.contentLanguageCode ?? doc.language;
+          existingSl.isVideoSourced = existingSl.isVideoSourced ?? doc.isVideoSourced;
         } else {
           itemsMap.set(key, {
             id: doc.structuredLearningDocumentId,
@@ -397,6 +407,7 @@ export function AvailableCoursesPage() {
             status: 'Available',
             gradient: CATEGORY_STYLES.general.gradient,
             contentLanguageCode: doc.language,
+            isVideoSourced: doc.isVideoSourced,
           });
         }
       }
@@ -467,6 +478,14 @@ export function AvailableCoursesPage() {
     });
   }, [availableCourses, startedOnly, selectedLanguage, searchQuery]);
 
+  // Keep video-generated courses (Engrams/Video pipeline) visually separated
+  // from regular PDF/process-document courses, per explicit request.
+  const videoCourses = useMemo(() => filteredCourses.filter((c) => c.isVideoSourced), [filteredCourses]);
+  const standardCourses = useMemo(
+    () => (videoOnly ? [] : filteredCourses.filter((c) => !c.isVideoSourced)),
+    [filteredCourses, videoOnly],
+  );
+
   const totalEngramsCompleted = useMemo(
     () => availableCourses
       .reduce((sum, c) => {
@@ -522,12 +541,18 @@ export function AvailableCoursesPage() {
                 {isEn ? 'Catalog & Learning Roadmaps' : 'Catálogo y Rutas de Aprendizaje'}
               </p>
               <h1 className="mt-1 text-2xl font-bold text-white">
-                {isEn ? 'Available Courses' : 'Cursos Disponibles'}
+                {videoOnly
+                  ? (isEn ? 'Courses from Video' : 'Cursos desde Video')
+                  : (isEn ? 'Available Courses' : 'Cursos Disponibles')}
               </h1>
               <p className="mt-1 text-sm text-white/80 max-w-xl">
-                {isEn
-                  ? 'Explore all courses, engrams, and training modules that are fully developed and ready to start.'
-                  : 'Explora todos los cursos, engramas y módulos de capacitación que ya están listos y disponibles en el catálogo.'}
+                {videoOnly
+                  ? (isEn
+                      ? 'Courses automatically generated from recorded video lectures.'
+                      : 'Cursos generados automáticamente a partir de video-clases grabadas.')
+                  : (isEn
+                      ? 'Explore all courses, engrams, and training modules that are fully developed and ready to start.'
+                      : 'Explora todos los cursos, engramas y módulos de capacitación que ya están listos y disponibles en el catálogo.')}
               </p>
             </div>
           </div>
@@ -625,11 +650,17 @@ export function AvailableCoursesPage() {
       )}
 
       {/* Course Cards Grid */}
-      {filteredCourses.length === 0 ? (
+      {(videoOnly ? videoCourses.length === 0 : filteredCourses.length === 0) ? (
         <Card className="flex flex-col items-center justify-center p-12 text-center border-dashed">
-          <BookOpen className="h-10 w-10 text-slate-300 dark:text-white/20" />
+          {videoOnly ? (
+            <Video className="h-10 w-10 text-slate-300 dark:text-white/20" />
+          ) : (
+            <BookOpen className="h-10 w-10 text-slate-300 dark:text-white/20" />
+          )}
           <h3 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
-            {isEn ? 'No available courses found' : 'No se encontraron cursos disponibles'}
+            {videoOnly
+              ? (isEn ? 'No video-generated courses found' : 'No se encontraron cursos generados desde video')
+              : (isEn ? 'No available courses found' : 'No se encontraron cursos disponibles')}
           </h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-white/50 max-w-sm">
             {isEn
@@ -638,14 +669,54 @@ export function AvailableCoursesPage() {
           </p>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredCourses.map((course) => {
-            const effectiveStatus = course.isEnrolled && course.status !== 'Completed' ? 'InProgress' : course.status;
-            const statusMeta = course.isEnrolled && effectiveStatus !== 'Completed'
-              ? STATUS_BADGES.Enrolled
-              : STATUS_BADGES[effectiveStatus] || STATUS_BADGES.Available;
+        <>
+          {videoCourses.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Video className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {isEn ? 'Courses generated from video' : 'Cursos generados desde video'}
+                </h2>
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
+                  {videoCourses.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {videoCourses.map((course) => renderCourseCard(course))}
+              </div>
+            </div>
+          )}
 
-            return (
+          {standardCourses.length > 0 && (
+            <div className="space-y-3">
+              {videoCourses.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {isEn ? 'Courses' : 'Cursos'}
+                  </h2>
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
+                    {standardCourses.length}
+                  </span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {standardCourses.map((course) => renderCourseCard(course))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  function renderCourseCard(course: AvailableCourseCardItem) {
+    const effectiveStatus = course.isEnrolled && course.status !== 'Completed' ? 'InProgress' : course.status;
+    const statusMeta = course.isEnrolled && effectiveStatus !== 'Completed'
+      ? STATUS_BADGES.Enrolled
+      : STATUS_BADGES[effectiveStatus] || STATUS_BADGES.Available;
+
+    return (
               <div
                 key={course.id + '-' + course.category}
                 className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs transition-all hover:-translate-y-1 hover:border-slate-300 hover:shadow-xl dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20"
@@ -668,6 +739,12 @@ export function AvailableCoursesPage() {
                       <span className="rounded-full bg-black/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-sm">
                         {course.categoryLabel}
                       </span>
+                      {course.isVideoSourced && (
+                        <span className="flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-900/80 px-2 py-0.5 text-[10px] font-bold text-rose-200 backdrop-blur-sm shadow-xs">
+                          <Video className="h-3 w-3" />
+                          {isEn ? 'From video' : 'Desde video'}
+                        </span>
+                      )}
                       {course.programMembership ? (
                         <span className="flex items-center gap-1 rounded-full border border-purple-400/40 bg-purple-900/80 px-2 py-0.5 text-[10px] font-bold text-purple-200 backdrop-blur-sm shadow-xs">
                           <GraduationCap className="h-3 w-3" />
@@ -797,10 +874,6 @@ export function AvailableCoursesPage() {
                   )}
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
+    );
+  }
 }

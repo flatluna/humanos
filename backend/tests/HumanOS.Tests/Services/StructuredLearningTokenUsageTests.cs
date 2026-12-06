@@ -17,6 +17,44 @@ public sealed class StructuredLearningTokenUsageTests
     private static IConfiguration Config() => new ConfigurationBuilder().Build();
 
     [Fact]
+    public async Task TextQaTurn_PersistsAuditFieldsWithTokensAndSessionScope()
+    {
+        await using var db = CreateDb();
+        var usage = new StructuredLearningEngramUsageService(db, Config());
+        var person = Guid.NewGuid();
+        var course = Guid.NewGuid();
+        var engram = Guid.NewGuid();
+        var session = Guid.NewGuid();
+
+        await usage.RecordTextUsageAsync(
+            person,
+            course,
+            engram,
+            session,
+            "gpt-5-mini",
+            123,
+            45,
+            default,
+            "Teaching",
+            "¿Qué debe priorizarse al diseñar una API?",
+            "Primero debes definir el contrato de la API.");
+
+        var audit = await db.StructuredLearningEngramRuntimeUsages.SingleAsync();
+        audit.PersonId.Should().Be(person);
+        audit.StructuredLearningDocumentId.Should().Be(course);
+        audit.StructuredLearningDocumentSectionId.Should().Be(engram);
+        audit.StructuredLearningEngramSessionId.Should().Be(session);
+        audit.Channel.Should().Be("Text");
+        audit.StepType.Should().Be("Teaching");
+        audit.ModelName.Should().Be("gpt-5-mini");
+        audit.InputTokens.Should().Be(123);
+        audit.OutputTokens.Should().Be(45);
+        audit.QuestionText.Should().Be("¿Qué debe priorizarse al diseñar una API?");
+        audit.ResponseText.Should().Be("Primero debes definir el contrato de la API.");
+        audit.CreatedDate.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task SameCourseSession_DoesNotMixTwoEngramsOrTwoSteps()
     {
         await using var db = CreateDb();
@@ -107,6 +145,27 @@ public sealed class StructuredLearningTokenUsageTests
             {"type":"response.done","response":{"id":"r2","usage":{"input_tokens":100,"output_tokens":25}}}
             """);
         RealtimeVoiceUsageObserverService.ExtractUsage(second, seen, logger).Should().Be((100L, 25L));
+    }
+
+    [Fact]
+    public void Realtime_PreservesSeparateAudioAndTextTokenBreakdown()
+    {
+        var payload = Encoding.UTF8.GetBytes("""
+            {"type":"response.done","response":{"id":"r3","usage":{
+              "input_tokens":4200,"output_tokens":5100,
+              "input_token_details":{"text_tokens":1200,"audio_tokens":3000},
+              "output_token_details":{"text_tokens":900,"audio_tokens":4200}}}}
+            """);
+
+        var usage = RealtimeVoiceUsageObserverService.ExtractDetailedUsage(
+            payload, [], NullLogger.Instance);
+
+        usage.InputTokens.Should().Be(4200);
+        usage.OutputTokens.Should().Be(5100);
+        usage.AudioInputTokens.Should().Be(3000);
+        usage.AudioOutputTokens.Should().Be(4200);
+        usage.TextInputTokens.Should().Be(1200);
+        usage.TextOutputTokens.Should().Be(900);
     }
 
     [Theory]

@@ -15,7 +15,7 @@ namespace HumanOS.AzureFunctions.Api;
 /// (2026-09-29). Gathers the student's career/objective, declared interests + learning
 /// preferences ("Intereses"), and completed courses, optionally searches the live internet
 /// for the latest advances/trends in their field via
-/// <see cref="PerplexitySearchService"/> (skipped silently if not configured), then asks
+/// <see cref="WebGroundingSearchService"/> (skipped silently if not configured), then asks
 /// <see cref="ContentRecommendationAgent"/> to produce the report. Optionally emails the
 /// student a saveable copy in the same call (skill: send email).
 /// </summary>
@@ -27,7 +27,7 @@ public sealed class GenerateContentRecommendationsFunction
     private readonly PersonResumeService _personResumeService;
     private readonly PersonAcademicPreferencesService _academicPreferencesService;
     private readonly CapabilityEnrollmentService _capabilityEnrollmentService;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
     private readonly ContentRecommendationAgent _agent;
     private readonly ContentRecommendationService _savedSearchService;
     private readonly TecMileniumNotificationEmailService _emailService;
@@ -37,7 +37,7 @@ public sealed class GenerateContentRecommendationsFunction
         PersonResumeService personResumeService,
         PersonAcademicPreferencesService academicPreferencesService,
         CapabilityEnrollmentService capabilityEnrollmentService,
-        PerplexitySearchService perplexityService,
+        WebGroundingSearchService webGroundingService,
         ContentRecommendationAgent agent,
         ContentRecommendationService savedSearchService,
         TecMileniumNotificationEmailService emailService)
@@ -46,7 +46,7 @@ public sealed class GenerateContentRecommendationsFunction
         _personResumeService = personResumeService;
         _academicPreferencesService = academicPreferencesService;
         _capabilityEnrollmentService = capabilityEnrollmentService;
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
         _agent = agent;
         _savedSearchService = savedSearchService;
         _emailService = emailService;
@@ -136,7 +136,7 @@ public sealed class GenerateContentRecommendationsFunction
         var languageCode = string.IsNullOrWhiteSpace(body.LanguageCode) ? "es" : body.LanguageCode!;
 
         string? webFindings = null;
-        if (_perplexityService.IsConfigured)
+        if (_webGroundingService.IsConfigured)
         {
             try
             {
@@ -146,7 +146,7 @@ public sealed class GenerateContentRecommendationsFunction
                 var query =
                     $"What are the latest advances, trends, tools, and papers (2025-2026) relevant to a student " +
                     $"interested in: {topicHint}? Include real, current URLs when possible.";
-                var result = await _perplexityService.SearchAsync(query, cancellationToken);
+                var result = await _webGroundingService.SearchAsync(query, cancellationToken);
                 webFindings = result.Citations.Count > 0
                     ? result.Answer + "\n\nCitations:\n" + string.Join('\n', result.Citations)
                     : result.Answer;

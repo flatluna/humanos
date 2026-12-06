@@ -6,6 +6,8 @@ import {
   postStructuredLearningImageQaChat,
   type ImageQaChatHistoryEntry,
 } from '../api/structuredLearningRuntimeApi';
+import VoiceTextModeToggle, { type QaInteractionMode } from './VoiceTextModeToggle';
+import VoiceTutorAgent from './VoiceTutorAgent';
 
 interface ChatTurn {
   role: 'Student' | 'Professor';
@@ -87,11 +89,11 @@ async function downloadImageFile(url: string, filename = 'illustration.png') {
  * "Ask about this image" modal — view-only equivalent of capabilitystudio's
  * ImageQaModal, ported for the real student app. Shows the attached source
  * image large, with its own standalone AI explanation + citations + audio,
- * plus a focused text Q&A scoped to just this image (grounded server-side
- * in the same explanation + full Engram text, see
- * StructuredLearningImageQaChatService). Text-only here (no voice tab) —
- * this app's VoiceTutorAgent doesn't yet support an illustration-scoped
- * realtime target.
+ * plus a focused Q&A scoped to just this image (grounded server-side in the
+ * same explanation + full Engram text, see
+ * StructuredLearningImageQaChatService) — either typed text or, via
+ * VoiceTextModeToggle, a realtime voice Agent (VoiceTutorAgent's
+ * `illustrationId` target), same pattern as Studio's version.
  */
 export default function ImageQaModal({
   illustrationId,
@@ -99,6 +101,7 @@ export default function ImageQaModal({
   citations,
   hasExplanationAudio,
   personId,
+  personName,
   isEn,
   onClose,
 }: {
@@ -107,10 +110,12 @@ export default function ImageQaModal({
   citations?: string[] | null;
   hasExplanationAudio?: boolean;
   personId?: string;
+  personName?: string;
   isEn: boolean;
   onClose: () => void;
 }) {
   const [zoomed, setZoomed] = useState(false);
+  const [mode, setMode] = useState<QaInteractionMode>('text');
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -223,10 +228,18 @@ export default function ImageQaModal({
           )}
         </div>
 
-        {/* Right: ask about this image, text Q&A. */}
+        {/* Right: ask about this image, text or voice. */}
         <div className="flex w-full flex-col gap-3 p-4 md:w-1/2">
-          <p className="text-base font-semibold text-indigo-300">{isEn ? 'Ask about this image' : 'Pregunta sobre esta imagen'}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-base font-semibold text-indigo-300">{isEn ? 'Ask about this image' : 'Pregunta sobre esta imagen'}</p>
+            <VoiceTextModeToggle mode={mode} onChange={setMode} isEn={isEn} />
+          </div>
 
+          {mode === 'voice' ? (
+            <div className="flex flex-1 items-center justify-center rounded-xl border border-white/10 bg-white/[0.02] p-4">
+              <VoiceTutorAgent illustrationId={illustrationId} personId={personId} personName={personName} autoConnect={false} />
+            </div>
+          ) : (
           <div className="flex flex-1 flex-col gap-2">
             <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-black/20 p-3">
               {turns.length === 0 && (
@@ -285,6 +298,7 @@ export default function ImageQaModal({
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
 

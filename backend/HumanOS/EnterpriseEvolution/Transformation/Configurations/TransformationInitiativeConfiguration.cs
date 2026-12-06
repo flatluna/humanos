@@ -55,6 +55,11 @@ public sealed class TransformationInitiativeConfiguration : IEntityTypeConfigura
         builder.Property(x => x.BenefitRealizationDate)
             .HasColumnType("date");
 
+        builder.Property(x => x.DeliveryApproachCode)
+            .HasMaxLength(20);
+
+        builder.Property(x => x.ProjectOwnerPersonId);
+
         builder.Property(x => x.SourceSystemTypeId)
             .HasDefaultValue((short)1)
             .IsRequired();
@@ -144,6 +149,12 @@ public sealed class TransformationInitiativeConfiguration : IEntityTypeConfigura
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_TransformationInitiative_TransformationLeadPerson");
 
+        builder.HasOne(x => x.ProjectOwnerPerson)
+            .WithMany()
+            .HasForeignKey(x => x.ProjectOwnerPersonId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_TransformationInitiative_ProjectOwnerPerson");
+
         builder.HasOne(x => x.RequestingDepartment)
             .WithMany()
             .HasForeignKey(x => x.RequestingDepartmentId)
@@ -213,6 +224,9 @@ public sealed class TransformationInitiativeConfiguration : IEntityTypeConfigura
         builder.HasIndex(x => x.TransformationLeadPersonId)
             .HasDatabaseName("IX_TransformationInitiative_TransformationLeadPersonId");
 
+        builder.HasIndex(x => x.ProjectOwnerPersonId)
+            .HasDatabaseName("IX_TransformationInitiative_ProjectOwnerPersonId");
+
         builder.HasIndex(x => x.RequestingDepartmentId)
             .HasDatabaseName("IX_TransformationInitiative_RequestingDepartmentId");
 
@@ -254,6 +268,10 @@ public sealed class TransformationInitiativeConfiguration : IEntityTypeConfigura
                 "CK_TransformationInitiative_DeletedState",
                 "([IsDeleted] = 0 AND [DeletedAtUtc] IS NULL AND [DeletedByPersonId] IS NULL) " +
                 "OR ([IsDeleted] = 1 AND [DeletedAtUtc] IS NOT NULL AND [DeletedByPersonId] IS NOT NULL)");
+
+            table.HasCheckConstraint(
+                "CK_TransformationInitiative_DeliveryApproachCode",
+                "[DeliveryApproachCode] IS NULL OR [DeliveryApproachCode] IN ('Sequential', 'Iterative', 'Hybrid')");
         });
     }
 }

@@ -21,8 +21,11 @@ public sealed class WorkplaceApplicationNotGeneratedException : Exception
 
 public sealed class StructuredLearningWorkplaceApplicationService
 {
-    // v7: user-directed applications and worked artifacts for employees and students, without CQI.
-    private const int CurrentSchemaVersion = 7;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> GenerationLocks = new();
+
+    // v9: LLM-decided WorkedExample visual aids (diagrams/mechanisms/equations), generated only
+    // when the agent itself flags VisualAidNeeded for a specific example.
+    private const int CurrentSchemaVersion = 9;
     public const int MaxUserInstructionsLength = 4000;
 
     private readonly HumanOsDbContext _dbContext;
@@ -31,6 +34,7 @@ public sealed class StructuredLearningWorkplaceApplicationService
     private readonly StructuredLearningWorkplaceMentorAgent _mentorAgent;
     private readonly AzureSpeechService _speechService;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
+    private readonly GraphIllustrationImageService _imageService;
     private readonly StructuredLearningEngramUsageService _usageService;
     private readonly ILogger<StructuredLearningWorkplaceApplicationService> _logger;
 
@@ -41,6 +45,7 @@ public sealed class StructuredLearningWorkplaceApplicationService
         StructuredLearningWorkplaceMentorAgent mentorAgent,
         AzureSpeechService speechService,
         CapabilityGraphIllustrationStorageService illustrationStorage,
+        GraphIllustrationImageService imageService,
         StructuredLearningEngramUsageService usageService,
         ILogger<StructuredLearningWorkplaceApplicationService> logger)
     {
@@ -50,6 +55,7 @@ public sealed class StructuredLearningWorkplaceApplicationService
         _mentorAgent = mentorAgent;
         _speechService = speechService;
         _illustrationStorage = illustrationStorage;
+        _imageService = imageService;
         _usageService = usageService;
         _logger = logger;
     }
@@ -68,6 +74,11 @@ public sealed class StructuredLearningWorkplaceApplicationService
         if (!_illustrationStorage.IsConfigured)
             throw new InvalidOperationException("Workplace application storage is not configured. Results cannot be saved.");
 
+        var lockKey = $"{sectionId:N}:{requestedStudentId?.ToString() ?? "default"}:{targetLanguage ?? "auto"}:{userInstructions?.Trim()}";
+        var generationLock = GenerationLocks.GetOrAdd(lockKey, _ => new SemaphoreSlim(1, 1));
+        await generationLock.WaitAsync(cancellationToken);
+        try
+        {
         var section = await _dbContext.StructuredLearningDocumentSections
             .AsNoTracking()
             .Include(s => s.Document)
@@ -76,6 +87,12 @@ public sealed class StructuredLearningWorkplaceApplicationService
             ?? throw new KeyNotFoundException($"Section '{sectionId}' was not found.");
 
         var studentId = await ResolveStudentIdAsync(requestedStudentId, section, cancellationToken);
+
+        // Company profile (2026-11-23) — grounds the scenario in a REAL employer (name + what
+        // it does/sells) instead of letting the LLM invent a generic/unnamed company.
+        var tenant = await _dbContext.Tenants
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.TenantId == section.TenantId, cancellationToken);
 
         var teachingStep = section.Steps.FirstOrDefault(s => s.StepType == StructuredLearningStepType.Teaching);
         var teachingContent = !string.IsNullOrWhiteSpace(teachingStep?.Content)
@@ -96,37 +113,37 @@ public sealed class StructuredLearningWorkplaceApplicationService
 
         var isStudent = !string.IsNullOrWhiteSpace(profile?.StudentAcademicProfileSummary);
 
-        // Read the previous request even when regenerating, so a schema/language update retains it.
-        if (_illustrationStorage.IsConfigured)
+        // Read the previous case even when regenerating, so a schema/language update retains its
+        // instructions — sourced from the DB history (2026-11-24), never overwritten, so every
+        // past case stays reviewable via GetHistoryAsync/GetHistoryItemAsync.
+        var latestHistory = await _dbContext.StructuredLearningWorkplaceApplicationHistories
+            .AsNoTracking()
+            .Where(h => h.StructuredLearningDocumentSectionId == sectionId && h.PersonId == studentId)
+            .OrderByDescending(h => h.AttemptNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (latestHistory is not null)
         {
             try
             {
-                var cachedJson = await _illustrationStorage.DownloadWorkplaceJsonAsync(
-                    section.TenantId, section.StructuredLearningDocumentId, sectionId, studentId, cancellationToken);
-
-                if (!string.IsNullOrWhiteSpace(cachedJson))
+                var cached = JsonSerializer.Deserialize<StructuredLearningWorkplaceApplicationResponse>(
+                    latestHistory.ResponseJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (cached is not null)
                 {
-                    var cached = JsonSerializer.Deserialize<StructuredLearningWorkplaceApplicationResponse>(
-                        cachedJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                    if (cached is not null)
+                    userInstructions ??= cached.UserInstructions;
+                    var cachedLang = cached.LanguageCode?.Trim().ToLowerInvariant().StartsWith("es") == true ? "es" : "en";
+                    var isStaleCache = cached.SchemaVersion < CurrentSchemaVersion
+                        || string.IsNullOrWhiteSpace(cached.WhyThisMatters)
+                        || cached.WorkedExamples is null || cached.WorkedExamples.Count == 0;
+                    if (!forceRegenerate && cachedLang == resolvedLanguage && !isStaleCache
+                        && cached.UserInstructions == userInstructions)
                     {
-                        userInstructions ??= cached.UserInstructions;
-                        var cachedLang = cached.LanguageCode?.Trim().ToLowerInvariant().StartsWith("es") == true ? "es" : "en";
-                        var isStaleCache = cached.SchemaVersion < CurrentSchemaVersion
-                            || string.IsNullOrWhiteSpace(cached.WhyThisMatters)
-                            || cached.WorkedExamples is null || cached.WorkedExamples.Count == 0;
-                        if (!forceRegenerate && cachedLang == resolvedLanguage && !isStaleCache
-                            && cached.UserInstructions == userInstructions)
-                        {
-                            if (!string.IsNullOrWhiteSpace(cached.AudioUrl))
-                                cached.AudioUrl = BuildAudioUrl(sectionId, studentId);
-                            return cached;
-                        }
-
-                        _logger.LogInformation(
-                            "Regenerating workplace application for section {SectionId} (request, language or schema changed).",
-                            sectionId);
+                        return cached;
                     }
+
+                    _logger.LogInformation(
+                        "Regenerating workplace application for section {SectionId} (request, language or schema changed).",
+                        sectionId);
                 }
             }
             catch (JsonException ex)
@@ -194,6 +211,8 @@ public sealed class StructuredLearningWorkplaceApplicationService
             TechnicalSkills = isStudent ? [] : (profile?.TechnicalSkills?.Take(3).ToList() ?? []),
             IsStudent = isStudent,
             StudentAcademicProfileSummary = profile?.StudentAcademicProfileSummary,
+            CompanyName = isStudent ? string.Empty : (tenant?.Name ?? string.Empty),
+            CompanyDescription = isStudent ? string.Empty : (tenant?.Description ?? string.Empty),
             UserInstructions = userInstructions?.Trim() ?? string.Empty
         };
 
@@ -206,7 +225,17 @@ public sealed class StructuredLearningWorkplaceApplicationService
         // the caller provides one (same per-visit grouping as Voice/Text "Q&A with Professor").
         await _usageService.RecordTextUsageAsync(
             studentId, section.StructuredLearningDocumentId, sectionId, engramSessionId,
-            agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken, stepType: "Production");
+            agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken,
+            stepType: "Production",
+            questionText: userInstructions,
+            responseText: JsonSerializer.Serialize(agentResult.Result),
+            questionTextTokens: StructuredLearningQaProfessorAgent.CountTextTokens(userInstructions),
+            responseTextTokens: StructuredLearningQaProfessorAgent.CountTextTokens(JsonSerializer.Serialize(agentResult.Result)),
+            reasoningOutputTokens: Math.Max(
+                0,
+                agentResult.OutputTokens
+                    - StructuredLearningQaProfessorAgent.CountTextTokens(JsonSerializer.Serialize(agentResult.Result))),
+            cachedInputTokens: agentResult.CachedInputTokens);
 
         // Ensure 100% exact verbatim match between the on-screen text and what is spoken by Azure Speech
         var textToSpeakAndDisplay = !string.IsNullOrWhiteSpace(scenario.SpokenAudioScript)
@@ -214,6 +243,51 @@ public sealed class StructuredLearningWorkplaceApplicationService
             : scenario.ScenarioDescription.Trim();
 
         ValidateScenario(scenario);
+
+        // Next attempt number for this section+student (2026-11-24) — every case ever generated
+        // keeps its OWN audio/image storage paths and its OWN history row, so regenerating never
+        // overwrites a previous case.
+        var previousAttemptNumber = await _dbContext.StructuredLearningWorkplaceApplicationHistories
+            .Where(h => h.StructuredLearningDocumentSectionId == sectionId && h.PersonId == studentId)
+            .OrderByDescending(h => h.AttemptNumber)
+            .Select(h => h.AttemptNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+        var attemptNumber = previousAttemptNumber + 1;
+
+        // Visual aids (2026-11-24) — ONLY generated when the LLM itself decided a specific
+        // WorkedExample genuinely benefits from one (diagram, mechanism, equation, chart), never
+        // by default. Failures are swallowed per-example so one bad image never blocks the scenario.
+        if (_imageService.IsConfigured)
+        {
+            for (var i = 0; i < scenario.WorkedExamples.Count; i++)
+            {
+                var example = scenario.WorkedExamples[i];
+                if (!example.VisualAidNeeded || string.IsNullOrWhiteSpace(example.VisualAidPrompt))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var generated = await _imageService.GenerateAsync(example.VisualAidPrompt, logoImageBytes: null, cancellationToken);
+                    using var imageStream = generated.ImageBytes.ToStream();
+                    await _illustrationStorage.UploadWorkplaceExampleImageAsync(
+                        section.TenantId,
+                        section.StructuredLearningDocumentId,
+                        sectionId,
+                        studentId,
+                        attemptNumber,
+                        i,
+                        imageStream,
+                        cancellationToken: cancellationToken);
+                    example.VisualAidImageUrl = BuildExampleImageUrl(sectionId, studentId, attemptNumber, i);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to generate/upload worked example {Index} visual aid for section {SectionId}", i, sectionId);
+                }
+            }
+        }
 
         // Narrate only the overview, never read code or formulas as prose.
         var isEnglishNarration = resolvedLanguage.StartsWith("en", StringComparison.OrdinalIgnoreCase);
@@ -250,10 +324,11 @@ public sealed class StructuredLearningWorkplaceApplicationService
                     section.StructuredLearningDocumentId,
                     sectionId,
                     studentId,
+                    attemptNumber,
                     audioStream,
                     contentType: "audio/mpeg",
                     cancellationToken: cancellationToken);
-                audioUrl = BuildAudioUrl(sectionId, studentId);
+                audioUrl = BuildAudioUrl(sectionId, studentId, attemptNumber);
             }
             catch (Exception ex)
             {
@@ -278,18 +353,72 @@ public sealed class StructuredLearningWorkplaceApplicationService
             UserInstructions = context.UserInstructions,
             WorkedExamples = scenario.WorkedExamples,
             KnowledgeConnections = scenario.KnowledgeConnections,
+            SmartObjectiveConnection = scenario.SmartObjectiveConnection,
             SchemaVersion = CurrentSchemaVersion
         };
 
-        // 5. Cache response JSON in Data Lake
-        if (_illustrationStorage.IsConfigured)
+        // 5. Persist this case permanently in the history (2026-11-24) — never overwritten, so the
+        // student can browse/review every past case via GetHistoryAsync/GetHistoryItemAsync.
+        var json = JsonSerializer.Serialize(response);
+        _dbContext.StructuredLearningWorkplaceApplicationHistories.Add(new Models.Capabilities.Studio.StructuredLearningWorkplaceApplicationHistory
         {
-            var json = JsonSerializer.Serialize(response);
-            await _illustrationStorage.UploadWorkplaceJsonAsync(
-                section.TenantId, section.StructuredLearningDocumentId, sectionId, studentId, json, cancellationToken);
-        }
+            StructuredLearningDocumentSectionId = sectionId,
+            PersonId = studentId,
+            AttemptNumber = attemptNumber,
+            UserInstructions = context.UserInstructions,
+            ScenarioTitle = scenario.ScenarioTitle,
+            ResponseJson = json
+        });
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return response;
+        }
+        finally
+        {
+            generationLock.Release();
+        }
+    }
+
+    /// <summary>Lists every past case generated for this section/student, newest first — none are
+    /// ever deleted, so this is the full reviewable history (2026-11-24).</summary>
+    public async Task<List<StructuredLearningWorkplaceApplicationHistorySummary>> GetHistoryAsync(
+        Guid sectionId,
+        Guid studentId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.StructuredLearningWorkplaceApplicationHistories
+            .AsNoTracking()
+            .Where(h => h.StructuredLearningDocumentSectionId == sectionId && h.PersonId == studentId)
+            .OrderByDescending(h => h.AttemptNumber)
+            .Select(h => new StructuredLearningWorkplaceApplicationHistorySummary
+            {
+                HistoryId = h.StructuredLearningWorkplaceApplicationHistoryId,
+                AttemptNumber = h.AttemptNumber,
+                ScenarioTitle = h.ScenarioTitle,
+                UserInstructions = h.UserInstructions,
+                CreatedDate = h.CreatedDate
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Returns one specific past case in full (same shape as a live generation) so the
+    /// student can review it exactly as it was, including its own audio and visual aids.</summary>
+    public async Task<StructuredLearningWorkplaceApplicationResponse?> GetHistoryItemAsync(
+        Guid sectionId,
+        Guid studentId,
+        Guid historyId,
+        CancellationToken cancellationToken = default)
+    {
+        var history = await _dbContext.StructuredLearningWorkplaceApplicationHistories
+            .AsNoTracking()
+            .FirstOrDefaultAsync(h => h.StructuredLearningWorkplaceApplicationHistoryId == historyId
+                && h.StructuredLearningDocumentSectionId == sectionId
+                && h.PersonId == studentId, cancellationToken);
+
+        if (history is null) return null;
+
+        return JsonSerializer.Deserialize<StructuredLearningWorkplaceApplicationResponse>(
+            history.ResponseJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
     }
 
     public async Task<StructuredLearningWorkplaceMentorChatResponse> ChatWithMentorAsync(
@@ -298,6 +427,7 @@ public sealed class StructuredLearningWorkplaceApplicationService
         string message,
         string? existingSessionId,
         string? targetLanguage,
+        Guid? engramSessionId = null,
         CancellationToken cancellationToken = default)
     {
         if (!_mentorAgent.IsConfigured)
@@ -348,11 +478,29 @@ public sealed class StructuredLearningWorkplaceApplicationService
             TargetLanguage = resolvedLanguage
         };
 
-        var reply = await _mentorAgent.AskAsync(sessionId, message, turnContext, cancellationToken);
+        var answer = await _mentorAgent.AskAsync(sessionId, message, turnContext, cancellationToken);
+        await _usageService.RecordTextUsageAsync(
+            workplace.PersonId,
+            section.StructuredLearningDocumentId,
+            sectionId,
+            engramSessionId,
+            answer.ModelName,
+            answer.InputTokens,
+            answer.OutputTokens,
+            cancellationToken,
+            stepType: "Production",
+            questionText: message,
+            responseText: answer.Text,
+            questionTextTokens: HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent.CountTextTokens(message),
+            responseTextTokens: HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent.CountTextTokens(answer.Text),
+            reasoningOutputTokens: Math.Max(
+                0,
+                answer.OutputTokens - HumanOS.Agents.Studio.StructuredLearningQaProfessorAgent.CountTextTokens(answer.Text)),
+            cachedInputTokens: answer.CachedInputTokens);
 
         return new StructuredLearningWorkplaceMentorChatResponse
         {
-            Reply = reply,
+            Reply = answer.Text,
             SessionId = sessionId
         };
     }
@@ -388,8 +536,11 @@ public sealed class StructuredLearningWorkplaceApplicationService
         return defaultPerson != Guid.Empty ? defaultPerson : Guid.NewGuid();
     }
 
-    private static string BuildAudioUrl(Guid sectionId, Guid studentId) =>
-        $"http://localhost:7071/api/studio/structured-learning/sections/{sectionId:D}/workplace-application/audio?personId={studentId:D}";
+    private static string BuildAudioUrl(Guid sectionId, Guid studentId, int attemptNumber) =>
+        $"http://localhost:7071/api/studio/structured-learning/sections/{sectionId:D}/workplace-application/audio?personId={studentId:D}&attempt={attemptNumber}";
+
+    private static string BuildExampleImageUrl(Guid sectionId, Guid studentId, int attemptNumber, int imageIndex) =>
+        $"http://localhost:7071/api/studio/structured-learning/sections/{sectionId:D}/workplace-application/example-image/{imageIndex}?personId={studentId:D}&attempt={attemptNumber}";
 
     internal static void ValidateScenario(StructuredLearningWorkplaceApplicationResult scenario)
     {

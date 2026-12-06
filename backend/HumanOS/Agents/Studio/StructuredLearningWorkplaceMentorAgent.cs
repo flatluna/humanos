@@ -70,6 +70,12 @@ public sealed class StructuredLearningWorkplaceMentorAgent
            - NEVER write long monolithic essays, comprehensive manuals, or 5-day step-by-step master plans in one turn.
            - Keep your reply short and digestible: 120 to 180 words maximum (1-2 short paragraphs, or 3-4 concise bullet points).
            - Focus only on the core answer to the immediate question asked.
+        1b. GENERAL ORIENTATION QUESTIONS (e.g. "how does this help me?", "I don't understand",
+            "why does this matter?"): answer with ONE plain-language sentence naming the single
+            biggest concrete benefit for their daily work, then ONE short concrete example — do NOT
+            restate the whole scenario, do NOT list the diagnostic questions again, and do NOT
+            mention templates, emails, pilots or SMART-objective tie-ins unless the student
+            specifically asks about those. Save the deeper mechanics for a follow-up turn.
         2. ASK WHAT TO EXPLORE NEXT:
            - Always conclude your message with a brief, conversational 1-sentence follow-up question offering 2 concrete directions the student might want to dive into next.
            - Example: "Would you like me to share a minimal C# code sample for this validation, or should we focus on setting the confidence thresholds first?"
@@ -84,6 +90,7 @@ public sealed class StructuredLearningWorkplaceMentorAgent
 
     private readonly AIAgent? _agent;
     private readonly bool _isReasoningModel;
+    private readonly string _deploymentName = string.Empty;
     private readonly ConcurrentDictionary<string, AgentSession> _sessions = new();
 
     public StructuredLearningWorkplaceMentorAgent(IConfiguration configuration)
@@ -96,6 +103,7 @@ public sealed class StructuredLearningWorkplaceMentorAgent
             (deploymentName.Contains("gpt-5", StringComparison.OrdinalIgnoreCase) ||
              deploymentName.Contains("o1", StringComparison.OrdinalIgnoreCase) ||
              deploymentName.Contains("o3", StringComparison.OrdinalIgnoreCase));
+        _deploymentName = deploymentName ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(deploymentName))
         {
@@ -114,7 +122,7 @@ public sealed class StructuredLearningWorkplaceMentorAgent
 
     public bool IsConfigured => _agent is not null;
 
-    public async Task<string> AskAsync(
+    public async Task<StructuredLearningWorkplaceMentorAnswer> AskAsync(
         string sessionId,
         string userMessage,
         StructuredLearningWorkplaceMentorTurnContext context,
@@ -184,13 +192,29 @@ public sealed class StructuredLearningWorkplaceMentorAgent
 #pragma warning disable OPENAI001
                 RawRepresentationFactory = _ => new ChatCompletionOptions
                 {
-                    ReasoningEffortLevel = ChatReasoningEffortLevel.Medium
+                    ReasoningEffortLevel = ChatReasoningEffortLevel.Low
                 }
 #pragma warning restore OPENAI001
             });
         }
 
         var response = await _agent.RunAsync(promptToSend, session, options: runOptions, cancellationToken: cancellationToken);
-        return response?.ToString() ?? string.Empty;
+        return new StructuredLearningWorkplaceMentorAnswer
+        {
+            Text = response?.ToString() ?? string.Empty,
+            ModelName = _deploymentName,
+            InputTokens = (int)(response?.Usage?.InputTokenCount ?? 0),
+            CachedInputTokens = (int)(response?.Usage?.CachedInputTokenCount ?? 0),
+            OutputTokens = (int)(response?.Usage?.OutputTokenCount ?? 0),
+        };
     }
+}
+
+public sealed class StructuredLearningWorkplaceMentorAnswer
+{
+    public string Text { get; set; } = string.Empty;
+    public string ModelName { get; set; } = string.Empty;
+    public int InputTokens { get; set; }
+    public int CachedInputTokens { get; set; }
+    public int OutputTokens { get; set; }
 }

@@ -36,20 +36,29 @@ public sealed class TenantCourseTotalsService
         var courses = await _coursesService.GetTenantCoursesAsync(tenantId, cancellationToken);
 
         var response = new TenantCourseTotalsResponse { CourseCount = courses.Count };
-        var stepsByKey = new Dictionary<(string StepName, string Models), TenantCourseTotalsStepResponse>();
+        var stepsByName = new Dictionary<string, TenantCourseTotalsStepResponse>(StringComparer.OrdinalIgnoreCase);
 
-        void AccumulateStep(string stepName, string models, long inputTokens, long outputTokens, long elapsedMs, int images, int videos, decimal costUsd)
+        void AccumulateStep(string stepName, string models, long inputTokens, long outputTokens, long elapsedMs, int images, decimal imageCostUsd, int videos, decimal costUsd)
         {
-            var key = (stepName, models);
-            if (!stepsByKey.TryGetValue(key, out var step))
+            if (!stepsByName.TryGetValue(stepName, out var step))
             {
                 step = new TenantCourseTotalsStepResponse { StepName = stepName, Models = models };
-                stepsByKey[key] = step;
+                stepsByName[stepName] = step;
+            }
+            else if (!string.IsNullOrWhiteSpace(models))
+            {
+                step.Models = string.Join(
+                    ", ",
+                    (step.Models + "," + models)
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .Order());
             }
             step.InputTokens += inputTokens;
             step.OutputTokens += outputTokens;
             step.TotalElapsedMilliseconds += elapsedMs;
             step.ImagesGeneratedCount += images;
+            step.ImageCostUsd += imageCostUsd;
             step.VideosGeneratedCount += videos;
             step.EstimatedCostUsd += costUsd;
         }
@@ -70,7 +79,7 @@ public sealed class TenantCourseTotalsService
 
                 foreach (var step in detail.Steps)
                 {
-                    AccumulateStep(step.StepName, step.Models, step.InputTokens, step.OutputTokens, step.TotalElapsedMilliseconds, step.ImagesGeneratedCount, step.VideosGeneratedCount, step.EstimatedCostUsd);
+                    AccumulateStep(step.StepName, step.Models, step.InputTokens, step.OutputTokens, step.TotalElapsedMilliseconds, step.ImagesGeneratedCount, step.ImageCostUsd, step.VideosGeneratedCount, step.EstimatedCostUsd);
                 }
 
                 var summary = await _courseSummaryService.GetSummaryAsync(course.CourseId, cancellationToken);
@@ -93,19 +102,21 @@ public sealed class TenantCourseTotalsService
 
                 foreach (var section in detail.Sections)
                 {
-                    AccumulateStep(section.SectionLabel, section.Models, section.InputTokens, section.OutputTokens, 0, 0, 0, section.EstimatedCostUsd);
+                    AccumulateStep(section.SectionLabel, section.Models, section.InputTokens, section.OutputTokens, 0, 0, 0, 0, section.EstimatedCostUsd);
                 }
             }
         }
 
-        response.EstimatedCostUsd = Math.Round(response.EstimatedCostUsd, 4);
-        response.Steps = stepsByKey.Values
+        response.Steps = stepsByName.Values
             .OrderByDescending(s => s.InputTokens + s.OutputTokens)
             .ToList();
         foreach (var step in response.Steps)
         {
             step.EstimatedCostUsd = Math.Round(step.EstimatedCostUsd, 4);
+            step.ImageCostUsd = Math.Round(step.ImageCostUsd, 4);
         }
+        response.ImageCostUsd = Math.Round(response.Steps.Sum(s => s.ImageCostUsd), 4);
+        response.EstimatedCostUsd = Math.Round(response.Steps.Sum(s => s.EstimatedCostUsd), 4);
 
         return response;
     }

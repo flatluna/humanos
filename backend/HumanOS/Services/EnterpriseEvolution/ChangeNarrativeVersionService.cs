@@ -91,6 +91,11 @@ public sealed class ChangeNarrativeVersionService
         var draftStatus = await _dbContext.Set<ChangeNarrativeStatusType>()
             .AsNoTracking()
             .SingleAsync(t => t.Code == ChangeNarrativeStatusTypeCode.Draft, cancellationToken);
+        var previousVersion = await _dbContext.Set<ChangeNarrativeVersion>()
+            .AsNoTracking()
+            .Where(x => x.InitiativeId == initiativeId && !x.IsDeleted)
+            .OrderByDescending(x => x.VersionNumber)
+            .FirstOrDefaultAsync(cancellationToken);
 
         var correlationId = Guid.NewGuid();
         var version = new ChangeNarrativeVersion
@@ -98,7 +103,7 @@ public sealed class ChangeNarrativeVersionService
             ChangeNarrativeVersionId = Guid.NewGuid(),
             TenantId = initiative.TenantId,
             InitiativeId = initiativeId,
-            VersionNumber = 1,
+            VersionNumber = (previousVersion?.VersionNumber ?? 0) + 1,
             StatusTypeId = draftStatus.TypeId,
             ChangeStatement = request.ChangeStatement.Trim(),
             NotChangingStatement = NullIfBlank(request.NotChangingStatement),
@@ -109,6 +114,7 @@ public sealed class ChangeNarrativeVersionService
             ConstraintsJson = NullIfBlank(request.ConstraintsJson),
             OpenQuestionsJson = NullIfBlank(request.OpenQuestionsJson),
             InformationConfidenceTypeId = informationConfidenceTypeId,
+            SupersedesVersionId = previousVersion?.ChangeNarrativeVersionId,
             CreatedAtUtc = now,
             CreatedByPersonId = actingPersonId,
             UpdatedAtUtc = now,

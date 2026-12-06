@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Sparkles, Headphones, Loader2, MessageSquareText, Trash2, X, Send } from 'lucide-react';
+import { Sparkles, Headphones, Loader2, MessageSquareText, Trash2, X, Send, History } from 'lucide-react';
 import {
   generateStructuredLearningWorkplaceApplication,
   getStructuredLearningWorkplaceApplication,
+  listStructuredLearningWorkplaceApplicationHistory,
+  getStructuredLearningWorkplaceApplicationHistoryItem,
   postStructuredLearningWorkplaceChat,
   type WorkplaceApplicationDto,
+  type WorkplaceApplicationHistorySummary,
   type WorkplaceWorkedExample,
 } from '../api/structuredLearningRuntimeApi';
 
@@ -94,6 +97,10 @@ export function WorkplaceApplicationStep({
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | undefined>();
+  const [history, setHistory] = useState<WorkplaceApplicationHistorySummary[]>([]);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const requestVersion = useRef(0);
   const completeRef = useRef(onComplete);
   const sessionRef = useRef(engramSessionId);
@@ -103,6 +110,40 @@ export function WorkplaceApplicationStep({
 
   useEffect(() => { completeRef.current = onComplete; }, [onComplete]);
   useEffect(() => { sessionRef.current = engramSessionId; }, [engramSessionId]);
+
+  // Every case ever generated is kept (never overwritten) so students can review past cases
+  // without losing them — load the list whenever the section/student changes.
+  async function loadHistory() {
+    if (!personId) return;
+    try {
+      setHistory(await listStructuredLearningWorkplaceApplicationHistory(sectionId, personId));
+    } catch {
+      // Non-fatal: the history panel simply stays empty if this fails.
+    }
+  }
+  useEffect(() => {
+    void loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionId, personId]);
+
+  async function viewHistoryItem(historyId: string) {
+    if (!personId || historyLoading) return;
+    setHistoryLoading(true);
+    setError(null);
+    try {
+      const result = await getStructuredLearningWorkplaceApplicationHistoryItem(sectionId, personId, historyId);
+      setData(result);
+      instructionsEdited.current = false;
+      setInstructions(result.UserInstructions || '');
+      setAudioTimestamp(Date.now());
+      setSelectedHistoryId(historyId);
+      setIsHistoryOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
 
   useEffect(() => {
     const version = ++requestVersion.current;
@@ -117,6 +158,7 @@ export function WorkplaceApplicationStep({
     setChatInput('');
     setChatError(null);
     setChatLoading(false);
+    setSelectedHistoryId(null);
     getStructuredLearningWorkplaceApplication(sectionId, personId, activeLanguage, false, sessionRef.current)
       .then((result) => {
         if (version !== requestVersion.current) return;
@@ -164,7 +206,9 @@ export function WorkplaceApplicationStep({
       setChatSessionId(undefined);
       setChatError(null);
       setChatLoading(false);
+      setSelectedHistoryId(null);
       completeRef.current();
+      void loadHistory();
     } catch (err) {
       if (version === requestVersion.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -182,7 +226,9 @@ export function WorkplaceApplicationStep({
     setChatMessages((previous) => [...previous, { role: 'user', text: message }]);
     setChatInput('');
     try {
-      const result = await postStructuredLearningWorkplaceChat(sectionId, message, chatSessionId, personId, activeLanguage);
+      const result = await postStructuredLearningWorkplaceChat(
+        sectionId, message, chatSessionId, personId, activeLanguage, engramSessionId
+      );
       if (version !== requestVersion.current) return;
       setChatSessionId(result.SessionId);
       setChatMessages((previous) => [...previous, { role: 'assistant', text: result.Reply }]);
@@ -232,6 +278,17 @@ export function WorkplaceApplicationStep({
         </div>
       </form>
 
+      {history.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setIsHistoryOpen(true)}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/20 dark:text-slate-200 dark:hover:bg-white/5"
+        >
+          <History className="h-4 w-4 text-teal-600 dark:text-teal-300" />
+          {isEn ? `Past cases (${history.length})` : `Casos anteriores (${history.length})`}
+        </button>
+      )}
+
       {loading && <p role="status" className="flex items-center gap-2 text-sm text-teal-700 dark:text-teal-300"><Loader2 className="h-4 w-4 animate-spin" />{isEn ? 'Preparing your application and worked examples...' : 'Preparando tu aplicaci\u00f3n y ejemplos resueltos...'}</p>}
       {error && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}<p className="mt-2">{isEn ? 'The request could not be completed. Submit your instructions to try again.' : 'No se pudo completar la petici\u00f3n. Env\u00eda tus instrucciones para reintentar.'}</p></div>}
 
@@ -244,6 +301,11 @@ export function WorkplaceApplicationStep({
             </div>
             <button type="button" onClick={() => setIsChatOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-teal-300 px-4 py-2 text-sm font-semibold text-teal-800 dark:border-teal-500/40 dark:text-teal-200"><MessageSquareText className="h-4 w-4" />{isEn ? 'Ask the Professor' : 'Preguntar al Profesor'}</button>
           </header>
+          {selectedHistoryId && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              {isEn ? 'You are viewing a saved past case. Generate a new one with the form above anytime.' : 'Est\u00e1s viendo un caso anterior guardado. Genera uno nuevo con el formulario de arriba cuando quieras.'}
+            </div>
+          )}
           {data.UserInstructions && <section className="rounded-xl border border-slate-200 p-4 dark:border-white/10"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">{isEn ? 'Request used for this result' : 'Petici\u00f3n utilizada para este resultado'}</h3><p className="whitespace-pre-wrap text-sm">{data.UserInstructions}</p></section>}
           <section className="rounded-2xl bg-slate-50 p-5 dark:bg-white/[0.03] space-y-4">
             <h3 className="text-lg font-semibold">{isEn ? 'How to apply it' : 'C\u00f3mo aplicarlo'}</h3>
@@ -251,9 +313,44 @@ export function WorkplaceApplicationStep({
             {data.AudioUrl && <div className="border-t border-slate-200 pt-4 dark:border-white/10"><p className="mb-2 flex items-center gap-2 text-xs font-semibold text-teal-700 dark:text-teal-300"><Headphones className="h-4 w-4" />{isEn ? 'Listen to the application overview' : 'Escucha el resumen de la aplicaci\u00f3n'}</p><audio key={audioTimestamp} controls src={`${data.AudioUrl}${data.AudioUrl.includes('?') ? '&' : '?'}t=${audioTimestamp}`} className="w-full" onEnded={onComplete} /></div>}
           </section>
           {data.WhyThisMatters && <section><h3 className="mb-3 text-lg font-semibold">{isEn ? 'Why This Matters' : 'Por qu\u00e9 esto importa'}</h3><ul className="list-disc space-y-2 pl-5">{data.WhyThisMatters.split(/\r?\n/).map((line) => line.trim().replace(/^[-*\u2022]\s*/, '')).filter(Boolean).map((line, i) => <li key={i}><ResponseText text={line} /></li>)}</ul></section>}
+          {data.SmartObjectiveConnection && <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-500/10"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">{isEn ? 'Connection to your SMART objective' : 'Conexi\u00f3n con tu objetivo SMART'}</h3><ResponseText text={data.SmartObjectiveConnection} /></section>}
           <section className="min-w-0 space-y-4"><h3 className="text-lg font-semibold">{isEn ? 'Real-world worked examples' : 'Ejemplos reales resueltos'}</h3>{data.WorkedExamples.map((example, i) => <WorkedExample key={i} example={example} index={i} isEn={isEn} />)}</section>
           {data.PracticalActions.length > 0 && <section className="rounded-2xl border border-slate-200 p-5 dark:border-white/10"><h3 className="mb-3 font-semibold">{isEn ? 'Put it into practice' : 'Ll\u00e9valo a la pr\u00e1ctica'}</h3><ul className="list-disc space-y-2 pl-5">{data.PracticalActions.map((action, i) => <li key={i}><ResponseText text={action} /></li>)}</ul></section>}
           {!!data.KnowledgeConnections?.length && <div className="flex flex-wrap gap-2">{data.KnowledgeConnections.map((tag, i) => <span key={i} className="rounded-full bg-teal-50 px-3 py-1 text-xs text-teal-800 dark:bg-teal-500/10 dark:text-teal-200">{tag}</span>)}</div>}
+        </div>
+      )}
+
+      {isHistoryOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={isEn ? 'Past cases' : 'Casos anteriores'}>
+          <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl dark:bg-slate-900">
+            <header className="sticky top-0 flex items-center justify-between border-b border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
+              <h3 className="flex items-center gap-2 font-bold"><History className="h-4 w-4 text-teal-600 dark:text-teal-300" />{isEn ? 'Past cases' : 'Casos anteriores'}</h3>
+              <button type="button" onClick={() => setIsHistoryOpen(false)} aria-label={isEn ? 'Close' : 'Cerrar'} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-white/10"><X className="h-5 w-5" /></button>
+            </header>
+            <div className="space-y-2 p-3">
+              {history.length === 0 && <p className="p-3 text-center text-sm text-slate-500 dark:text-slate-400">{isEn ? 'No past cases yet.' : 'A\u00fan no hay casos anteriores.'}</p>}
+              {history.map((item) => (
+                <button
+                  key={item.HistoryId}
+                  type="button"
+                  disabled={historyLoading}
+                  onClick={() => viewHistoryItem(item.HistoryId)}
+                  className={`w-full rounded-xl border p-3 text-left transition-colors disabled:opacity-50 ${
+                    selectedHistoryId === item.HistoryId
+                      ? 'border-teal-400 bg-teal-50 dark:border-teal-400/50 dark:bg-teal-500/10'
+                      : 'border-slate-200 hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-semibold">{item.ScenarioTitle}</span>
+                    <span className="shrink-0 text-xs text-slate-400">#{item.AttemptNumber}</span>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{item.UserInstructions}</p>
+                  <p className="mt-1 text-[11px] text-slate-400">{new Date(item.CreatedDate).toLocaleString()}</p>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

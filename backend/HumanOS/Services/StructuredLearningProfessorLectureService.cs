@@ -26,7 +26,7 @@ public sealed class StructuredLearningProfessorLectureService
     private readonly StructuredLearningLessonNarrationSyncAgent _narrationSyncAgent;
     private readonly AttachedImageExplanationAgent _attachedImageExplanationAgent;
     private readonly ImageExplanationEnrichmentAgent _imageExplanationEnrichmentAgent;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _bingWebSearch;
     private readonly HumanOS.Agents.Studio.WebGroundingService _webGroundingService;
     private readonly HumanOS.Storage.IProcessDocumentStorageService _processDocumentStorage;
     private readonly ILogger<StructuredLearningProfessorLectureService> _logger;
@@ -56,7 +56,7 @@ public sealed class StructuredLearningProfessorLectureService
         StructuredLearningLessonNarrationSyncAgent narrationSyncAgent,
         AttachedImageExplanationAgent attachedImageExplanationAgent,
         ImageExplanationEnrichmentAgent imageExplanationEnrichmentAgent,
-        PerplexitySearchService perplexityService,
+        WebGroundingSearchService bingWebSearch,
         HumanOS.Agents.Studio.WebGroundingService webGroundingService,
         HumanOS.Storage.IProcessDocumentStorageService processDocumentStorage,
         ILogger<StructuredLearningProfessorLectureService> logger)
@@ -71,7 +71,7 @@ public sealed class StructuredLearningProfessorLectureService
         _narrationSyncAgent = narrationSyncAgent;
         _attachedImageExplanationAgent = attachedImageExplanationAgent;
         _imageExplanationEnrichmentAgent = imageExplanationEnrichmentAgent;
-        _perplexityService = perplexityService;
+        _bingWebSearch = bingWebSearch;
         _webGroundingService = webGroundingService;
         _processDocumentStorage = processDocumentStorage;
         _logger = logger;
@@ -317,7 +317,11 @@ public sealed class StructuredLearningProfessorLectureService
                         {
                             try
                             {
-                                var fullPrompt = $"{styleGuidance} Scene: {scene.ImagePrompt}. No text, no letters, no numbers, no words in the image.";
+                                // 2026-11-27 ("tiene que seguir el texto del contexto"): labels
+                                // must be the EXACT terms from this scene's own narration, not
+                                // generic/invented wording — the blanket "no text" restriction
+                                // that used to be appended here is removed.
+                                var fullPrompt = $"{styleGuidance} Scene: {scene.ImagePrompt}. Add short, legible text labels/captions, using the EXACT key terms and phrases taken verbatim from this scene's narration — do not invent or paraphrase different wording for the labels: \"{scene.SceneText}\"";
                                 var generated = await _imageService.GenerateAsync(fullPrompt, sceneLogoBytes, cancellationToken);
                                 using var imageStream = generated.ImageBytes.ToStream();
                                 var imagePath = await _illustrationStorage.UploadIllustrationAsync(
@@ -523,8 +527,16 @@ public sealed class StructuredLearningProfessorLectureService
             // scene instead of excluding them — the user explicitly asked for the
             // professor to appear too ("que ponga la persona tambien", 2026-11-07),
             // standing/pointing next to the diagram, not just a bare diagram.
+            // Scenes WITH a stored ImagePrompt still get the scene's own narration
+            // Text appended as context (2026-11-27, "tienes que enviarle el texto de
+            // la lección de la escena") — ImagePrompt alone is a short visual
+            // description and, used by itself, can drift from what this specific
+            // scene is actually narrating; pairing both keeps the illustration
+            // grounded in the real lesson content for that scene.
             var effectiveImagePrompt = !string.IsNullOrWhiteSpace(scene.ImagePrompt)
-                ? scene.ImagePrompt
+                ? !string.IsNullOrWhiteSpace(scene.Text)
+                    ? $"{scene.ImagePrompt} (Narration being taught in this scene: \"{scene.Text}\")"
+                    : scene.ImagePrompt
                 : referenceImageBytes is not null
                     ? $"Using the attached reference photo as the starting point, create an IMPROVED, COMPLETED version " +
                       $"of that same blackboard/whiteboard scene — do not just reproduce or copy it as-is. Keep the " +
@@ -555,11 +567,12 @@ public sealed class StructuredLearningProfessorLectureService
             {
                 styleGuidance = $"{styleGuidance} Setting/style guidance from the course designer: {effectiveImageStyleForRegen.Trim()}";
             }
-            // Scenes WITH a real stored ImagePrompt keep the original "no text/labels"
-            // restriction (a purely visual illustration); the diagram fallback above
-            // explicitly needs labels/data, so it skips that restriction (2026-11-07).
+            // 2026-11-27 ("tiene que seguir el texto del contexto"): the user wants
+            // the on-image labels to be the ACTUAL words/terms from this scene's own
+            // narration (scene.Text), not generic or invented labels — the model
+            // must pull the labels verbatim from the real lesson content.
             var noTextRestriction = !string.IsNullOrWhiteSpace(scene.ImagePrompt)
-                ? " No text, no letters, no numbers, no words in the image."
+                ? " Add short, legible text labels/captions, using the EXACT key terms and phrases taken verbatim from this scene's narration (quoted above) — do not invent or paraphrase different wording for the labels."
                 : string.Empty;
             // When a scene HAS a real stored ImagePrompt (so the branch above didn't
             // already mention the professor) but a reference photo is also available,
@@ -734,7 +747,60 @@ public sealed class StructuredLearningProfessorLectureService
     }
 
     /// <summary>
-    /// Regenerates the Teaching step's single lesson illustration (the
+    /// Removes ONLY the generated image from one scene (2026-11-27, user
+    /// request) — keeps the scene's text/audio intact, just clears
+    /// IllustrationId/AlternateIllustrationId so it plays with no image.
+    /// Blob storage is left untouched (same soft-delete tradeoff as
+    /// <see cref="DeleteSceneAsync"/>). Never allowed to leave the WHOLE
+    /// Engram with zero remaining scene images — if this is the only scene
+    /// in the lecture that still has an image, the removal is rejected.
+    /// </summary>
+    public async Task RemoveSceneImageAsync(Guid sectionId, int sceneIndex, CancellationToken cancellationToken = default)
+    {
+        var section = await _dbContext.StructuredLearningDocumentSections
+            .Include(s => s.Steps)
+            .FirstOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == sectionId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Structured learning section with ID '{sectionId}' was not found.");
+
+        var teachingStep = section.Steps.FirstOrDefault(s => s.StepType == StructuredLearningStepType.Teaching)
+            ?? throw new InvalidOperationException("This section has no Teaching step yet.");
+
+        if (string.IsNullOrWhiteSpace(teachingStep.StepDataJson))
+        {
+            throw new InvalidOperationException("This section has no scenes.");
+        }
+
+        using var doc = JsonDocument.Parse(teachingStep.StepDataJson);
+        if (!doc.RootElement.TryGetProperty("Scenes", out var scenesProp) || scenesProp.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException("This section has no scenes.");
+        }
+
+        var scenes = JsonSerializer.Deserialize<List<StructuredLearningLectureSceneDto>>(scenesProp.GetRawText()) ?? [];
+        var scene = scenes.FirstOrDefault(s => s.SceneIndex == sceneIndex)
+            ?? throw new KeyNotFoundException($"Scene {sceneIndex} was not found for section '{sectionId}'.");
+
+        var otherScenesWithImage = scenes.Count(s => s.SceneIndex != sceneIndex && s.IllustrationId is not null);
+        if (scene.IllustrationId is not null && otherScenesWithImage < 1)
+        {
+            throw new InvalidOperationException("Can't remove this image — the Engram must keep at least one scene with an image.");
+        }
+
+        scene.IllustrationId = null;
+        scene.AlternateIllustrationId = null;
+
+        var updatedFields = new Dictionary<string, object?>();
+        foreach (var prop in doc.RootElement.EnumerateObject())
+        {
+            updatedFields[prop.Name] = prop.Value.Clone();
+        }
+        updatedFields["Scenes"] = scenes;
+
+        teachingStep.StepDataJson = JsonSerializer.Serialize(updatedFields);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+
     /// "Learn" image shown in the no-Scenes/no-Cards "listen" layout,
     /// 2026-11-11) from a reviewer-supplied prompt — NEVER just the
     /// reviewer's own words alone: the final prompt always starts from this
@@ -760,6 +826,10 @@ public sealed class StructuredLearningProfessorLectureService
     /// GraphIllustrationImageService.GenerateFromReferenceAsync instead of
     /// generating purely from text. Takes precedence over
     /// <paramref name="logoImageBytes"/> if both are supplied.
+    /// IMPORTANT (2026-11-28): this ONLY ever regenerates the illustration —
+    /// the Teaching step's narration text and its audio are never modified,
+    /// even if the new image depicts a different visual scene. The returned
+    /// Content is simply the step's existing, unchanged narration.
     /// </summary>
     public async Task<(Guid IllustrationId, string Content)> RegenerateLessonIllustrationAsync(
         Guid sectionId,
@@ -883,44 +953,11 @@ public sealed class StructuredLearningProfessorLectureService
         existingFields["IllustrationId"] = illustrationEntity.StructuredLearningIllustrationId;
         teachingStep.StepDataJson = JsonSerializer.Serialize(existingFields);
 
-        // Keep the spoken narration in sync with the new scene (2026-11-11): a
-        // regenerated image almost always depicts a different concrete scene than the
-        // one the narration was originally written to describe (e.g. a different room,
-        // a different professor), so patch ONLY the narration's scene-descriptive
-        // sentences to match — never touching any pedagogical content — then
-        // re-synthesize the audio from the updated text. A poor/low-quality image is
-        // never a reason to change the lesson's substance; if the sync agent isn't
-        // configured or the call fails, we deliberately keep the OLD narration/audio
-        // rather than risk losing/altering teaching content.
-        if (_narrationSyncAgent.IsConfigured && !string.IsNullOrWhiteSpace(teachingStep.Content))
-        {
-            try
-            {
-                var syncedContent = await _narrationSyncAgent.SyncNarrationAsync(teachingStep.Content, instructions.Trim(), cancellationToken);
-                if (!string.IsNullOrWhiteSpace(syncedContent))
-                {
-                    teachingStep.Content = syncedContent;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to sync Teaching step narration to the regenerated lesson illustration for section {SectionId}; keeping the existing narration/audio.", sectionId);
-            }
-        }
-
+        // Reviewer feedback (2026-11-28): regenerating this image must NEVER change the
+        // lesson's narration text or re-synthesize its audio — not even a "scene sync"
+        // patch of visual-descriptor sentences. Only the illustration itself changes;
+        // teachingStep.Content and its existing audio are left completely untouched.
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        if (_speechService.IsConfigured && _illustrationStorage.IsConfigured)
-        {
-            try
-            {
-                await RegenerateAudioFromCurrentContentAsync(sectionId, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to re-synthesize audio after regenerating the lesson illustration for section {SectionId}.", sectionId);
-            }
-        }
 
         return (illustrationEntity.StructuredLearningIllustrationId, teachingStep.Content ?? string.Empty);
     }
@@ -985,18 +1022,18 @@ public sealed class StructuredLearningProfessorLectureService
 
         // Enrich with live web research (2026-11-12) so the explanation doesn't just restate
         // what's literally visible — it adds real external facts/context, citing its sources.
-        // Prefers PerplexitySearchService, falls back to WebGroundingService (real Bing Search
+        // Prefers WebGroundingSearchService, falls back to WebGroundingService (real Bing Search
         // via Azure AI Foundry) if Perplexity isn't configured or its call fails — same fallback
         // order as ProcessDocumentFunction.SearchCoursesForSkillAsync. Non-fatal either way: if
         // both are unavailable/fail, we silently keep the purely-visual description instead of
         // blocking the whole feature.
         var searchQuery = $"{section.ChapterTitle}: {section.SubchapterTitle}. {title}";
         string? webFindings = null;
-        if (_perplexityService.IsConfigured)
+        if (_bingWebSearch.IsConfigured)
         {
             try
             {
-                var searchResult = await _perplexityService.SearchAsync(searchQuery, cancellationToken);
+                var searchResult = await _bingWebSearch.SearchAsync(searchQuery, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(searchResult.Answer))
                 {
                     webFindings = searchResult.Answer;

@@ -44,6 +44,12 @@ public sealed class GetStructuredLearningWorkplaceApplicationAudioFunction
             personId = parsedId;
         }
 
+        if (!int.TryParse(query["attempt"], out var attemptNumber))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidRequest", "'attempt' is required.", cancellationToken);
+        }
+
         var section = await _dbContext.StructuredLearningDocumentSections
             .AsNoTracking()
             .Select(s => new { s.StructuredLearningDocumentSectionId, s.TenantId, s.StructuredLearningDocumentId })
@@ -70,7 +76,7 @@ public sealed class GetStructuredLearningWorkplaceApplicationAudioFunction
         }
 
         var storagePath = _storageService.GetWorkplaceAudioStoragePath(
-            section.TenantId, section.StructuredLearningDocumentId, sectionId, personId ?? Guid.Empty);
+            section.TenantId, section.StructuredLearningDocumentId, sectionId, personId ?? Guid.Empty, attemptNumber);
 
         try
         {

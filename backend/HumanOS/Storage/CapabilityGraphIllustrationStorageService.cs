@@ -392,6 +392,7 @@ public sealed class CapabilityGraphIllustrationStorageService
         Guid capabilityId,
         Guid nodeId,
         Guid personId,
+        int attemptNumber,
         Stream audioContent,
         string contentType = "audio/mpeg",
         CancellationToken cancellationToken = default)
@@ -404,7 +405,7 @@ public sealed class CapabilityGraphIllustrationStorageService
         var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
         await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
 
-        var blobPath = $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/application.mp3";
+        var blobPath = GetWorkplaceAudioStoragePath(tenantId, capabilityId, nodeId, personId, attemptNumber);
         var blobClient = containerClient.GetBlobClient(blobPath);
 
         // Delete existing blob first if present to ensure clean recreation
@@ -421,80 +422,20 @@ public sealed class CapabilityGraphIllustrationStorageService
         return blobPath;
     }
 
-    /// <summary>
-    /// Uploads a personalized workplace application JSON file to Azure Data Lake
-    /// under {tenantId}/{capabilityId}/{nodeId}/workplace/{personId}/application.json.
-    /// </summary>
-    public async Task<string> UploadWorkplaceJsonAsync(
-        Guid tenantId,
-        Guid capabilityId,
-        Guid nodeId,
-        Guid personId,
-        string jsonContent,
-        CancellationToken cancellationToken = default)
-    {
-        if (_blobServiceClient is null)
-        {
-            throw new InvalidOperationException("Data Lake storage is not configured.");
-        }
+    public string GetWorkplaceAudioStoragePath(Guid tenantId, Guid capabilityId, Guid nodeId, Guid personId, int attemptNumber) =>
+        $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/attempts/{attemptNumber}/application.mp3";
 
-        var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
-        await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
-
-        var blobPath = $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/application.json";
-        var blobClient = containerClient.GetBlobClient(blobPath);
-
-        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(jsonContent));
-        await blobClient.UploadAsync(
-            stream,
-            new BlobUploadOptions
-            {
-                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json; charset=utf-8" },
-            },
-            cancellationToken);
-
-        return blobPath;
-    }
-
-    /// <summary>
-    /// Downloads a previously-uploaded JSON file from Azure Data Lake as string, or null if not found.
-    /// </summary>
-    public async Task<string?> DownloadWorkplaceJsonAsync(
-        Guid tenantId,
-        Guid capabilityId,
-        Guid nodeId,
-        Guid personId,
-        CancellationToken cancellationToken = default)
-    {
-        if (_blobServiceClient is null) return null;
-
-        var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
-        var blobPath = $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/application.json";
-        var blobClient = containerClient.GetBlobClient(blobPath);
-
-        if (!await blobClient.ExistsAsync(cancellationToken))
-        {
-            return null;
-        }
-
-        var response = await blobClient.DownloadContentAsync(cancellationToken);
-        return response.Value.Content.ToString();
-    }
-
-    public string GetWorkplaceAudioStoragePath(Guid tenantId, Guid capabilityId, Guid nodeId, Guid personId) =>
-        $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/application.mp3";
-
-    public string GetWorkplaceJsonStoragePath(Guid tenantId, Guid capabilityId, Guid nodeId, Guid personId) =>
-        $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/application.json";
-
-    /// <summary>Uploads one CQI Type 6 ("The Verifier") extra example illustration tied to the
-    /// employee's own job role — path {tenantId}/{capabilityId}/{nodeId}/workplace/{personId}/cqi-example-{NN}.png.
-    /// Distinct from the per-node illustrations so it never collides with the Studio pipeline's images.</summary>
+    /// <summary>Uploads one Workplace Application WorkedExample visual aid (LLM-decided diagram,
+    /// mechanism illustration, equation visualization, etc., imageIndex = WorkedExample index) —
+    /// path {tenantId}/{capabilityId}/{nodeId}/workplace/{personId}/attempts/{attemptNumber}/example-image-{NN}.png.
+    /// Each attempt (case) gets its own images so regenerating never overwrites a previous case's
+    /// visual aids — they remain reviewable in the case history (2026-11-24).</summary>
     public async Task<string> UploadWorkplaceExampleImageAsync(
         Guid tenantId,
         Guid capabilityId,
         Guid nodeId,
         Guid personId,
+        int attemptNumber,
         int imageIndex,
         Stream imageContent,
         string contentType = "image/png",
@@ -508,7 +449,7 @@ public sealed class CapabilityGraphIllustrationStorageService
         var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
         await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
 
-        var blobPath = GetWorkplaceExampleImageStoragePath(tenantId, capabilityId, nodeId, personId, imageIndex);
+        var blobPath = GetWorkplaceExampleImageStoragePath(tenantId, capabilityId, nodeId, personId, attemptNumber, imageIndex);
         var blobClient = containerClient.GetBlobClient(blobPath);
         await blobClient.DeleteIfExistsAsync(cancellationToken: cancellationToken);
 
@@ -520,8 +461,46 @@ public sealed class CapabilityGraphIllustrationStorageService
         return blobPath;
     }
 
-    public string GetWorkplaceExampleImageStoragePath(Guid tenantId, Guid capabilityId, Guid nodeId, Guid personId, int imageIndex) =>
-        $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/cqi-example-{imageIndex:D2}.png";
+    public string GetWorkplaceExampleImageStoragePath(Guid tenantId, Guid capabilityId, Guid nodeId, Guid personId, int attemptNumber, int imageIndex) =>
+        $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/attempts/{attemptNumber}/example-image-{imageIndex:D2}.png";
+
+    /// <summary>Uploads one LLM-decided visual aid for a "Practice My Workplace Application" case
+    /// (diagram, mechanism, chart, labeled tool walkthrough, etc.) — path
+    /// {tenantId}/{capabilityId}/{nodeId}/workplace/{personId}/practice/{practiceId}/image.png. Each
+    /// practice case keeps its OWN image since practiceId is unique per generated case, so past
+    /// cases remain reviewable in the practice history (2026-11-24).</summary>
+    public async Task<string> UploadWorkplacePracticeImageAsync(
+        Guid tenantId,
+        Guid capabilityId,
+        Guid nodeId,
+        Guid personId,
+        Guid practiceId,
+        Stream imageContent,
+        string contentType = "image/png",
+        CancellationToken cancellationToken = default)
+    {
+        if (_blobServiceClient is null)
+        {
+            throw new InvalidOperationException("Data Lake storage is not configured.");
+        }
+
+        var containerClient = _blobServiceClient.GetBlobContainerClient(ContainerName);
+        await containerClient.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
+
+        var blobPath = GetWorkplacePracticeImageStoragePath(tenantId, capabilityId, nodeId, personId, practiceId);
+        var blobClient = containerClient.GetBlobClient(blobPath);
+        await blobClient.DeleteIfExistsAsync(cancellationToken: cancellationToken);
+
+        await blobClient.UploadAsync(
+            imageContent,
+            new BlobUploadOptions { HttpHeaders = new BlobHttpHeaders { ContentType = contentType } },
+            cancellationToken);
+
+        return blobPath;
+    }
+
+    public string GetWorkplacePracticeImageStoragePath(Guid tenantId, Guid capabilityId, Guid nodeId, Guid personId, Guid practiceId) =>
+        $"{tenantId:D}/{capabilityId:D}/{nodeId:D}/workplace/{personId:D}/practice/{practiceId:D}/image.png";
 
     /// <summary>Overwrites an EXISTING video blob at a known StoragePath in
     /// place (2026-08-22) — used for in-place edits like trimming, where

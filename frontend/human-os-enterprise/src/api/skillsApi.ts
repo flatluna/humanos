@@ -4,7 +4,7 @@ import { apiClient } from '@/api/index';
 
 /// The 4 career-plan tracks — same categories used throughout JobRoleDto's
 /// technicalSkills/softSkills/departmentProcesses/hrProcesses fields.
-export type SkillCategory = 'job-skills' | 'soft-skills' | 'department-processes' | 'hr-processes';
+export type SkillCategory = 'job-skills' | 'soft-skills' | 'department-processes' | 'hr-processes' | 'policies';
 export type SkillAssignmentScope =
   | 'COMPANY_WIDE_ESSENTIAL'
   | 'DEPARTMENT_ESSENTIAL'

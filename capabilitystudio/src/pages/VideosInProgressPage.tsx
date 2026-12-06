@@ -15,7 +15,7 @@ import { apiGet } from '../lib/api/httpClient';
  * Companion to NewLearningFromVideoPage, which this page deep-links into via
  * `?resume={videoId}`.
  */
-const VIDEO_API_BASE = 'http://localhost:7072/api';
+const VIDEO_API_BASE = 'http://localhost:7281/api';
 
 // Mirrors LearnWitVideos.Contracts.VideoSummary — plain PascalCase JSON (no camelCase policy).
 interface VideoSummary {

@@ -5,6 +5,7 @@ using HumanOS.Models.Capabilities.Graph;
 using HumanOS.EnterpriseEvolution.ChangeNarrative.Models;
 using HumanOS.EnterpriseEvolution.Culture.Models;
 using HumanOS.EnterpriseEvolution.Transformation.Models;
+using HumanOS.EnterpriseEvolution.Technology.Models;
 using HumanOS.Models.Evidence;
 using HumanOS.Models.Gamification;
 using HumanOS.Models.Goals;
@@ -502,6 +503,11 @@ public sealed class HumanOsDbContext : DbContext
     public DbSet<Models.Capabilities.Studio.StructuredLearningSectionStep> StructuredLearningSectionSteps =>
         Set<Models.Capabilities.Studio.StructuredLearningSectionStep>();
 
+    /// <summary>Step Content hand-edit audit trail (2026-11-18) — see
+    /// <see cref="Models.Capabilities.Studio.StructuredLearningSectionStepContentVersion"/>.</summary>
+    public DbSet<Models.Capabilities.Studio.StructuredLearningSectionStepContentVersion> StructuredLearningSectionStepContentVersions =>
+        Set<Models.Capabilities.Studio.StructuredLearningSectionStepContentVersion>();
+
     /// <summary>Step 3 DeepDive card illustration metadata — see
     /// <see cref="Models.Capabilities.Studio.StructuredLearningIllustration"/>.</summary>
     public DbSet<Models.Capabilities.Studio.StructuredLearningIllustration> StructuredLearningIllustrations =>
@@ -519,6 +525,19 @@ public sealed class HumanOsDbContext : DbContext
 
     public DbSet<Models.Capabilities.Studio.StructuredLearningAssessmentQuestionAttempt> StructuredLearningAssessmentQuestionAttempts =>
         Set<Models.Capabilities.Studio.StructuredLearningAssessmentQuestionAttempt>();
+
+    /// <summary>"Start My Workplace Application" practice with AI feedback (2026-11-23) — see
+    /// <see cref="Models.Capabilities.Studio.StructuredLearningWorkplacePractice"/>.</summary>
+    public DbSet<Models.Capabilities.Studio.StructuredLearningWorkplacePractice> StructuredLearningWorkplacePractices =>
+        Set<Models.Capabilities.Studio.StructuredLearningWorkplacePractice>();
+
+    public DbSet<Models.Capabilities.Studio.StructuredLearningWorkplacePracticeAttempt> StructuredLearningWorkplacePracticeAttempts =>
+        Set<Models.Capabilities.Studio.StructuredLearningWorkplacePracticeAttempt>();
+
+    /// <summary>Full history of generated Workplace Application ("In your role") cases — see
+    /// <see cref="Models.Capabilities.Studio.StructuredLearningWorkplaceApplicationHistory"/>.</summary>
+    public DbSet<Models.Capabilities.Studio.StructuredLearningWorkplaceApplicationHistory> StructuredLearningWorkplaceApplicationHistories =>
+        Set<Models.Capabilities.Studio.StructuredLearningWorkplaceApplicationHistory>();
 
     /// <summary>Real-time Recall (2026-08-10) — see
     /// <see cref="Models.Capabilities.Studio.StructuredLearningRecallAttempt"/>.</summary>
@@ -627,6 +646,66 @@ public sealed class HumanOsDbContext : DbContext
     public DbSet<CulturePrincipleBehavior> CulturePrincipleBehaviors =>
         Set<CulturePrincipleBehavior>();
 
+    /// <summary>Foundations: Applications/systems used by the company —
+    /// see <see cref="TechnologyApplication"/>.</summary>
+    public DbSet<TechnologyApplication> TechnologyApplications =>
+        Set<TechnologyApplication>();
+
+    /// <summary>Foundations: Modules within a Technology Application —
+    /// see <see cref="TechnologyApplicationModule"/>.</summary>
+    public DbSet<TechnologyApplicationModule> TechnologyApplicationModules =>
+        Set<TechnologyApplicationModule>();
+
+    /// <summary>Foundations: Departments that use a Technology Application —
+    /// see <see cref="TechnologyApplicationDepartment"/>.</summary>
+    public DbSet<TechnologyApplicationDepartment> TechnologyApplicationDepartments =>
+        Set<TechnologyApplicationDepartment>();
+
+    /// <summary>Foundations: Job Roles that operate a Technology Application —
+    /// see <see cref="TechnologyApplicationJobRole"/>.</summary>
+    public DbSet<TechnologyApplicationJobRole> TechnologyApplicationJobRoles =>
+        Set<TechnologyApplicationJobRole>();
+
+    /// <summary>Foundations: Business processes/policies that depend on a Technology Application —
+    /// see <see cref="TechnologyApplicationProcess"/>.</summary>
+    public DbSet<TechnologyApplicationProcess> TechnologyApplicationProcesses =>
+        Set<TechnologyApplicationProcess>();
+
+    /// <summary>Foundations: Skills required to operate a Technology Application —
+    /// see <see cref="TechnologyApplicationSkill"/>.</summary>
+    public DbSet<TechnologyApplicationSkill> TechnologyApplicationSkills =>
+        Set<TechnologyApplicationSkill>();
+
+    /// <summary>Foundations: Departments that use a specific Technology Application Module —
+    /// see <see cref="TechnologyApplicationModuleDepartment"/>.</summary>
+    public DbSet<TechnologyApplicationModuleDepartment> TechnologyApplicationModuleDepartments =>
+        Set<TechnologyApplicationModuleDepartment>();
+
+    /// <summary>Foundations: Job Roles that operate a specific Technology Application Module —
+    /// see <see cref="TechnologyApplicationModuleJobRole"/>.</summary>
+    public DbSet<TechnologyApplicationModuleJobRole> TechnologyApplicationModuleJobRoles =>
+        Set<TechnologyApplicationModuleJobRole>();
+
+    /// <summary>Foundations: Business processes/policies that depend on a specific Technology
+    /// Application Module — see <see cref="TechnologyApplicationModuleProcess"/>.</summary>
+    public DbSet<TechnologyApplicationModuleProcess> TechnologyApplicationModuleProcesses =>
+        Set<TechnologyApplicationModuleProcess>();
+
+    /// <summary>Foundations: Skills required to operate a specific Technology Application Module —
+    /// see <see cref="TechnologyApplicationModuleSkill"/>.</summary>
+    public DbSet<TechnologyApplicationModuleSkill> TechnologyApplicationModuleSkills =>
+        Set<TechnologyApplicationModuleSkill>();
+
+    /// <summary>Foundations: global reference catalog of known applications — see
+    /// <see cref="TechnologyCatalogTemplate"/>.</summary>
+    public DbSet<TechnologyCatalogTemplate> TechnologyCatalogTemplates =>
+        Set<TechnologyCatalogTemplate>();
+
+    /// <summary>Foundations: suggested modules for a Technology Catalog Template — see
+    /// <see cref="TechnologyCatalogTemplateModule"/>.</summary>
+    public DbSet<TechnologyCatalogTemplateModule> TechnologyCatalogTemplateModules =>
+        Set<TechnologyCatalogTemplateModule>();
+
     /// <summary>Enterprise Evolution, Paso 1: change/transformation initiatives —
     /// see <see cref="TransformationInitiative"/>.</summary>
     public DbSet<TransformationInitiative> TransformationInitiatives =>
@@ -687,6 +766,13 @@ public sealed class HumanOsDbContext : DbContext
     public DbSet<ChangeScope> ChangeScopes =>
         Set<ChangeScope>();
 
+    /// <summary>Enterprise Evolution, Module 1: one row per discrete change
+    /// originated by a narrative version (Process/Application/Tool/Job role/
+    /// Mindset/Reporting/Performance review/Compensation/Location) — the
+    /// traceability anchor for Scope rows — see <see cref="ChangeItem"/>.</summary>
+    public DbSet<ChangeItem> ChangeItems =>
+        Set<ChangeItem>();
+
     /// <summary>Enterprise Evolution reference data: kind of scope element —
     /// see <see cref="ScopeType"/>.</summary>
     public DbSet<ScopeType> ScopeTypes =>
@@ -712,6 +798,58 @@ public sealed class HumanOsDbContext : DbContext
     public DbSet<TargetBehavior> TargetBehaviors =>
         Set<TargetBehavior>();
 
+    /// <summary>Enterprise Evolution, Organization module: one impacted role's
+    /// Today/Tomorrow behavior set for one initiative narrative version — see
+    /// <see cref="HumanOS.EnterpriseEvolution.Organization.Models.RoleCard"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Organization.Models.RoleCard> RoleCards =>
+        Set<HumanOS.EnterpriseEvolution.Organization.Models.RoleCard>();
+
+    public DbSet<HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment> RoleCommunicationAssignments =>
+        Set<HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationAssignment>();
+    public DbSet<HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationEvent> RoleCommunicationEvents =>
+        Set<HumanOS.EnterpriseEvolution.Communication.Models.RoleCommunicationEvent>();
+    public DbSet<HumanOS.EnterpriseEvolution.Communication.Models.CommunicationClarificationRequest> CommunicationClarificationRequests =>
+        Set<HumanOS.EnterpriseEvolution.Communication.Models.CommunicationClarificationRequest>();
+
+    public DbSet<HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationQuestionnaire> RoleMotivationQuestionnaires =>
+        Set<HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationQuestionnaire>();
+    public DbSet<HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationResponse> RoleMotivationResponses =>
+        Set<HumanOS.EnterpriseEvolution.Motivation.Models.RoleMotivationResponse>();
+
+    /// <summary>Enterprise Evolution, Organization module: links a Person to the
+    /// Role Card they are assessed against, with tenure for identity-flag
+    /// computation — see
+    /// <see cref="HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonAssignment"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonAssignment> RoleCardPersonAssignments =>
+        Set<HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonAssignment>();
+
+    /// <summary>Enterprise Evolution, Organization module: one assigned person's
+    /// completion state for one TargetBehavior/Engram on their Role Card — see
+    /// <see cref="HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonProgress"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonProgress> RoleCardPersonProgresses =>
+        Set<HumanOS.EnterpriseEvolution.Organization.Models.RoleCardPersonProgress>();
+
+    /// <summary>Enterprise Evolution, Organization module: which approved
+    /// Success Metrics the reviewer selected as what a Role Card's change is
+    /// expected to help produce — see
+    /// <see cref="HumanOS.EnterpriseEvolution.Organization.Models.RoleCardOutcomeMetric"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.Organization.Models.RoleCardOutcomeMetric> RoleCardOutcomeMetrics =>
+        Set<HumanOS.EnterpriseEvolution.Organization.Models.RoleCardOutcomeMetric>();
+
+    public DbSet<HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability> InitiativeCapabilities =>
+        Set<HumanOS.EnterpriseEvolution.Capabilities.Models.InitiativeCapability>();
+
+    public DbSet<HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityExpectedAction> CapabilityExpectedActions =>
+        Set<HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityExpectedAction>();
+
+    public DbSet<HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityEngram> CapabilityEngrams =>
+        Set<HumanOS.EnterpriseEvolution.Capabilities.Models.CapabilityEngram>();
+
+    /// <summary>Enterprise Evolution, Module 1: per-initiative contextualization of a
+    /// Culture Library principle — see <see cref="ChangeCultureContext"/>.</summary>
+    public DbSet<ChangeCultureContext> ChangeCultureContexts =>
+        Set<ChangeCultureContext>();
+
     /// <summary>Enterprise Evolution, Module 1: MVP combined outcome/metric/baseline/
     /// target row — see <see cref="OutcomeMetric"/>.</summary>
     public DbSet<OutcomeMetric> OutcomeMetrics =>
@@ -722,6 +860,17 @@ public sealed class HumanOsDbContext : DbContext
     public DbSet<BaselineStatusType> BaselineStatusTypes =>
         Set<BaselineStatusType>();
 
+    /// <summary>Enterprise Evolution, Module 1: how each accepted Target Behavior will
+    /// be supported, observed, and acted on — see <see cref="AdoptionPlan"/>.</summary>
+    public DbSet<AdoptionPlan> AdoptionPlans =>
+        Set<AdoptionPlan>();
+
+    /// <summary>Enterprise Evolution, Module 1: how each Outcome Metric (Business
+    /// Success, Adoption, or Guardrail) will be evidenced — see
+    /// <see cref="MetricEvidencePlan"/>. Wizard Step 5 "Measurement &amp; Evidence Plan".</summary>
+    public DbSet<MetricEvidencePlan> MetricEvidencePlans =>
+        Set<MetricEvidencePlan>();
+
     /// <summary>Enterprise Evolution, Module 1: sponsor/reviewer decisions against
     /// a narrative version — see <see cref="ChangeDecision"/>.</summary>
     public DbSet<ChangeDecision> ChangeDecisions =>
@@ -731,6 +880,9 @@ public sealed class HumanOsDbContext : DbContext
     /// see <see cref="ChangeDecisionType"/>.</summary>
     public DbSet<ChangeDecisionType> ChangeDecisionTypes =>
         Set<ChangeDecisionType>();
+
+    public DbSet<ChangeDecisionItem> ChangeDecisionItems =>
+        Set<ChangeDecisionItem>();
 
     /// <summary>Enterprise Evolution, Module 1: cataloged evidence artifacts —
     /// see <see cref="HumanOS.EnterpriseEvolution.Evidence.Models.EvidenceItem"/>.</summary>
@@ -747,6 +899,28 @@ public sealed class HumanOsDbContext : DbContext
     /// <see cref="HumanOS.EnterpriseEvolution.Audit.Models.AuditEvent"/>.</summary>
     public DbSet<HumanOS.EnterpriseEvolution.Audit.Models.AuditEvent> AuditEvents =>
         Set<HumanOS.EnterpriseEvolution.Audit.Models.AuditEvent>();
+
+    /// <summary>Enterprise Evolution, Project Planning: timeline phases/releases/
+    /// go-live points for an initiative — see
+    /// <see cref="HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone> ProjectMilestones =>
+        Set<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectMilestone>();
+
+    /// <summary>Enterprise Evolution, Project Planning: owned, dated tasks tied to a
+    /// milestone and either a Target Behavior or a Change Impact — see
+    /// <see cref="HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItem"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItem> ProjectActionItems =>
+        Set<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItem>();
+
+    /// <summary>Enterprise Evolution, Project Planning: AI-generated before/after
+    /// Gap Analysis between two milestone artifacts for one action item — see
+    /// <see cref="HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItemGapAnalysis"/>.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItemGapAnalysis> ProjectActionItemGapAnalyses =>
+        Set<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectActionItemGapAnalysis>();
+
+    /// <summary>Normalized, reviewable role impacts derived from one Gap Analysis.</summary>
+    public DbSet<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectRoleImpact> ProjectRoleImpacts =>
+        Set<HumanOS.EnterpriseEvolution.ProjectPlanning.Models.ProjectRoleImpact>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

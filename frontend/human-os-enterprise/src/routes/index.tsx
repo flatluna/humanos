@@ -45,6 +45,27 @@ export const router = createBrowserRouter([
           })),
       },
       {
+        path: 'enterprise-evolution/foundations/technology-applications',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/TechnologyApplicationsPage').then((m) => ({
+            Component: m.TechnologyApplicationsPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/foundations/technology-applications/nuevo',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/TechnologyApplicationDetailPage').then((m) => ({
+            Component: m.TechnologyApplicationDetailPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/foundations/technology-applications/:applicationId/edit',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/TechnologyApplicationDetailPage').then((m) => ({
+            Component: m.TechnologyApplicationDetailPage,
+          })),
+      },
+      {
         path: 'enterprise-evolution/initiatives',
         lazy: () =>
           import('@/pages/enterprise-evolution/EvolutionInitiativesPage').then((m) => ({
@@ -56,6 +77,69 @@ export const router = createBrowserRouter([
         lazy: () =>
           import('@/pages/enterprise-evolution/InitiativeWizardPage').then((m) => ({
             Component: m.InitiativeWizardPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/InitiativeJourneyOverviewPage').then((m) => ({
+            Component: m.InitiativeJourneyOverviewPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/culture',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/InitiativeCultureContextPage').then((m) => ({
+            Component: m.InitiativeCultureContextPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/project-portfolio',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/ProjectPlanPage').then((m) => ({
+            Component: m.ProjectPlanPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/organization',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/RoleCardsPage').then((m) => ({
+            Component: m.RoleCardsPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/motivation',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/MotivationPage').then((m) => ({
+            Component: m.MotivationPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/communication',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/CommunicationPage').then((m) => ({
+            Component: m.CommunicationPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/capabilities',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/CapabilityBuildingPage').then((m) => ({
+            Component: m.CapabilityBuildingPage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/capabilities/milestones/:milestoneId',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/ProjectPlanMilestonePage').then((m) => ({
+            Component: m.ProjectPlanMilestonePage,
+          })),
+      },
+      {
+        path: 'enterprise-evolution/initiatives/:initiativeId/capabilities/milestones/:milestoneId/actions/:actionItemId',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/ProjectActionItemExecutionPage').then((m) => ({
+            Component: m.ProjectActionItemExecutionPage,
           })),
       },
       {
@@ -169,6 +253,10 @@ export const router = createBrowserRouter([
       },
       {
         path: 'skills/hr-processes',
+        lazy: () => import('@/pages/SkillsPage').then((m) => ({ Component: m.SkillsPage })),
+      },
+      {
+        path: 'skills/policies',
         lazy: () => import('@/pages/SkillsPage').then((m) => ({ Component: m.SkillsPage })),
       },
       {

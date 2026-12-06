@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
-import { requestBuddyVoiceSession, searchBuddyWeb, reportBuddySessionUsage } from '../api/buddyApi';
+import { requestBuddyVoiceSession, negotiateBuddyVoiceSdp, searchBuddyWeb, reportBuddySessionUsage } from '../api/buddyApi';
 
 type VoiceState = 'idle' | 'connecting' | 'connected' | 'listening' | 'speaking' | 'error';
 
@@ -192,17 +192,8 @@ export function BuddyVoiceModal({
       const offer = await peerConnection.createOffer();
       await peerConnection.setLocalDescription(offer);
 
-      const sdpResponse = await fetch(session.RealtimeCallsUrl, {
-        method: 'POST',
-        body: offer.sdp,
-        headers: { Authorization: `Bearer ${session.ClientSecret}`, 'Content-Type': 'application/sdp' },
-      });
+      const { Sdp: answerSdp } = await negotiateBuddyVoiceSdp(session.ClientSecret, offer.sdp!);
 
-      if (!sdpResponse.ok) {
-        throw new Error(`Voice session negotiation failed (status ${sdpResponse.status}).`);
-      }
-
-      const answerSdp = await sdpResponse.text();
       await peerConnection.setRemoteDescription({ type: 'answer', sdp: answerSdp });
 
       connectedAtRef.current = Date.now();

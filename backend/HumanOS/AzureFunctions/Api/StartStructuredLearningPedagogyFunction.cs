@@ -114,5 +114,10 @@ public sealed class StartStructuredLearningPedagogyFunction
             return await FunctionResponseFactory.ErrorResponseAsync(
                 request, HttpStatusCode.Conflict, "ActiveRunConflict", ex.Message, cancellationToken);
         }
+        catch (StructuredLearningPedagogyOrchestrator.MissingKnowledgeFactsException ex)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.Conflict, "MissingKnowledgeFacts", ex.Message, cancellationToken);
+        }
     }
 }

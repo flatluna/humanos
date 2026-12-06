@@ -69,6 +69,12 @@ public sealed class StructuredLearningSectionStepDto
     /// <summary>ONLY for StepType=DeepDive.</summary>
     public List<StructuredLearningExampleCardDto>? ExampleCards { get; set; }
 
+    /// <summary>ONLY for StepType=ApplyYourKnowledge — set by
+    /// StructuredLearningPedagogyService's SECOND generation pass (after
+    /// Teaching exists), never by the main one-shot DesignAsync call that
+    /// produces every other step above.</summary>
+    public List<StructuredLearningApplyYourKnowledgeCardDto>? ApplyYourKnowledgeCards { get; set; }
+
     /// <summary>Per-scene audio+image pairs for the Teaching step's synced
     /// lecture player (2026-10-08) — set by StructuredLearningPedagogyService
     /// after splitting ProfessorLecture.Scenes into individually-narrated,
@@ -144,6 +150,42 @@ public sealed class StructuredLearningExampleCardDto
     /// entry in <see cref="IllustrationPrompts"/>, same order. Null when
     /// IllustrationPrompts wasn't used (single-image card).</summary>
     public List<Guid>? IllustrationIds { get; set; }
+}
+
+/// <summary>One Apply Your Knowledge card — a worked problem + model solution,
+/// illustrated with a diagram/sketch-style image (2026-11-30). Generated in
+/// a SECOND pass by <see cref="StructuredLearningApplyYourKnowledgeAgent"/>
+/// AFTER Teaching's text and illustrations already exist, fed both as
+/// grounding context, so the problem/solution never drift from what the
+/// student already read/saw. Persisted the same way DeepDive's ExampleCards
+/// are (StepDataJson on a StructuredLearningSectionStep row), under
+/// StepType=ApplyYourKnowledge.</summary>
+public sealed class StructuredLearningApplyYourKnowledgeCardDto
+{
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>The problem/scenario text shown to the student BEFORE the
+    /// solution (reveal-button pattern — the image + this text is meant to
+    /// make the student imagine/reason about it first).</summary>
+    public string ProblemStatement { get; set; } = string.Empty;
+
+    /// <summary>The model solution, revealed only after the student taps
+    /// "Show solution".</summary>
+    public string SolutionText { get; set; } = string.Empty;
+
+    /// <summary>Optional closing prompt inviting the student to explain
+    /// their own reasoning after seeing the solution (keeps some of
+    /// DeepDive's active-recall benefit without duplicating its content).</summary>
+    public string? ReflectionPrompt { get; set; }
+
+    /// <summary>A text prompt for generating this card's illustration —
+    /// always a diagram/sketch/people-drawing style (never photorealistic),
+    /// grounded 100% in ProblemStatement (never an invented scene).</summary>
+    public string? IllustrationPrompt { get; set; }
+
+    /// <summary>Set by StructuredLearningPedagogyService AFTER a real
+    /// illustration was generated from IllustrationPrompt — null until then.</summary>
+    public Guid? IllustrationId { get; set; }
 }
 
 /// <summary>Agent-facing shape of a business-rule statement — deliberately
@@ -265,6 +307,14 @@ public sealed class StructuredLearningSectionDesignerAgent
         in English — never copy/quote the source verbatim in its original
         language and never mix languages. Only proper nouns, brand names, or
         terms with no real translation may stay in their original form.
+        EXCEPTION — always check this before applying the rule above: if the
+        request includes a "REVIEWER-REQUESTED INSTRUCTION FOR THIS SPECIFIC
+        ENGRAM" section and it explicitly asks for a different output
+        language (e.g. "answer in Spanish", "mantén el idioma original",
+        "usa español"), that explicit reviewer request WINS — write every
+        field of this Engram in the language the reviewer asked for instead
+        of "Language for all content". This exception only applies to this
+        one Engram's regeneration, never the rest of the document.
 
         BEFORE generating the steps, determine the core capability this
         engram is creating for the learner. Use the chapter title as the
@@ -909,7 +959,10 @@ public sealed class StructuredLearningSectionDesignerAgent
           section's own source text happens to be in. This is a HARD rule
           (see LANGUAGE HARD RULE at the top): translate/re-express the
           source content, never leave any field in the source's own
-          language when it differs from the requested one.
+          language when it differs from the requested one — UNLESS the
+          REVIEWER-REQUESTED INSTRUCTION explicitly asks for a different
+          language, in which case follow that instruction's language
+          instead (see the exception in the LANGUAGE HARD RULE above).
         - NEVER invent facts, numbers, or examples beyond what this
           section's own text actually states. When in doubt, say less
           rather than add something not in the source.
@@ -1003,7 +1056,7 @@ public sealed class StructuredLearningSectionDesignerAgent
             Chapter: {chapterTitle}
             Section: {subchapterTitle}
             Language for all content: {languageCode}
-            HARD RULE: every output field (Capability, Statements, all step Content, all IllustrationPrompts, all Titles) MUST be written entirely in '{languageCode}', even though the section text below may be written in a different language. Translate/re-express, do not copy the source's own language.
+            HARD RULE: every output field (Capability, Statements, all step Content, all IllustrationPrompts, all Titles) MUST be written entirely in '{languageCode}', even though the section text below may be written in a different language. Translate/re-express, do not copy the source's own language. EXCEPTION: if the "REVIEWER-REQUESTED INSTRUCTION FOR THIS SPECIFIC ENGRAM" section below explicitly asks for a different output language (e.g. "respond in Spanish", "mantén el idioma original"), that instruction OVERRIDES '{languageCode}' for this Engram only — write every field in the language the reviewer asked for instead.
             Audience/tone: {pedagogicalAudience ?? "Standard"}
             {levelInstruction}
             Steps to include, IN THIS EXACT ORDER: {string.Join(" -> ", includedSteps)}
@@ -1036,7 +1089,8 @@ public sealed class StructuredLearningSectionDesignerAgent
             text and/or asked for the following when its pedagogy is regenerated. Apply it across
             every step you write (Hypothesis, Teaching, DeepDive, Recall, Production, Assessment) as
             appropriate, while still grounding everything in the SECTION TEXT below as the primary
-            source of truth:
+            source of truth. If this instruction requests a specific output language, follow THAT
+            language for every field of this Engram instead of "Language for all content" above:
             {additionalInstruction.Trim()}
             """)}
             {(string.IsNullOrWhiteSpace(illustrationGuidance) ? "" : $"""

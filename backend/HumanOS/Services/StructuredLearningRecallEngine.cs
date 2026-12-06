@@ -203,7 +203,15 @@ public sealed class StructuredLearningRecallEngine
                 var bootstrapAgentResult = await _agent.RunTurnAsync(bootstrapPrompt, cancellationToken);
                 await _usageService.RecordTextUsageAsync(
                     personId, documentId, sectionId, engramSessionId,
-                    bootstrapAgentResult.ModelName, bootstrapAgentResult.InputTokens, bootstrapAgentResult.OutputTokens, cancellationToken, stepType: "Recall");
+                    bootstrapAgentResult.ModelName, bootstrapAgentResult.InputTokens, bootstrapAgentResult.OutputTokens, cancellationToken,
+                    stepType: "Recall",
+                    responseText: bootstrapAgentResult.Turn.Message,
+                    responseTextTokens: StructuredLearningQaProfessorAgent.CountTextTokens(bootstrapAgentResult.Turn.Message),
+                    reasoningOutputTokens: Math.Max(
+                        0,
+                        bootstrapAgentResult.OutputTokens
+                            - StructuredLearningQaProfessorAgent.CountTextTokens(bootstrapAgentResult.Turn.Message)),
+                    cachedInputTokens: bootstrapAgentResult.CachedInputTokens);
                 bootstrapMessage = bootstrapAgentResult.Turn.Message;
                 bootstrapVisualDescription = bootstrapAgentResult.Turn.VisualObjectsDescription;
             }
@@ -284,7 +292,12 @@ public sealed class StructuredLearningRecallEngine
                 var gradeResult = await _agent.RunGradeOnlyTurnAsync(prompt, cancellationToken);
                 await _usageService.RecordTextUsageAsync(
                     personId, documentId, sectionId, engramSessionId,
-                    gradeResult.ModelName, gradeResult.InputTokens, gradeResult.OutputTokens, cancellationToken, stepType: "Recall");
+                    gradeResult.ModelName, gradeResult.InputTokens, gradeResult.OutputTokens, cancellationToken,
+                    stepType: "Recall",
+                    questionText: studentResponse,
+                    responseTextTokens: 0,
+                    reasoningOutputTokens: gradeResult.OutputTokens,
+                    cachedInputTokens: gradeResult.CachedInputTokens);
 
                 if (gradeResult.Turn.RecallScore is null)
                 {
@@ -292,7 +305,12 @@ public sealed class StructuredLearningRecallEngine
                     gradeResult = await _agent.RunGradeOnlyTurnAsync(prompt, cancellationToken);
                     await _usageService.RecordTextUsageAsync(
                         personId, documentId, sectionId, engramSessionId,
-                        gradeResult.ModelName, gradeResult.InputTokens, gradeResult.OutputTokens, cancellationToken, stepType: "Recall");
+                        gradeResult.ModelName, gradeResult.InputTokens, gradeResult.OutputTokens, cancellationToken,
+                        stepType: "Recall",
+                        questionText: studentResponse,
+                        responseTextTokens: 0,
+                        reasoningOutputTokens: gradeResult.OutputTokens,
+                        cachedInputTokens: gradeResult.CachedInputTokens);
                 }
 
                 turn = gradeResult.Turn;
@@ -303,7 +321,15 @@ public sealed class StructuredLearningRecallEngine
                 turn = agentResult.Turn;
                 await _usageService.RecordTextUsageAsync(
                     personId, documentId, sectionId, engramSessionId,
-                    agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken, stepType: "Recall");
+                    agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken,
+                    stepType: "Recall",
+                    questionText: studentResponse,
+                    responseText: agentResult.Turn.Message,
+                    responseTextTokens: StructuredLearningQaProfessorAgent.CountTextTokens(agentResult.Turn.Message),
+                    reasoningOutputTokens: Math.Max(
+                        0,
+                        agentResult.OutputTokens - StructuredLearningQaProfessorAgent.CountTextTokens(agentResult.Turn.Message)),
+                    cachedInputTokens: agentResult.CachedInputTokens);
 
                 if (turn.RecallScore is null)
                 {
@@ -312,7 +338,15 @@ public sealed class StructuredLearningRecallEngine
                     turn = agentResult.Turn;
                     await _usageService.RecordTextUsageAsync(
                         personId, documentId, sectionId, engramSessionId,
-                        agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken, stepType: "Recall");
+                        agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken,
+                        stepType: "Recall",
+                        questionText: studentResponse,
+                        responseText: agentResult.Turn.Message,
+                        responseTextTokens: StructuredLearningQaProfessorAgent.CountTextTokens(agentResult.Turn.Message),
+                        reasoningOutputTokens: Math.Max(
+                            0,
+                            agentResult.OutputTokens - StructuredLearningQaProfessorAgent.CountTextTokens(agentResult.Turn.Message)),
+                        cachedInputTokens: agentResult.CachedInputTokens);
                 }
             }
 
@@ -489,7 +523,8 @@ public sealed class StructuredLearningRecallEngine
                 var documentId = await ResolveDocumentIdAsync(dbContext, sectionId, cancellationToken);
                 await _usageService.RecordTextUsageAsync(
                     personId, documentId, sectionId, engramSessionId,
-                    bootstrapAgentResult.ModelName, bootstrapAgentResult.InputTokens, bootstrapAgentResult.OutputTokens, cancellationToken, stepType: "Recall");
+                    bootstrapAgentResult.ModelName, bootstrapAgentResult.InputTokens, bootstrapAgentResult.OutputTokens, cancellationToken,
+                    stepType: "Recall", cachedInputTokens: bootstrapAgentResult.CachedInputTokens);
                 bootstrapMessage = bootstrapAgentResult.Turn.Message;
                 bootstrapVisualDescription = bootstrapAgentResult.Turn.VisualObjectsDescription;
             }
@@ -762,7 +797,8 @@ public sealed class StructuredLearningRecallEngine
             var agentResult = await _agent.RunTurnAsync(prompt, cancellationToken);
             await _usageService.RecordTextUsageAsync(
                 null, documentId, sectionId, null,
-                agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken, stepType: "Recall");
+                agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken,
+                stepType: "Recall", cachedInputTokens: agentResult.CachedInputTokens);
             var question = agentResult.Turn.Message;
             questionsSoFar.Add(question);
 

@@ -178,13 +178,10 @@ public sealed class GraphIllustrationImageService
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
-        // Quality explicitly pinned to Low (2026-07-19, user cost-control
-        // decision): leaving Quality unset defaults to "auto" (the model
-        // picks, usually resolving to a more expensive medium/high tier),
-        // which made per-run image cost unpredictable. Low is the cheapest
-        // gpt-image-1.5 tier and is enough for the Hypothesis/Teaching
-        // illustration prompts' simple diagrams.
-#pragma warning disable OPENAI001 // GeneratedImageQuality.LowQuality is an experimental SDK member (2.9.1) — explicitly opted into for cost control.
+        // Quality bumped from Low to Medium (2026-11-27, user request) and
+        // size switched from square to portrait 1024x1536 — better fits
+        // Teaching/Hypothesis illustration panels without cropping.
+#pragma warning disable OPENAI001 // GeneratedImageQuality.MediumQuality is an experimental SDK member (2.9.1) — explicitly opted into.
         if (logoImageBytes is { Length: > 0 })
         {
             return await EditWithReferenceAsync(prompt, logoImageBytes, "brand-logo.png", LogoReferenceInstruction, cancellationToken);
@@ -197,8 +194,8 @@ public sealed class GraphIllustrationImageService
         // "unknown_parameter: response_format".
         var options = new ImageGenerationOptions
         {
-            Size = GeneratedImageSize.W1024xH1024,
-            Quality = quality ?? GeneratedImageQuality.LowQuality,
+            Size = GeneratedImageSize.W1024xH1536,
+            Quality = quality ?? GeneratedImageQuality.MediumQuality,
         };
 #pragma warning restore OPENAI001
 
@@ -216,7 +213,7 @@ public sealed class GraphIllustrationImageService
             ImageBytes = image.ImageBytes,
             ImageModel = _modelName,
             Width = 1024,
-            Height = 1024
+            Height = 1536
         };
     }
 
@@ -247,12 +244,12 @@ public sealed class GraphIllustrationImageService
         if (referenceImageBytes is not { Length: > 0 })
             throw new ArgumentException("referenceImageBytes is required", nameof(referenceImageBytes));
 
-#pragma warning disable OPENAI001 // GeneratedImageQuality.LowQuality is an experimental SDK member (2.9.1) — explicitly opted into for cost control.
+#pragma warning disable OPENAI001 // GeneratedImageQuality.MediumQuality is an experimental SDK member (2.9.1) — explicitly opted into.
         return await EditWithReferenceAsync(prompt, referenceImageBytes, "reference.png", UserReferenceInstruction, cancellationToken, quality);
 #pragma warning restore OPENAI001
     }
 
-#pragma warning disable OPENAI001 // GeneratedImageQuality.LowQuality is an experimental SDK member (2.9.1) — explicitly opted into for cost control.
+#pragma warning disable OPENAI001 // GeneratedImageQuality.MediumQuality is an experimental SDK member (2.9.1) — explicitly opted into.
     private async Task<GeneratedIllustration> EditWithReferenceAsync(
         string prompt,
         byte[] referenceImageBytes,
@@ -263,8 +260,8 @@ public sealed class GraphIllustrationImageService
     {
         var editOptions = new ImageEditOptions
         {
-            Size = GeneratedImageSize.W1024xH1024,
-            Quality = quality ?? GeneratedImageQuality.LowQuality,
+            Size = GeneratedImageSize.W1024xH1536,
+            Quality = quality ?? GeneratedImageQuality.MediumQuality,
         };
 
         using var referenceStream = new MemoryStream(referenceImageBytes);
@@ -285,7 +282,7 @@ public sealed class GraphIllustrationImageService
             ImageBytes = editedImage.ImageBytes,
             ImageModel = _modelName,
             Width = 1024,
-            Height = 1024
+            Height = 1536
         };
     }
 #pragma warning restore OPENAI001

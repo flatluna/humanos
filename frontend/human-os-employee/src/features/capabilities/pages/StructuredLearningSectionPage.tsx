@@ -12,7 +12,6 @@ import {
   Loader2,
   Send,
   X,
-  Network,
   Video,
   Flame,
   Zap,
@@ -31,6 +30,10 @@ import {
   Camera,
   Play,
   Pause,
+  Dumbbell,
+  Globe,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { useI18n } from '@/features/capabilities/i18n/useI18n';
@@ -45,11 +48,13 @@ import {
   submitStructuredLearningAssessmentAnswer,
   listStructuredLearningSectionVideos,
   getStructuredLearningSectionSummary,
+  getStructuredLearningTextProfessorUsage,
   type StructuredLearningDocumentDetail,
   type StructuredLearningStepDetail,
   type StructuredLearningAssessmentRoundState,
   type StructuredLearningSectionVideo,
   type StructuredLearningSourceIllustration,
+  type StructuredLearningTextProfessorUsage,
 } from '../api/structuredLearningRuntimeApi';
 import {
   getEngramImpactScores,
@@ -61,29 +66,39 @@ import { apiImageUrl } from '../api/httpClient';
 import {
   startStructuredLearningCourseSession,
 } from '../api/runtimeSessionApi';
+import { formatStructuredLearningLocalTime } from '../utils/structuredLearningDateTime';
 import { useStructuredLearningStepTiming } from '../hooks/useStructuredLearningStepTiming';
 import VoiceTutorAgent from '../components/VoiceTutorAgent';
 import ProfessorTextChat from '../components/ProfessorTextChat';
 import TeachingQaModal from '../components/TeachingQaModal';
 import ImageQaModal from '../components/ImageQaModal';
 import KnowledgeGraphSection from '../components/KnowledgeGraphSection';
+import { EntityGlossaryModal } from '../components/EntityGlossaryModal';
+import { KeyIdeasModal } from '../components/KeyIdeasModal';
 import { WorkplaceApplicationStep } from '../components/WorkplaceApplicationPanel';
+import { WorkplacePracticeStep } from '../components/WorkplacePracticePanel';
 import { useCourseFocusModeStore } from '@/store/useCourseFocusModeStore';
 import { RewardCelebration } from '@/features/gamification/components/RewardCelebration';
 import { ReflectionPause } from '@/features/gamification/components/ReflectionPause';
 import type { GamificationRewardBundleDto } from '@/features/gamification/types';
 
-const STEP_ORDER = ['Hypothesis', 'Teaching', 'DeepDive', 'Production', 'Recall', 'Assessment'];
-const GATED_STEP_TYPES = new Set(['DeepDive', 'Recall', 'Assessment']);
+// DeepDive was replaced by ApplyYourKnowledge (2026-11-30) — removed from the
+// visible order but its render branch/component (DeepDiveQuiz) is kept as-is
+// (not deleted) per product decision, in case any legacy section still has a
+// DeepDive step row.
+const STEP_ORDER = ['Hypothesis', 'Teaching', 'ApplyYourKnowledge', 'DeepDive', 'Production', 'Recall', 'Assessment', 'Practice'];
+const GATED_STEP_TYPES = new Set(['ApplyYourKnowledge', 'DeepDive', 'Recall', 'Assessment']);
 const RECALL_MAX_ATTEMPTS = 3;
 
 const STEP_META: Record<string, { labelEn: string; labelEs: string; Icon: typeof Lightbulb }> = {
   Hypothesis: { labelEn: 'Before you start', labelEs: 'Antes de iniciar', Icon: Lightbulb },
   Teaching: { labelEn: 'Learn', labelEs: 'Enseñanza', Icon: BookOpenText },
+  ApplyYourKnowledge: { labelEn: 'Apply Your Knowledge', labelEs: 'Aplica tu conocimiento', Icon: Target },
   DeepDive: { labelEn: 'Deep dive', labelEs: 'Profundización', Icon: Layers },
   Production: { labelEn: 'In your role', labelEs: 'En tu puesto', Icon: Sparkles },
   Recall: { labelEn: 'Recall', labelEs: 'Evocación', Icon: Brain },
   Assessment: { labelEn: 'Assessment', labelEs: 'Evaluación', Icon: ClipboardCheck },
+  Practice: { labelEn: 'Practice', labelEs: 'Practicar', Icon: Dumbbell },
 };
 
 type HypothesisQuestion = {
@@ -221,10 +236,16 @@ function HypothesisQuestionCard({
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadingSavedResponses, setLoadingSavedResponses] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!step.StructuredLearningSectionStepId || !personId) return;
+    if (!step.StructuredLearningSectionStepId || !personId) {
+      setLoadingSavedResponses(false);
+      return;
+    }
+    setLoadingSavedResponses(true);
+    setError(null);
     getStructuredLearningHypothesisResponses(sectionId, personId)
       .then((saved) => {
         if (saved.length === 0) return;
@@ -235,8 +256,15 @@ function HypothesisQuestionCard({
         setSelectedAnswers(restored);
         setSubmitted(true);
       })
-      .catch(() => {});
-  }, [sectionId, personId, step.StructuredLearningSectionStepId]);
+      .catch((err) => {
+        setError(
+          err instanceof Error
+            ? err.message
+            : (isEn ? 'Could not restore your saved responses.' : 'No pudimos recuperar tus respuestas guardadas.')
+        );
+      })
+      .finally(() => setLoadingSavedResponses(false));
+  }, [isEn, sectionId, personId, step.StructuredLearningSectionStepId]);
 
   if (!questions || questions.length === 0) return null;
 
@@ -269,10 +297,15 @@ function HypothesisQuestionCard({
         {isEn ? 'Before we start' : 'Antes de comenzar'}
       </p>
 
-      {submitted ? (
+      {loadingSavedResponses ? (
+        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600 dark:border-white/10 dark:bg-slate-950/20 dark:text-slate-300">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {isEn ? 'Loading your saved responses…' : 'Cargando tus respuestas guardadas…'}
+        </div>
+      ) : submitted ? (
         <div className="space-y-3">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-100">
-            {isEn ? 'Thank you for your responses. We now will start learning.' : 'Gracias por tus respuestas. Ahora comenzaremos a aprender.'}
+            {isEn ? 'Your saved responses' : 'Tus respuestas guardadas'}
           </div>
           {questions.map((question, index) => {
             const selectedIndex = selectedAnswers[index];
@@ -287,6 +320,9 @@ function HypothesisQuestionCard({
                     {selectedIndex !== undefined ? String.fromCharCode(65 + selectedIndex) : '?'}
                   </span>
                   <span>{selectedOption ?? (isEn ? 'No answer recorded' : 'Sin respuesta registrada')}</span>
+                  <span className="ml-auto text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                    {isEn ? 'Saved' : 'Guardada'}
+                  </span>
                 </p>
               </div>
             );
@@ -377,11 +413,31 @@ export default function StructuredLearningSectionPage() {
   const [isSectionCompleted, setIsSectionCompleted] = useState(false);
   const [showKnowledgeGraph, setShowKnowledgeGraph] = useState(false);
   const [knowledgeGraphInitialView, setKnowledgeGraphInitialView] = useState<'graph' | 'facts'>('graph');
+  const [showEntityGlossary, setShowEntityGlossary] = useState(false);
+  const [showKeyIdeas, setShowKeyIdeas] = useState(false);
+  const [showTextProfessorUsage, setShowTextProfessorUsage] = useState(false);
+  const [textProfessorUsage, setTextProfessorUsage] = useState<StructuredLearningTextProfessorUsage | null>(null);
+  const [textProfessorUsageLoading, setTextProfessorUsageLoading] = useState(false);
+  const [textProfessorUsageError, setTextProfessorUsageError] = useState<string | null>(null);
 
   // Engram Impact Score & Learner Profile state
   const [impactScores, setImpactScores] = useState<EngramImpactScoreDto[] | null>(null);
   const [learnerProfile, setLearnerProfile] = useState<LearnerProfileSummaryDto | null>(null);
   const [showScoreModal, setShowScoreModal] = useState(false);
+
+  const loadTextProfessorUsage = useCallback(async () => {
+    if (!sectionId) return;
+    setShowTextProfessorUsage(true);
+    setTextProfessorUsageLoading(true);
+    setTextProfessorUsageError(null);
+    try {
+      setTextProfessorUsage(await getStructuredLearningTextProfessorUsage(sectionId));
+    } catch (err) {
+      setTextProfessorUsageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTextProfessorUsageLoading(false);
+    }
+  }, [sectionId]);
 
   useEffect(() => {
     if (!documentId) return;
@@ -456,10 +512,51 @@ export default function StructuredLearningSectionPage() {
     return isEn ? 'en' : 'es';
   }, [currentSection, document, isEn]);
 
-  const steps = useMemo(
-    () => [...(currentSection?.Steps ?? [])].sort((a, b) => STEP_ORDER.indexOf(a.StepType) - STEP_ORDER.indexOf(b.StepType)),
-    [currentSection]
-  );
+  const steps = useMemo(() => {
+    // DeepDive was replaced by ApplyYourKnowledge (2026-11-30) — hidden from
+    // students here (filtered out), though its render branch/component
+    // (DeepDiveQuiz) is kept in the codebase per the "hide, don't delete" rule.
+    const sorted = [...(currentSection?.Steps ?? [])]
+      .filter((s) => s.StepType !== 'DeepDive')
+      .sort((a, b) => STEP_ORDER.indexOf(a.StepType) - STEP_ORDER.indexOf(b.StepType));
+    // Virtual 'ApplyYourKnowledge' step (2026-11-30) — shown even for Engrams
+    // generated BEFORE this feature existed (no backing step row yet), to
+    // stay identical to Studio's step bar. Renders an empty state until the
+    // professor generates cards for it in Studio. Inserted right after
+    // Teaching (where DeepDive used to sit).
+    if (!sorted.some((s) => s.StepType === 'ApplyYourKnowledge')) {
+      const teachingIdx = sorted.findIndex((s) => s.StepType === 'Teaching');
+      sorted.splice(teachingIdx >= 0 ? teachingIdx + 1 : sorted.length, 0, {
+        StructuredLearningSectionStepId: `${currentSection?.StructuredLearningDocumentSectionId ?? sectionId}-apply-your-knowledge-virtual`,
+        StepType: 'ApplyYourKnowledge',
+        SortOrder: teachingIdx >= 0 ? teachingIdx + 1 : sorted.length,
+        Content: '',
+        StepDataJson: null,
+        IsHumanApproved: true,
+        HumanApprovedAtUtc: null,
+      } as (typeof sorted)[number]);
+    }
+    // Virtual 'Practice' step (Practice My Workplace Application, 2026-11-23)
+    // — appended after Assessment, only once the real Assessment step exists
+    // and the designer enabled the Workplace Application feature. It has no
+    // backend-persisted row; WorkplacePracticeStep fetches/creates its own
+    // data lazily from sectionId.
+    if (
+      document?.IncludeWorkplaceApplicationStep !== false &&
+      sorted.some((s) => s.StepType === 'Assessment')
+    ) {
+      sorted.push({
+        StructuredLearningSectionStepId: `${currentSection?.StructuredLearningDocumentSectionId ?? sectionId}-practice-virtual`,
+        StepType: 'Practice',
+        SortOrder: sorted.length,
+        Content: '',
+        StepDataJson: null,
+        IsHumanApproved: true,
+        HumanApprovedAtUtc: null,
+      } as (typeof sorted)[number]);
+    }
+    return sorted;
+  }, [currentSection, document?.IncludeWorkplaceApplicationStep, sectionId]);
   const currentStep = steps[stepIndex] ?? null;
   const hasLearningStep = currentStep !== null;
   const isFirstStep = stepIndex === 0;
@@ -469,21 +566,25 @@ export default function StructuredLearningSectionPage() {
     if (!documentId || !hasLearningStep) return;
     const storageKey = `structuredLearningCourseSession:${documentId}`;
     const cached = sessionStorage.getItem(storageKey);
-    if (cached) {
-      const parsed = JSON.parse(cached) as { EngramSessionId: string; StartedDate: string };
-      setEngramSessionId(parsed.EngramSessionId);
-      setEngramSessionStartedDate(parsed.StartedDate);
+    const cachedSession = cached
+      ? JSON.parse(cached) as { EngramSessionId: string; StartedDate: string; StartedAtLocal?: string }
+      : null;
+    if (cachedSession?.StartedAtLocal) {
+      setEngramSessionId(cachedSession.EngramSessionId);
+      setEngramSessionStartedDate(cachedSession.StartedAtLocal);
       setSessionDocumentId(documentId);
       return;
     }
 
+    if (cached) sessionStorage.removeItem(storageKey);
     let cancelled = false;
     startStructuredLearningCourseSession(documentId, personId || undefined)
       .then((res) => {
-        sessionStorage.setItem(storageKey, JSON.stringify(res));
+        const activeSession = { ...res, StartedAtLocal: new Date().toISOString() };
+        sessionStorage.setItem(storageKey, JSON.stringify(activeSession));
         if (cancelled) return;
         setEngramSessionId(res.EngramSessionId);
-        setEngramSessionStartedDate(res.StartedDate);
+        setEngramSessionStartedDate(activeSession.StartedAtLocal);
         setSessionDocumentId(documentId);
       })
       .catch((err) => console.warn('Could not start course session:', err));
@@ -495,7 +596,11 @@ export default function StructuredLearningSectionPage() {
 
   useEffect(() => {
     if (!currentStep) return;
-    if (!GATED_STEP_TYPES.has(currentStep.StepType)) {
+    // An ApplyYourKnowledge step with no cards yet (engram not regenerated
+    // in Studio) has nothing for the student to complete — don't gate
+    // navigation on it, same as any other non-gated step.
+    const isEmptyApplyYourKnowledge = currentStep.StepType === 'ApplyYourKnowledge' && !currentStep.StepDataJson;
+    if (!GATED_STEP_TYPES.has(currentStep.StepType) || isEmptyApplyYourKnowledge) {
       setMaxReachedIndex((m) => Math.max(m, stepIndex + 1));
     }
   }, [currentStep, stepIndex]);
@@ -580,21 +685,349 @@ export default function StructuredLearningSectionPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
+      {showTextProfessorUsage && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowTextProfessorUsage(false)}
+        >
+          <div
+            className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-white/10 bg-white p-5 shadow-2xl dark:bg-slate-900"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  {isEn ? 'All sessions in this Engram' : 'Todas las sesiones de este Engram'}
+                </p>
+                <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
+                  {isEn ? 'AI usage and costs' : 'Uso y costos de IA'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTextProfessorUsage(false)}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"
+                aria-label={isEn ? 'Close' : 'Cerrar'}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {textProfessorUsageLoading ? (
+              <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500 dark:text-slate-300">
+                <Loader2 className="h-5 w-5 animate-spin" />
+                {isEn ? 'Reading the complete usage log…' : 'Leyendo el log completo…'}
+              </div>
+            ) : textProfessorUsageError ? (
+              <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
+                {textProfessorUsageError}
+              </p>
+            ) : textProfessorUsage ? (
+              <div className="mt-5 space-y-4">
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <section className="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/30 p-4 dark:border-indigo-500/20 dark:bg-indigo-500/5">
+                    <h3 className="text-base font-bold text-indigo-900 dark:text-indigo-100">
+                      {isEn ? 'Text Professor usage' : 'Consumo del Profesor por texto'}
+                    </h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-white/[0.04]">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{isEn ? 'Sessions' : 'Sesiones'}</p>
+                    <p className="text-xl font-bold text-slate-900 dark:text-white">{textProfessorUsage.SessionCount}</p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-white/[0.04]">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{isEn ? 'Text questions' : 'Preguntas de texto'}</p>
+                    <p className="text-xl font-bold text-slate-900 dark:text-white">{textProfessorUsage.TurnCount}</p>
+                  </div>
+                </div>
+                <p className="text-xs font-medium text-indigo-700 dark:text-indigo-300">
+                  {isEn
+                    ? `Learn: ${textProfessorUsage.TeachingTurnCount} turns · Deep Dive: ${textProfessorUsage.DeepDiveTurnCount} turns`
+                    : `Learn: ${textProfessorUsage.TeachingTurnCount} turnos · Deep Dive: ${textProfessorUsage.DeepDiveTurnCount} turnos`}
+                </p>
+                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-white/10 dark:border-white/10">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+                    <span>{isEn ? 'Model used' : 'Modelo usado'}</span>
+                    <span className="font-mono font-semibold text-right">
+                      {textProfessorUsage.ModelsUsed.length > 0
+                        ? textProfessorUsage.ModelsUsed.join(', ')
+                        : (isEn ? 'Unknown' : 'Desconocido')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span>{isEn ? 'Total input' : 'Entrada total'}</span>
+                    <span className="font-mono font-semibold">{textProfessorUsage.InputTokens.toLocaleString()} tokens</span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span>{isEn ? 'Cached input' : 'Entrada en caché'}</span>
+                    <span className="font-mono font-semibold">{textProfessorUsage.CachedInputTokens.toLocaleString()} tokens</span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span>{isEn ? 'Total output' : 'Salida total'}</span>
+                    <span className="font-mono font-semibold">{textProfessorUsage.OutputTokens.toLocaleString()} tokens</span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span>{isEn ? 'Input cost ($0.25/M)' : 'Costo input ($0.25/M)'}</span>
+                    <span className="font-mono font-semibold">US${textProfessorUsage.InputCostUsd.toFixed(7)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span>{isEn ? 'Cached cost ($0.025/M)' : 'Costo caché ($0.025/M)'}</span>
+                    <span className="font-mono font-semibold">US${textProfessorUsage.CachedInputCostUsd.toFixed(7)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span>{isEn ? 'Output cost ($2.00/M)' : 'Costo output ($2.00/M)'}</span>
+                    <span className="font-mono font-semibold">US${textProfessorUsage.OutputCostUsd.toFixed(7)}</span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between rounded-xl bg-indigo-600 px-4 py-4 text-white">
+                  <span className="font-semibold">{isEn ? 'Total cost so far' : 'Costo total hasta ahora'}</span>
+                  <span className="font-mono text-xl font-bold">US${textProfessorUsage.TotalCostUsd.toFixed(7)}</span>
+                </div>
+                  </section>
+                  <section className="rounded-2xl border border-violet-200 bg-violet-50/30 p-4 dark:border-violet-500/20 dark:bg-violet-500/5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-bold text-violet-900 dark:text-violet-100">
+                      {isEn ? 'Voice Professor usage' : 'Consumo del Profesor por voz'}
+                    </h3>
+                    <span className="text-xs font-semibold text-violet-700 dark:text-violet-300">
+                      {textProfessorUsage.VoiceSessionCount} {isEn ? 'sessions' : 'sesiones'} · {Math.floor(textProfessorUsage.VoiceDurationSeconds / 60)}m {textProfessorUsage.VoiceDurationSeconds % 60}s
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs font-medium text-violet-700 dark:text-violet-300">
+                    {isEn
+                      ? `Learn: ${textProfessorUsage.TeachingVoiceSessionCount} sessions · Deep Dive: ${textProfessorUsage.DeepDiveVoiceSessionCount} sessions`
+                      : `Learn: ${textProfessorUsage.TeachingVoiceSessionCount} sesiones · Deep Dive: ${textProfessorUsage.DeepDiveVoiceSessionCount} sesiones`}
+                  </p>
+                  {textProfessorUsage.VoiceSessionsWithDetailedTokens < textProfessorUsage.VoiceSessionCount && (
+                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+                      {isEn
+                        ? `Detailed audio/text token split is available for ${textProfessorUsage.VoiceSessionsWithDetailedTokens} of ${textProfessorUsage.VoiceSessionCount} sessions. Older calls only contain combined totals.`
+                        : `El detalle de tokens audio/texto está disponible para ${textProfessorUsage.VoiceSessionsWithDetailedTokens} de ${textProfessorUsage.VoiceSessionCount} sesiones. Las llamadas antiguas solo tienen totales combinados.`}
+                    </p>
+                  )}
+                  <div className="mt-3 divide-y divide-violet-200 text-sm dark:divide-violet-500/20">
+                    <div className="flex justify-between gap-4 py-2"><span>{isEn ? 'Realtime model' : 'Modelo realtime'}</span><span className="font-mono font-semibold">{textProfessorUsage.VoiceModel}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>Audio input tokens</span><span className="font-mono">{textProfessorUsage.AudioInputTokens.toLocaleString()}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>{isEn ? 'Cached audio input' : 'Audio input caché'}</span><span className="font-mono">{textProfessorUsage.CachedAudioInputTokens.toLocaleString()} · US$0.30/M</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>Audio output tokens</span><span className="font-mono">{textProfessorUsage.AudioOutputTokens.toLocaleString()}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>Text input tokens</span><span className="font-mono">{textProfessorUsage.TextInputTokens.toLocaleString()}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>{isEn ? 'Cached text input' : 'Texto input caché'}</span><span className="font-mono">{textProfessorUsage.CachedTextInputTokens.toLocaleString()} · US$0.06/M</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>Text output tokens</span><span className="font-mono">{textProfessorUsage.TextOutputTokens.toLocaleString()}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>{isEn ? 'Realtime model cost' : 'Costo modelo realtime'}</span><span className="font-mono font-semibold">US${textProfessorUsage.RealtimeModelCostUsd.toFixed(7)}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>{isEn ? 'Transcription model' : 'Modelo de transcripción'}</span><span className="font-mono">{textProfessorUsage.TranscriptionModel}</span></div>
+                    <div className="flex justify-between gap-4 py-2"><span>{isEn ? 'Whisper cost' : 'Costo Whisper'}</span><span className="font-mono font-semibold">US${textProfessorUsage.WhisperCostUsd.toFixed(7)}</span></div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between rounded-lg bg-violet-600 px-3 py-3 text-white">
+                    <span className="font-semibold">{isEn ? 'Total voice cost' : 'Costo total de voz'}</span>
+                    <span className="font-mono text-lg font-bold">US${textProfessorUsage.TotalVoiceCostUsd.toFixed(7)}</span>
+                  </div>
+                  </section>
+                </div>
+                <section className="rounded-2xl border border-slate-200 p-4 dark:border-white/10">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {isEn ? 'Cost audit by learning submodule' : 'Auditoría de costo por submódulo'}
+                  </h3>
+                  <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 dark:border-indigo-500/20 dark:bg-indigo-500/5">
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-200">
+                      {isEn ? 'Practice cost by execution phase' : 'Costo de Practice por fase de ejecución'}
+                    </h4>
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full min-w-[720px] text-left text-xs">
+                        <thead className="text-slate-500 dark:text-slate-400">
+                          <tr className="border-b border-slate-200 dark:border-white/10">
+                            <th className="py-2 pr-3">{isEn ? 'Phase' : 'Fase'}</th>
+                            <th className="py-2 pr-3">{isEn ? 'Events' : 'Eventos'}</th>
+                            <th className="py-2 pr-3">Input</th>
+                            <th className="py-2 pr-3">Cached</th>
+                            <th className="py-2 pr-3">Output</th>
+                            <th className="py-2 pr-3">{isEn ? 'Voice' : 'Voz'}</th>
+                            <th className="py-2 pr-3">{isEn ? 'Images' : 'Imágenes'}</th>
+                            <th className="py-2 text-right">{isEn ? 'Cost' : 'Costo'}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {textProfessorUsage.PracticePhases.map((phase) => {
+                            const labels: Record<string, string> = {
+                              CreatePractice: isEn ? '1. Create Practice' : '1. Crear Practice',
+                              RealtimeVoice: isEn ? '2. Realtime voice practice' : '2. Práctica de voz Realtime',
+                              SubmitEvidence: isEn ? '3. Submit text/evidence' : '3. Enviar texto/evidencia',
+                              GlobalFeedback: isEn ? '4. Global result grading' : '4. Calificación global del resultado',
+                              ImproveDraft: isEn ? 'Improve with AI' : 'Mejorar con IA',
+                            };
+                            return (
+                              <tr key={phase.Phase} className="border-b border-slate-100 last:border-0 dark:border-white/5">
+                                <td className="py-2 pr-3 font-semibold">{labels[phase.Phase] ?? phase.Phase}</td>
+                                <td className="py-2 pr-3 font-mono">{phase.Count}</td>
+                                <td className="py-2 pr-3 font-mono">{phase.InputTokens.toLocaleString()}</td>
+                                <td className="py-2 pr-3 font-mono">{phase.CachedInputTokens.toLocaleString()}</td>
+                                <td className="py-2 pr-3 font-mono">{phase.OutputTokens.toLocaleString()}</td>
+                                <td className="py-2 pr-3 font-mono">{phase.VoiceDurationSeconds}s</td>
+                                <td className="py-2 pr-3 font-mono">{phase.ImagesGenerated}</td>
+                                <td className="py-2 text-right font-mono font-semibold">US${phase.EstimatedCostUsd.toFixed(7)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      {isEn
+                        ? 'Submitting evidence is a transport/persistence event with direct cost 0; the global grading call is billed separately.'
+                        : 'Enviar evidencia es un evento de transporte/persistencia con costo directo 0; la llamada de calificación global se factura por separado.'}
+                    </p>
+                  </div>
+                  <div className="mt-3 grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 sm:grid-cols-3">
+                    <p>
+                      <b>* {isEn ? 'Input' : 'Entrada'}:</b>{' '}
+                      {isEn
+                        ? 'All tokens sent to the model: instructions, lesson context, user text and conversation context.'
+                        : 'Todos los tokens enviados al modelo: instrucciones, contexto de la lección, texto del usuario e historial.'}
+                    </p>
+                    <p>
+                      <b>** {isEn ? 'Visible output' : 'Salida visible'}:</b>{' '}
+                      {isEn
+                        ? 'The answer, question or result actually shown to the user.'
+                        : 'La respuesta, pregunta o resultado que realmente ve el usuario.'}
+                    </p>
+                    <p>
+                      <b>*** {isEn ? 'Internal output' : 'Salida interna'}:</b>{' '}
+                      {isEn
+                        ? 'Hidden reasoning, JSON structure and model work required to produce the result. Azure bills it too.'
+                        : 'Razonamiento oculto, estructura JSON y trabajo interno necesario para generar el resultado. Azure también lo cobra.'}
+                    </p>
+                  </div>
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full min-w-[920px] text-left text-xs">
+                      <thead className="text-slate-500 dark:text-slate-400">
+                        <tr className="border-b border-slate-200 dark:border-white/10">
+                          <th className="py-2 pr-3">{isEn ? 'Submodule' : 'Submódulo'}</th>
+                          <th className="py-2 pr-3">{isEn ? 'Text calls' : 'Llamadas texto'}</th>
+                          <th className="py-2 pr-3">{isEn ? 'Voice sessions' : 'Sesiones voz'}</th>
+                          <th className="py-2 pr-3">TTS</th>
+                          <th className="py-2 pr-3">{isEn ? 'Practice cases' : 'Casos práctica'}</th>
+                          <th className="py-2 pr-3">{isEn ? 'Attempts' : 'Intentos'}</th>
+                          <th className="py-2 pr-3">{isEn ? 'Images' : 'Imágenes'}</th>
+                          <th className="py-2 pr-3">* Input</th>
+                          <th className="py-2 pr-3">Cached</th>
+                          <th className="py-2 pr-3">Output</th>
+                          <th className="py-2 pr-3">{isEn ? '** Visible output' : '** Salida visible'}</th>
+                          <th className="py-2 pr-3">{isEn ? '*** Internal output' : '*** Salida interna'}</th>
+                          <th className="py-2 text-right">{isEn ? 'Cost' : 'Costo'}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {textProfessorUsage.ModuleUsage.map((row) => {
+                          const label: Record<string, string> = {
+                            Hypothesis: isEn ? 'Before you start' : 'Antes de iniciar',
+                            Teaching: 'Learn',
+                            DeepDive: 'Deep Dive',
+                            Production: isEn ? 'Apply this lesson' : 'Aplícalo',
+                            Recall: 'Recall',
+                            Assessment: isEn ? 'Assessment' : 'Evaluación',
+                            Practice: isEn ? 'Practice' : 'Práctica',
+                            ImageQa: isEn ? 'Ask about image' : 'Pregunta por imagen',
+                            AiAgentChat: isEn ? 'AI Agent chat' : 'Chat Agente IA',
+                          };
+                          return (
+                            <tr key={row.StepType} className="border-b border-slate-100 last:border-0 dark:border-white/5">
+                              <td className="py-2 pr-3 font-semibold">{label[row.StepType] ?? row.StepType}</td>
+                              <td className="py-2 pr-3 font-mono">{row.TextCalls}</td>
+                              <td className="py-2 pr-3 font-mono">{row.VoiceSessions}</td>
+                              <td className="py-2 pr-3 font-mono">{row.TextToSpeechCalls}</td>
+                              <td className="py-2 pr-3 font-mono">{row.PracticeCases}</td>
+                              <td className="py-2 pr-3 font-mono">{row.PracticeAttempts}</td>
+                              <td className="py-2 pr-3 font-mono">{row.ImagesGenerated}</td>
+                              <td className="py-2 pr-3 font-mono">{row.InputTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-3 font-mono">{row.CachedInputTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-3 font-mono">{row.OutputTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-3 font-mono">{row.VisibleOutputTokens.toLocaleString()}</td>
+                              <td className="py-2 pr-3 font-mono">{row.InternalOutputTokens.toLocaleString()}</td>
+                              <td className="py-2 text-right font-mono font-semibold">US${row.EstimatedCostUsd.toFixed(7)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {textProfessorUsage.ModuleUsage.filter((row) => row.Calls.length > 0).map((row) => (
+                      <details key={`${row.StepType}-calls`} className="rounded-xl border border-slate-200 p-3 dark:border-white/10">
+                        <summary className="cursor-pointer text-xs font-bold text-slate-700 dark:text-slate-200">
+                          {row.StepType}: {row.Calls.length} {isEn ? 'individual billable calls' : 'llamadas facturables individuales'}
+                        </summary>
+                        <div className="mt-3 space-y-3">
+                          {row.Calls.map((call, index) => (
+                            <div key={`${call.CreatedDate}-${index}`} className="rounded-lg bg-slate-50 p-3 dark:bg-white/[0.04]">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <span className="font-mono">{new Date(call.CreatedDate).toLocaleString(isEn ? 'en-US' : 'es-MX')}</span>
+                                <span>{call.Channel} · {call.ModelName} · US${call.EstimatedCostUsd.toFixed(7)}</span>
+                              </div>
+                              <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
+                                <span>Input: <b className="font-mono">{call.InputTokens.toLocaleString()}</b></span>
+                                <span>Cached: <b className="font-mono">{call.CachedInputTokens.toLocaleString()}</b></span>
+                                <span>Output: <b className="font-mono">{call.OutputTokens.toLocaleString()}</b></span>
+                                <span>{isEn ? 'Visible' : 'Visible'}: <b className="font-mono">{call.VisibleOutputTokens.toLocaleString()}</b></span>
+                                <span>{isEn ? 'Internal' : 'Interno'}: <b className="font-mono">{call.InternalOutputTokens.toLocaleString()}</b></span>
+                                <span>{isEn ? 'Duration' : 'Duración'}: <b className="font-mono">{call.DurationSeconds}s</b></span>
+                              </div>
+                              {call.QuestionText && (
+                                <details className="mt-2 text-xs">
+                                  <summary className="cursor-pointer font-semibold">{isEn ? 'Prompt / user text' : 'Prompt / texto del usuario'}</summary>
+                                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-white p-2 dark:bg-black/20">{call.QuestionText}</pre>
+                                </details>
+                              )}
+                              {call.ResponseText && (
+                                <details className="mt-2 text-xs">
+                                  <summary className="cursor-pointer font-semibold">{isEn ? 'Agent response' : 'Respuesta del agente'}</summary>
+                                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-white p-2 dark:bg-black/20">{call.ResponseText}</pre>
+                                </details>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                  <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-900 px-4 py-4 text-white dark:bg-black">
+                    <span className="font-bold">{isEn ? 'Grand total — all submodules' : 'Total general — todos los submódulos'}</span>
+                    <span className="font-mono text-xl font-bold">US${textProfessorUsage.GrandTotalCostUsd.toFixed(7)}</span>
+                  </div>
+                </section>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isEn
+                    ? 'Totals read every billable log row. Prompt/context tokens and model-internal reasoning are included in Azure totals; profit is not included.'
+                    : 'Los totales leen cada registro facturable. Los tokens de prompt/contexto y el razonamiento interno del modelo están incluidos en los totales de Azure; no se incluye margen/profit.'}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
       {/* Persistent, well-sized session banner (2026-10-02) — shown inline
           in the page flow so the session id + real server-recorded time
           this engram was opened are always clearly visible. */}
       {engramSessionId && (
-        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-center dark:border-indigo-500/20 dark:bg-indigo-500/10">
-          <PlayCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
-          <span className="text-sm font-semibold text-indigo-900 dark:text-indigo-100">
-            {isEn ? 'Session' : 'Sesión'} <span className="font-mono">{engramSessionId.slice(0, 8)}</span>
-          </span>
-          {engramSessionStartedDate && (
-            <span className="text-sm text-indigo-700 dark:text-indigo-300">
-              · {isEn ? 'course started at' : 'curso inició a las'}{' '}
-              {new Date(engramSessionStartedDate).toLocaleTimeString(isEn ? 'en-US' : 'es-MX', { hour: '2-digit', minute: '2-digit' })}
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-center dark:border-indigo-500/20 dark:bg-indigo-500/10">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <PlayCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
+            <span className="text-sm font-semibold text-indigo-900 dark:text-indigo-100">
+              {isEn ? 'Session' : 'Sesión'} <span className="font-mono">{engramSessionId.slice(0, 8)}</span>
             </span>
-          )}
+            {engramSessionStartedDate && (
+              <span className="text-sm text-indigo-700 dark:text-indigo-300">
+                · {isEn ? 'course started at' : 'curso inició a las'}{' '}
+                {formatStructuredLearningLocalTime(engramSessionStartedDate, isEn ? 'en-US' : 'es-MX')}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={loadTextProfessorUsage}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-violet-500/20 transition hover:bg-violet-700 sm:w-auto"
+          >
+            <Bot className="h-4 w-4" />
+            {isEn ? 'View AI usage and costs' : 'Ver uso y costos de IA'}
+          </button>
         </div>
       )}
 
@@ -643,30 +1076,6 @@ export default function StructuredLearningSectionPage() {
           </div>
         )}
 
-        {documentId && sectionId && (
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setKnowledgeGraphInitialView('graph');
-                setShowKnowledgeGraph(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200 dark:hover:bg-emerald-500/20 shadow-xs"
-            >
-              <Network className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> {isEn ? 'View Knowledge Graph' : 'Ver Knowledge Graph'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setKnowledgeGraphInitialView('facts');
-                setShowKnowledgeGraph(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-500/10 dark:text-indigo-200 dark:hover:bg-indigo-500/20 shadow-xs"
-            >
-              <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /> {isEn ? 'View Knowledge Facts' : 'Ver Knowledge Facts'}
-            </button>
-          </div>
-        )}
       </div>
 
       {/* 1:1 Personalization Banner for the Learner */}
@@ -979,6 +1388,28 @@ export default function StructuredLearningSectionPage() {
         </div>
       )}
 
+      {showKeyIdeas && sectionId && (
+        <KeyIdeasModal
+          sectionId={sectionId}
+          isEn={isEn}
+          onClose={() => setShowKeyIdeas(false)}
+          onViewFullMap={() => {
+            setShowKeyIdeas(false);
+            setKnowledgeGraphInitialView('graph');
+            setShowKnowledgeGraph(true);
+          }}
+        />
+      )}
+
+      {showEntityGlossary && documentId && sectionId && (
+        <EntityGlossaryModal
+          documentId={documentId}
+          sectionId={sectionId}
+          isEn={isEn}
+          onClose={() => setShowEntityGlossary(false)}
+        />
+      )}
+
       {showKnowledgeGraph && documentId && sectionId && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
@@ -1011,6 +1442,25 @@ export default function StructuredLearningSectionPage() {
               initialView={knowledgeGraphInitialView}
             />
           </div>
+        </div>
+      )}
+
+      {documentId && sectionId && (
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => setShowKeyIdeas(true)}
+            className="flex w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-amber-200 bg-amber-50 px-5 py-4 text-base font-bold text-amber-800 transition hover:scale-[1.02] hover:bg-amber-100 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20 shadow-sm"
+          >
+            <Lightbulb className="h-5 w-5 text-amber-600 dark:text-amber-400" /> {isEn ? 'Key points' : 'Puntos clave'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowEntityGlossary(true)}
+            className="flex w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-fuchsia-200 bg-fuchsia-50 px-5 py-4 text-base font-bold text-fuchsia-800 transition hover:scale-[1.02] hover:bg-fuchsia-100 dark:border-fuchsia-400/30 dark:bg-fuchsia-500/10 dark:text-fuchsia-200 dark:hover:bg-fuchsia-500/20 shadow-sm"
+          >
+            <Sparkles className="h-5 w-5 text-fuchsia-600 dark:text-fuchsia-400" /> {isEn ? 'What are you learning?' : '¿Qué estás aprendiendo?'}
+          </button>
         </div>
       )}
 
@@ -1191,11 +1641,15 @@ function StepContent({
   // Every Teaching step should open directly on the recorded lecture/scene
   // player tab (2026-11-09) — it's the primary content; "Videos" (a separate,
   // optional pre-lecture clip set) and "Q&A" are secondary, opt-in tabs.
-  const [teachingSubStep, setTeachingSubStep] = useState<'listen' | 'videos'>('listen');
+  const [teachingSubStep, setTeachingSubStep] = useState<'listen' | 'videos' | 'images'>('listen');
   const [isAudioFinished, setIsAudioFinished] = useState(false);
   const [audioProgressPercent, setAudioProgressPercent] = useState(0);
   const [teachingQaModalOpen, setTeachingQaModalOpen] = useState(false);
   const [askImageIllustrationId, setAskImageIllustrationId] = useState<string | null>(null);
+  // Gate (ported from Studio): if this Engram has extra "Keep Learning" images,
+  // the student must at least open that tab once before the Teaching step can
+  // be marked complete — not just the lesson/videos tabs.
+  const [hasViewedImagesTab, setHasViewedImagesTab] = useState(false);
 
   const [publishedVideos, setPublishedVideos] = useState<StructuredLearningSectionVideo[]>([]);
   const [watchedVideoIds, setWatchedVideoIds] = useState<Set<string>>(new Set());
@@ -1243,6 +1697,22 @@ function StepContent({
     }
   }, [step.StepType, step.StepDataJson]);
   const hasScenes = scenesForPlayer.length > 0;
+  // Web search source citations (2026-11-28) — surfaced for compliance so the
+  // learner can see what real-world sources were used to enrich this Engram's
+  // Teaching content, mirroring the same block shown in capabilitystudio.
+  const webCitations = useMemo(() => {
+    if (step.WebSearchCitations && step.WebSearchCitations.length > 0) return step.WebSearchCitations;
+    if (step.StepDataJson) {
+      try {
+        const parsed = JSON.parse(step.StepDataJson);
+        if (Array.isArray(parsed.WebSearchCitations) && parsed.WebSearchCitations.length > 0) {
+          return parsed.WebSearchCitations as string[];
+        }
+      } catch { /* ignore malformed StepDataJson */ }
+    }
+    return [];
+  }, [step.StepDataJson, step.WebSearchCitations]);
+  const [showWebCitations, setShowWebCitations] = useState(false);
   // Tracks which real-frame scene is currently playing (2026-11-05) so the
   // "Learn" text block below can show ONLY that scene's own narration chunk
   // instead of always rendering the full step.Content — keeping image,
@@ -1269,14 +1739,19 @@ function StepContent({
 
   const canGoToListen = areVideosFinished;
 
+  // "Keep Learning" images tab (ported from Studio): shown whenever this
+  // Engram has attached/source illustrations.
+  const showAttachedImagesGallery = (sourceIllustrations?.length ?? 0) > 0;
+  const hasViewedBothTeachingTabs = !showAttachedImagesGallery || hasViewedImagesTab;
+
   useEffect(() => {
     if (step.StepType !== 'Teaching') return;
     const audioDone = !hasAudio || hasScenes || isAudioFinished;
     const videosDone = !hasVideos || areVideosFinished;
-    if (audioDone && videosDone) {
+    if (audioDone && videosDone && hasViewedBothTeachingTabs) {
       onComplete();
     }
-  }, [step.StepType, hasAudio, hasScenes, isAudioFinished, hasVideos, areVideosFinished, onComplete]);
+  }, [step.StepType, hasAudio, hasScenes, isAudioFinished, hasVideos, areVideosFinished, hasViewedBothTeachingTabs, onComplete]);
 
   const audioCacheKey = `${step.StepDataJson?.length || 0}_${step.Content.length}`;
   const audioUrl = `http://localhost:7071/api/studio/structured-learning/sections/${sectionId}/audio?v=${encodeURIComponent(audioCacheKey)}`;
@@ -1322,52 +1797,149 @@ function StepContent({
         <StepIllustration stepDataJson={step.StepDataJson} />
       )}
       {step.StepType === 'Teaching' && (
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-1.5 shadow-sm dark:border-white/10 dark:bg-slate-900/60">
-          {hasVideos && (
+        <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-1.5 shadow-sm dark:border-white/10 dark:bg-slate-900/60">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {hasVideos && (
+              <button
+                type="button"
+                onClick={() => setTeachingSubStep('videos')}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all ${
+                  teachingSubStep === 'videos'
+                    ? 'bg-gradient-to-r from-sky-500 to-blue-500 text-white shadow-md shadow-sky-500/25'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05]'
+                }`}
+              >
+                <Video className="h-4 w-4 text-sky-400" />
+                <span>{isEn ? `1. Videos (${watchedVideoIds.size}/${publishedVideos.length})` : `1. Videos (${watchedVideoIds.size}/${publishedVideos.length})`}</span>
+                {areVideosFinished && <CheckCircle2 className="h-3.5 w-3.5 text-sky-400 ml-1" />}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setTeachingSubStep('videos')}
+              disabled={!canGoToListen}
+              onClick={() => {
+                if (!canGoToListen) return;
+                setTeachingSubStep('listen');
+              }}
+              title={!canGoToListen ? (isEn ? 'Watch all videos first' : 'Mira todos los videos primero') : undefined}
               className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all ${
-                teachingSubStep === 'videos'
-                  ? 'bg-gradient-to-r from-sky-500 to-blue-500 text-white shadow-md shadow-sky-500/25'
+                teachingSubStep === 'listen'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                  : !canGoToListen
+                  ? 'cursor-not-allowed opacity-40 text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02]'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05]'
               }`}
             >
-              <Video className="h-4 w-4 text-sky-400" />
-              <span>{isEn ? `1. Videos (${watchedVideoIds.size}/${publishedVideos.length})` : `1. Videos (${watchedVideoIds.size}/${publishedVideos.length})`}</span>
-              {areVideosFinished && <CheckCircle2 className="h-3.5 w-3.5 text-sky-400 ml-1" />}
+              {!canGoToListen ? <Lock className="h-4 w-4 text-amber-500" /> : <BookOpenText className="h-4 w-4" />}
+              <span>{isEn ? (hasVideos ? '2. Chapter Learn' : '1. Chapter Learn') : (hasVideos ? '2. Aprende el capítulo' : '1. Aprende el capítulo')}</span>
+              {hasAudio && isAudioFinished && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 ml-1" />}
             </button>
-          )}
 
-          <button
-            type="button"
-            disabled={!canGoToListen}
-            onClick={() => {
-              if (!canGoToListen) return;
-              if (teachingSubStep === 'listen' && showQaProfessorStep) {
-                setTeachingQaModalOpen(true);
-                return;
-              }
-              setTeachingSubStep('listen');
-            }}
-            title={!canGoToListen ? (isEn ? 'Watch all videos first' : 'Mira todos los videos primero') : (teachingSubStep === 'listen' && showQaProfessorStep ? (isEn ? 'Talk to Your Professor' : 'Habla con tu Profesor') : undefined)}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all ${
-              teachingSubStep === 'listen'
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                : !canGoToListen
-                ? 'cursor-not-allowed opacity-40 text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02]'
-                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05]'
-            }`}
-          >
-            {!canGoToListen ? <Lock className="h-4 w-4 text-amber-500" /> : <Headphones className="h-4 w-4" />}
-            <span>{isEn ? (hasVideos ? '2. Talk to Your Professor' : '1. Talk to Your Professor') : (hasVideos ? '2. Habla con tu Profesor' : '1. Habla con tu Profesor')}</span>
-            {hasAudio && isAudioFinished && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 ml-1" />}
-            {teachingSubStep === 'listen' && showQaProfessorStep && <Bot className="h-3.5 w-3.5 ml-1 opacity-90" />}
-          </button>
+            {showAttachedImagesGallery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTeachingSubStep('images');
+                  setHasViewedImagesTab(true);
+                }}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all ${
+                  teachingSubStep === 'images'
+                    ? 'bg-gradient-to-r from-purple-500 to-fuchsia-500 text-white shadow-md shadow-purple-500/25'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-white/[0.05]'
+                }`}
+              >
+                <Camera className="h-4 w-4" />
+                <span>{isEn ? 'Keep Learning' : 'Sigue aprendiendo'}{(sourceIllustrations?.length ?? 0) > 0 ? ` (${sourceIllustrations?.length})` : ''}</span>
+                {hasViewedImagesTab && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-300 ml-1" />}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {step.StepType === 'Teaching' && teachingSubStep === 'videos' && hasVideos ? (
+      {step.StepType === 'Teaching' && teachingSubStep === 'images' && showAttachedImagesGallery ? (
+        <div className="animate-fade-in rounded-2xl border border-sky-500/20 bg-sky-500/[0.06] p-4">
+          <div className="flex items-center gap-1.5 text-sm font-semibold text-sky-700 dark:text-sky-300">
+            <Camera className="h-4 w-4 text-sky-500 dark:text-sky-400" />
+            <span>{isEn ? 'Keep Learning — attached images' : 'Sigue aprendiendo — imágenes adjuntas'}</span>
+          </div>
+          <div className="mt-3 flex flex-wrap items-start gap-3">
+            {(sourceIllustrations ?? []).map((illus, i) => (
+              <div key={illus.StructuredLearningIllustrationId} className="flex w-56 flex-col gap-1.5">
+                <ZoomableIllustration
+                  illustrationId={illus.StructuredLearningIllustrationId}
+                  alt={illus.Caption || `${isEn ? 'Source figure' : 'Figura fuente'} ${i + 1}`}
+                  className="h-44 w-full rounded-lg border border-black/10 object-cover dark:border-white/10"
+                />
+                {illus.IsExplainedByAi && illus.AiExplanationText && (
+                  <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] p-1.5">
+                    <p className="max-h-16 overflow-y-auto whitespace-pre-line text-[10px] leading-snug text-slate-700 dark:text-slate-200">
+                      {illus.AiExplanationText}
+                    </p>
+                    {illus.HasExplanationAudio && (
+                      <CompactAudioPlayer
+                        className="mt-1"
+                        src={apiImageUrl(`/studio/structured-learning/source-frames/${illus.StructuredLearningIllustrationId}/explanation-audio`)}
+                      />
+                    )}
+                    {illus.AiExplanationCitations && illus.AiExplanationCitations.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {illus.AiExplanationCitations.slice(0, 3).map((url, ci) => {
+                          try {
+                            const host = new URL(url).hostname.replace(/^www\./, '');
+                            return (
+                              <a
+                                key={ci}
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={url}
+                                className="rounded bg-indigo-500/15 px-1 py-0.5 text-[9px] text-indigo-700 hover:bg-indigo-500/25 hover:underline dark:text-indigo-300"
+                              >
+                                🔗 {host}
+                              </a>
+                            );
+                          } catch {
+                            return null;
+                          }
+                        })}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAskImageIllustrationId(illus.StructuredLearningIllustrationId)}
+                      className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
+                    >
+                      <Sparkles className="h-3 w-3" /> {isEn ? 'Ask about this image' : 'Pregunta sobre esta imagen'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-sky-500/10 pt-3">
+            {showQaProfessorStep && (
+              <button
+                type="button"
+                onClick={() => setTeachingQaModalOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-700 shadow-sm transition-all hover:scale-[1.02] hover:bg-indigo-500/20 dark:text-indigo-300"
+              >
+                <Bot className="h-4 w-4" />
+                <span>{isEn ? 'Talk to Your Professor' : 'Habla con tu Profesor'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTeachingSubStep('listen')}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-emerald-500/25 transition-all hover:scale-[1.02]"
+            >
+              <Headphones className="h-4 w-4" />
+              <span>{isEn ? 'Back to Lesson' : 'Volver a la Lección'}</span>
+            </button>
+          </div>
+        </div>
+      ) : step.StepType === 'Teaching' && teachingSubStep === 'videos' && hasVideos ? (
         <div className="space-y-4 animate-fade-in">
           <div className="overflow-hidden rounded-3xl border border-sky-300 bg-sky-50/50 p-6 shadow-xl dark:border-sky-500/30 dark:bg-slate-950/40">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 border-b border-slate-200 dark:border-white/10 pb-4">
@@ -1499,68 +2071,6 @@ function StepContent({
                 className="h-64 sm:h-80 md:h-[32rem] w-full rounded-xl bg-slate-950/50 object-contain object-center"
                 onImageClick={step.StepType === 'Teaching' && showQaProfessorStep ? () => setTeachingQaModalOpen(true) : undefined}
               />
-              {step.StepType === 'Teaching' && !teachingShowsVideo && (sourceIllustrations?.length ?? 0) > 0 && (
-                <div className="mt-4 rounded-xl border border-sky-500/20 bg-sky-500/[0.06] p-3">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                    <Camera className="h-4 w-4 text-sky-500 dark:text-sky-400" />
-                    <span>{isEn ? 'Attached images' : 'Imágenes adjuntas'}</span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-start gap-3">
-                    {(sourceIllustrations ?? []).map((illus, i) => (
-                      <div key={illus.StructuredLearningIllustrationId} className="flex w-56 flex-col gap-1.5">
-                        <ZoomableIllustration
-                          illustrationId={illus.StructuredLearningIllustrationId}
-                          alt={illus.Caption || `${isEn ? 'Source figure' : 'Figura fuente'} ${i + 1}`}
-                          className="h-44 w-full rounded-lg border border-black/10 object-cover dark:border-white/10"
-                        />
-                        {illus.IsExplainedByAi && illus.AiExplanationText && (
-                          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] p-1.5">
-                            <p className="max-h-16 overflow-y-auto whitespace-pre-line text-[10px] leading-snug text-slate-700 dark:text-slate-200">
-                              {illus.AiExplanationText}
-                            </p>
-                            {illus.HasExplanationAudio && (
-                              <CompactAudioPlayer
-                                className="mt-1"
-                                src={apiImageUrl(`/studio/structured-learning/source-frames/${illus.StructuredLearningIllustrationId}/explanation-audio`)}
-                              />
-                            )}
-                            {illus.AiExplanationCitations && illus.AiExplanationCitations.length > 0 && (
-                              <div className="mt-1 flex flex-wrap gap-1">
-                                {illus.AiExplanationCitations.slice(0, 3).map((url, ci) => {
-                                  try {
-                                    const host = new URL(url).hostname.replace(/^www\./, '');
-                                    return (
-                                      <a
-                                        key={ci}
-                                        href={url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title={url}
-                                        className="rounded bg-indigo-500/15 px-1 py-0.5 text-[9px] text-indigo-700 hover:bg-indigo-500/25 hover:underline dark:text-indigo-300"
-                                      >
-                                        🔗 {host}
-                                      </a>
-                                    );
-                                  } catch {
-                                    return null;
-                                  }
-                                })}
-                              </div>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setAskImageIllustrationId(illus.StructuredLearningIllustrationId)}
-                              className="mt-1 flex w-full items-center justify-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
-                            >
-                              <Sparkles className="h-3 w-3" /> {isEn ? 'Ask about this image' : 'Pregunta sobre esta imagen'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
           <div className="min-w-0 space-y-4">
@@ -1652,6 +2162,51 @@ function StepContent({
                       to its own image/audio) when there are Scenes — avoids showing the
                       narration twice (2026-11-09, mirrors capabilitystudio's demo view). */}
                   {!hasScenes && <RichStepContent content={teachingDisplayContent} />}
+
+                  {webCitations.length > 0 && (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-indigo-500/20 dark:bg-indigo-500/[0.06]">
+                      <button
+                        type="button"
+                        onClick={() => setShowWebCitations((v) => !v)}
+                        className="flex w-full items-center gap-1.5 text-left font-semibold text-slate-600 dark:text-indigo-300"
+                      >
+                        <Globe className="h-4 w-4 text-slate-500 dark:text-indigo-400" />
+                        <span>{isEn ? 'Sources' : 'Fuentes'}</span>
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] text-slate-600 dark:bg-indigo-500/20 dark:text-indigo-300">
+                          {webCitations.length}
+                        </span>
+                        {showWebCitations ? (
+                          <ChevronUp className="ml-auto h-3.5 w-3.5 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="ml-auto h-3.5 w-3.5 text-slate-400" />
+                        )}
+                      </button>
+                      {showWebCitations && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {webCitations.slice(0, 6).map((url, i) => {
+                            try {
+                              const host = new URL(url).hostname.replace(/^www\./, '');
+                              return (
+                                <a
+                                  key={i}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="rounded-md bg-white px-2 py-0.5 text-[11px] text-sky-600 hover:underline dark:bg-white/[0.05] dark:text-sky-300"
+                                  title={url}
+                                >
+                                  🔗 {host}
+                                </a>
+                              );
+                            } catch {
+                              return null;
+                            }
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/5 dark:bg-white/[0.02]">
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       {isEn ? 'You can move on whenever you like' : 'Puedes avanzar cuando quieras'}
@@ -1668,6 +2223,25 @@ function StepContent({
                     )}
                   </div>
                 </>
+              )}
+
+              {step.StepType === 'ApplyYourKnowledge' && (
+                step.StepDataJson ? (
+                  <ApplyYourKnowledgeStep
+                    stepId={step.StructuredLearningSectionStepId}
+                    stepDataJson={step.StepDataJson}
+                    personId={personId}
+                    onComplete={onComplete}
+                    isEn={isEn}
+                    engramSessionId={engramSessionId}
+                  />
+                ) : (
+                  <p className="mt-3 text-sm text-slate-500 dark:text-white/50">
+                    {isEn
+                      ? 'No practice exercises have been generated for this topic yet.'
+                      : 'Aún no se han generado ejercicios de práctica para este tema.'}
+                  </p>
+                )
               )}
 
               {step.StepType === 'DeepDive' && step.StepDataJson && (
@@ -1712,6 +2286,10 @@ function StepContent({
                   isEn={isEn}
                   engramSessionId={engramSessionId}
                 />
+              )}
+
+              {step.StepType === 'Practice' && (
+                <WorkplacePracticeStep sectionId={sectionId} personId={personId} isEn={isEn} />
               )}
             </div>
           </div>
@@ -2110,6 +2688,259 @@ function ZoomableIllustration({ illustrationId, alt, className, onImageClick }: 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+interface ApplyYourKnowledgeCard {
+  Title: string;
+  ProblemStatement: string;
+  SolutionText: string;
+  ReflectionPrompt?: string | null;
+  IllustrationId?: string | null;
+}
+
+/** Splits a (possibly run-on) block of text into separate paragraphs.
+ * Prefers real newlines; falls back to breaking before "Step N —" labels or
+ * "1)"/"2)" numbered-list markers when the AI (or older content) produced
+ * everything on one line. */
+function splitTextIntoParagraphs(text: string): string[] {
+  const byNewline = text
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (byNewline.length > 1) return byNewline;
+  const byLabel = text
+    .split(/(?=Step\s*\d+\s*[—:-])|(?<!^)\s(?=\d+\)\s)/gi)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return byLabel.length > 1 ? byLabel : [text];
+}
+
+/** Renders text as separate, readable paragraphs instead of one dense wall
+ * of text, bolding a leading "Step N —" or "N)" label when present. */
+function FormattedParagraphText({ text, paragraphClassName }: { text: string; paragraphClassName: string }) {
+  const paragraphs = splitTextIntoParagraphs(text);
+  return (
+    <div className="space-y-3">
+      {paragraphs.map((paragraph, index) => {
+        const match = paragraph.match(/^(Step\s*\d+\s*[—:-]|\d+\))\s*(.*)$/is);
+        return (
+          <p key={index} className={paragraphClassName}>
+            {match ? (
+              <>
+                <span className="font-bold">{match[1]}</span> {match[2]}
+              </>
+            ) : (
+              paragraph
+            )}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Apply Your Knowledge step (2026-11-30) — replaces the old "Problem Solving"
+ * naming/idea. AI presents a situation + its illustration, a "Show how to
+ * apply it" button reveals the worked solution + an optional reflection
+ * prompt, mirroring Studio's ApplyYourKnowledgeViewer reveal-button pattern.
+ * One card at a time; onComplete fires after the last card. Generously
+ * spaced/large text and a big image per the "no fonts muy pequeños, que se
+ * vea bien el texto" styling requirement. */
+function ApplyYourKnowledgeStep({
+  stepId,
+  stepDataJson,
+  personId,
+  onComplete,
+  isEn,
+  engramSessionId,
+}: {
+  stepId: string;
+  stepDataJson: string;
+  personId: string;
+  onComplete: () => void;
+  isEn: boolean;
+  engramSessionId?: string;
+}) {
+  let cards: ApplyYourKnowledgeCard[] = [];
+  try {
+    cards = JSON.parse(stepDataJson) as ApplyYourKnowledgeCard[];
+  } catch {
+    cards = [];
+  }
+
+  const completedRef = useRef(false);
+  const [cardIndex, setCardIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [cardTalkMode, setCardTalkMode] = useState<'voice' | 'text'>('text');
+
+  const markCompleteOnce = () => {
+    if (!completedRef.current) {
+      completedRef.current = true;
+      onComplete();
+    }
+  };
+
+  if (cards.length === 0) return null;
+
+  const card = cards[Math.min(cardIndex, cards.length - 1)];
+  const isLast = cardIndex >= cards.length - 1;
+
+  return (
+    <div className="mt-3 space-y-4">
+      {cards.length > 1 && (
+        <div className="flex flex-wrap gap-1.5">
+          {cards.map((c, index) => (
+            <button
+              key={index}
+              type="button"
+              onClick={() => {
+                setCardIndex(index);
+                setRevealed(false);
+              }}
+              title={c.Title}
+              className={`flex h-7 min-w-[1.75rem] items-center justify-center rounded-full border px-2 text-[11px] font-bold transition ${
+                index === cardIndex
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-500/20 dark:text-indigo-200 shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.02] dark:text-slate-400 dark:hover:bg-white/[0.06]'
+              }`}
+            >
+              {index + 1}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 dark:border-white/10 dark:bg-white/[0.03]">
+        {card.IllustrationId && (
+          <ZoomableIllustration
+            illustrationId={card.IllustrationId}
+            alt={card.Title}
+            className="max-h-[32rem] min-h-[20rem] w-full bg-slate-100 object-contain object-center dark:bg-black/20"
+          />
+        )}
+        <div className="space-y-4 p-5">
+          <p className="text-lg font-bold text-slate-900 dark:text-white">{card.Title}</p>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              <Sparkles className="h-3.5 w-3.5" />
+              {isEn ? 'Situation' : 'Situación'}
+            </div>
+            <FormattedParagraphText text={card.ProblemStatement} paragraphClassName="text-base leading-relaxed text-slate-700 dark:text-slate-300" />
+          </div>
+
+          {!revealed ? (
+            <button
+              type="button"
+              onClick={() => setRevealed(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-110"
+            >
+              <Lightbulb className="h-4 w-4" /> {isEn ? 'Show how to apply it' : 'Ver cómo aplicarlo'}
+            </button>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-400/30 dark:bg-blue-500/[0.1]">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-300">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {isEn ? 'How to apply the knowledge' : 'Cómo aplicar el conocimiento'}
+              </div>
+              <FormattedParagraphText text={card.SolutionText} paragraphClassName="text-base leading-relaxed text-blue-900 dark:text-blue-100" />
+              {card.ReflectionPrompt && (
+                <p className="whitespace-pre-wrap text-sm italic leading-relaxed text-slate-600 dark:text-sky-300">{card.ReflectionPrompt}</p>
+              )}
+            </div>
+          )}
+
+          {revealed && (
+            <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-white/10">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                <MessageSquareText className="h-3.5 w-3.5" />
+                {isEn ? 'Ask about this situation' : 'Pregunta sobre esta situación'}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCardTalkMode('voice')}
+                  className={`flex-1 rounded-lg py-1.5 text-[11px] font-semibold transition-all ${
+                    cardTalkMode === 'voice'
+                      ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-sm'
+                      : 'border border-indigo-200 text-slate-600 hover:bg-indigo-50 dark:border-indigo-500/20 dark:text-slate-300 dark:hover:bg-indigo-500/10'
+                  }`}
+                >
+                  {isEn ? 'Voice Professor' : 'Profesor de Voz'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCardTalkMode('text')}
+                  className={`flex-1 rounded-lg py-1.5 text-[11px] font-semibold transition-all ${
+                    cardTalkMode === 'text'
+                      ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-sm'
+                      : 'border border-indigo-200 text-slate-600 hover:bg-indigo-50 dark:border-indigo-500/20 dark:text-slate-300 dark:hover:bg-indigo-500/10'
+                  }`}
+                >
+                  {isEn ? 'Text Professor' : 'Profesor de Texto'}
+                </button>
+              </div>
+
+              {cardTalkMode === 'voice' ? (
+                <VoiceTutorAgent
+                  structuredLearningSectionStepId={stepId}
+                  exampleCardIndex={cardIndex}
+                  isQaMode
+                  autoConnect={false}
+                  compact
+                  engramSessionId={engramSessionId}
+                />
+              ) : (
+                <ProfessorTextChat
+                  structuredLearningSectionStepId={stepId}
+                  personId={personId}
+                  isEn={isEn}
+                  exampleCardIndex={cardIndex}
+                  engramSessionId={engramSessionId}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          disabled={cardIndex === 0}
+          onClick={() => {
+            setCardIndex((i) => Math.max(0, i - 1));
+            setRevealed(false);
+          }}
+          className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:bg-white/[0.06]"
+        >
+          {isEn ? 'Previous' : 'Anterior'}
+        </button>
+        {!isLast ? (
+          <button
+            type="button"
+            disabled={!revealed}
+            onClick={() => {
+              setCardIndex((i) => Math.min(cards.length - 1, i + 1));
+              setRevealed(false);
+            }}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:bg-white/[0.06]"
+          >
+            {isEn ? 'Next' : 'Siguiente'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!revealed}
+            onClick={() => markCompleteOnce()}
+            className="rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isEn ? 'Continue' : 'Continuar'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

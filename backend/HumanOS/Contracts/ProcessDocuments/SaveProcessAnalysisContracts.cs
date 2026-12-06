@@ -54,6 +54,31 @@ public sealed class SetProcessDocumentOwnerRequest
     public string? OwnerPersonId { get; set; }
 }
 
+/// <summary>Request body for correcting a process document's Document Type / Author / Department
+/// after it has already been uploaded (e.g. legacy records saved before these fields existed),
+/// independent from the heavy save-analysis flow. Same inline-edit pattern as
+/// <see cref="SetProcessDocumentOwnerRequest"/>. Any omitted (null) property is left unchanged.</summary>
+public sealed class SetProcessDocumentMetadataRequest
+{
+    [JsonPropertyName("documentType")]
+    public string? DocumentType { get; set; }
+
+    [JsonPropertyName("authorPersonId")]
+    public string? AuthorPersonId { get; set; }
+
+    [JsonPropertyName("departmentId")]
+    public string? DepartmentId { get; set; }
+
+    /// <summary>When true, clears AuthorPersonId instead of leaving it unchanged (since
+    /// AuthorPersonId being null already means "don't change" otherwise).</summary>
+    [JsonPropertyName("clearAuthor")]
+    public bool ClearAuthor { get; set; }
+
+    /// <summary>When true, clears DepartmentId instead of leaving it unchanged.</summary>
+    [JsonPropertyName("clearDepartment")]
+    public bool ClearDepartment { get; set; }
+}
+
 /// <summary>Request body for persisting who must follow a process ("Who must follow this process?"),
 /// independent from the heavy save-analysis flow so Step 2 can save this immediately on toggle
 /// instead of requiring the user to reach the final "Finalizar y guardar" step.</summary>

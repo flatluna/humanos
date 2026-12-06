@@ -69,6 +69,9 @@ public sealed class ProcessDocumentPipelineService
         string? organizationId,
         string? processName = null,
         string? processDescription = null,
+        string documentType = "BusinessProcess",
+        Guid? authorPersonId = null,
+        Guid? departmentId = null,
         CancellationToken cancellationToken = default)
     {
         // 1. Authenticate & Authorize
@@ -152,6 +155,10 @@ public sealed class ProcessDocumentPipelineService
 
         // Uploader identity comes from the authenticated request context (normalizedUserId), never the form.
         structuredResult.UploadedBy = normalizedUserId;
+        structuredResult.DocumentType = documentType;
+        structuredResult.AuthorPersonId = authorPersonId;
+        structuredResult.DepartmentId = departmentId;
+        structuredResult.CreatedAtUtc = structuredResult.UploadedAtUtc ?? DateTime.UtcNow;
 
         // 7.5. Extract real embedded images (screenshots/diagrams/figures) per page and attach them
         // to whichever step(s) cover that page — best-effort only: a failure here must never block

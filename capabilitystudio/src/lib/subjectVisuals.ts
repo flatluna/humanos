@@ -1,4 +1,4 @@
-import { BookOpen, Sparkles, Utensils, Landmark, ScrollText, Beaker, Cpu, Languages, HeartPulse, Briefcase, Palette, Compass, Hammer, PawPrint, Map, Users, Layers, Scale } from 'lucide-react';
+import { BookOpen, Sparkles, Utensils, Landmark, ScrollText, Beaker, Cpu, Languages, HeartPulse, Briefcase, Palette, Compass, Hammer, PawPrint, Map, Users, Layers, Scale, Atom, FlaskConical, Dna, Brain, Lightbulb, TrendingUp, Globe2, Vote, Building2, Stethoscope, MessageSquare, Code2, BookText, Gavel } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 /** Maps a Subject code to an icon + accent gradient for the catalog UI.
@@ -21,6 +21,20 @@ const SUBJECT_ICONS: Record<string, LucideIcon> = {
   geografia: Map,
   'recursos-humanos': Users,
   leyes: Scale,
+  fisica: Atom,
+  quimica: FlaskConical,
+  biologia: Dna,
+  psicologia: Brain,
+  filosofia: Lightbulb,
+  economia: TrendingUp,
+  'ciencias-sociales': Globe2,
+  'ciencias-politicas': Vote,
+  arquitectura: Building2,
+  medicina: Stethoscope,
+  comunicacion: MessageSquare,
+  'ciencias-computacion': Code2,
+  literatura: BookText,
+  derecho: Gavel,
 };
 
 export function getSubjectIcon(code: string | null | undefined): LucideIcon {
@@ -45,6 +59,20 @@ const SUBJECT_GRADIENTS: Record<string, string> = {
   geografia: 'from-blue-500 to-cyan-500',
   'recursos-humanos': 'from-purple-500 to-indigo-500',
   leyes: 'from-slate-600 to-zinc-600',
+  fisica: 'from-blue-600 to-indigo-600',
+  quimica: 'from-emerald-600 to-cyan-600',
+  biologia: 'from-green-600 to-lime-600',
+  psicologia: 'from-rose-600 to-pink-600',
+  filosofia: 'from-amber-500 to-orange-600',
+  economia: 'from-teal-600 to-emerald-600',
+  'ciencias-sociales': 'from-sky-600 to-blue-600',
+  'ciencias-politicas': 'from-red-600 to-rose-600',
+  arquitectura: 'from-stone-600 to-amber-700',
+  medicina: 'from-red-500 to-rose-500',
+  comunicacion: 'from-violet-600 to-fuchsia-600',
+  'ciencias-computacion': 'from-indigo-600 to-violet-600',
+  literatura: 'from-yellow-600 to-amber-600',
+  derecho: 'from-zinc-700 to-slate-700',
 };
 
 export function getSubjectGradient(code: string | null | undefined): string {

@@ -60,7 +60,7 @@ public sealed class ContentRecommendationRequestContext
     public string? UserPrompt { get; set; }
 
     /// <summary>Live web-search findings (Perplexity Sonar), already formatted with
-    /// citations — null when PerplexitySearchService isn't configured or the search
+    /// citations — null when WebGroundingSearchService isn't configured or the search
     /// failed.</summary>
     public string? WebFindings { get; set; }
 
@@ -71,7 +71,7 @@ public sealed class ContentRecommendationRequestContext
 /// "Recomienda contenido relevante" agent (2026-09-29) — given a student's interests,
 /// tastes, learning preferences, performance/completed courses, and optionally a free-text
 /// prompt, plus live internet findings about the latest advances in their field (gathered
-/// via <see cref="HumanOS.Services.PerplexitySearchService"/>), recommends relevant
+/// via <see cref="HumanOS.Services.WebGroundingSearchService"/>), recommends relevant
 /// content and summarizes current trends. Plain ChatClientAgent with structured output —
 /// same pattern as <see cref="GrowWithUsPlanAgent"/>.
 /// </summary>

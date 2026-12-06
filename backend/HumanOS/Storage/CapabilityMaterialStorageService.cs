@@ -71,4 +71,44 @@ public sealed class CapabilityMaterialStorageService
 
         return blobPath;
     }
+
+    /// <summary>Downloads a previously-uploaded raw-material file by its storage path
+    /// (as returned by <see cref="UploadAsync"/>) — used, among other things, to let a
+    /// reviewer re-open the original source PDF a Structured Learning Document course
+    /// was generated from (2026-11-18).</summary>
+    public async Task<Stream> DownloadAsync(
+        Guid tenantId,
+        string storagePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (_blobServiceClient is null)
+        {
+            throw new InvalidOperationException(
+                "Data Lake storage is not configured. Set the 'DataLakeStorage' " +
+                "connection string application setting once credentials are provided.");
+        }
+
+        var containerName = $"{tenantId.ToString("D").ToLowerInvariant()}{ContainerSuffix}";
+        var containerClient = _blobServiceClient.GetBlobContainerClient(containerName);
+        var blobClient = containerClient.GetBlobClient(storagePath);
+
+        var download = await blobClient.DownloadStreamingAsync(cancellationToken: cancellationToken);
+        return download.Value.Content;
+    }
+
+    /// <summary>Deletes the tenant's dedicated material container and every
+    /// source file stored in it. Used only by irreversible tenant deletion.</summary>
+    public async Task<bool> DeleteTenantContainerAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_blobServiceClient is null)
+        {
+            return false;
+        }
+
+        var containerName = $"{tenantId.ToString("D").ToLowerInvariant()}{ContainerSuffix}";
+        var containerClient = _blobServiceClient.GetBlobContainerClient(containerName);
+        return await containerClient.DeleteIfExistsAsync(cancellationToken: cancellationToken);
+    }
 }

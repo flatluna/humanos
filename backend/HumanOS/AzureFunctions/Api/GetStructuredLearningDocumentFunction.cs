@@ -7,6 +7,7 @@ using HumanOS.Services.Family;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace HumanOS.AzureFunctions.Api;
 
@@ -170,7 +171,19 @@ public sealed class StructuredLearningDocumentDetailResponse
 
     public string DocumentName { get; set; } = string.Empty;
 
+    /// <summary>Original file name of the source PDF this course was generated
+    /// from, if one was attached/uploaded — null otherwise (e.g. "Texto/idea"
+    /// entry point, or a course created before this field existed). The UI
+    /// uses this to decide whether to show a PDF viewer link or an "attach
+    /// original PDF" upload control.</summary>
+    public string? SourceDocumentFileName { get; set; }
+
     public DateTime CreatedDate { get; set; }
+
+    /// <summary>UTC timestamp of the last content change after creation (e.g. a
+    /// Gap-driven Engram restructure apply) — null if never restructured. Used
+    /// by the course page to show an "Actualizado - {fecha}" badge.</summary>
+    public DateTime? ContentUpdatedAtUtc { get; set; }
 
     /// <summary>External code linking this document back to its origin
     /// (e.g. "USA-PUBLIC-FIRST_GRADE-MATH-ELEM1-MATH-01") — lets the UI
@@ -378,6 +391,12 @@ public sealed class GetStructuredLearningDocumentFunction
                 request, HttpStatusCode.NotFound, "DocumentNotFound", $"No document found with id '{documentId}'.", cancellationToken);
         }
 
+        // Gap-restructure "Removed" Engrams are soft-deleted (evidence/history kept for
+        // compliance) — exclude them from every downstream usage in this function (course
+        // view/edit, cover illustration, section versions, etc.) in one place instead of chasing
+        // every individual consumer below (2026-12-03).
+        document.Sections = document.Sections.Where(s => !s.IsRemovedAfterProcessUpdate).ToList();
+
         var sectionIds = document.Sections.Select(s => s.StructuredLearningDocumentSectionId).ToList();
         var sourceIllustrationsBySectionId = (await _dbContext.StructuredLearningIllustrations
             .Where(i => sectionIds.Contains(i.StructuredLearningDocumentSectionId) && i.Purpose == StructuredLearningIllustrationPurpose.SourceDocument && !i.IsExcludedFromGeneration)
@@ -440,7 +459,9 @@ public sealed class GetStructuredLearningDocumentFunction
         {
             StructuredLearningDocumentId = document.StructuredLearningDocumentId,
             DocumentName = document.DocumentName,
+            SourceDocumentFileName = document.SourceDocumentFileName,
             CreatedDate = document.CreatedDate,
+            ContentUpdatedAtUtc = document.ContentUpdatedAtUtc,
             SourceCapabilityCode = document.SourceCapabilityCode,
             CourseLevel = document.CourseLevel,
             IsGlobal = document.IsGlobal,
@@ -794,10 +815,23 @@ public sealed class GetStructuredLearningDocumentFunction
 public sealed class DeleteStructuredLearningSourceFrameFunction
 {
     private readonly HumanOsDbContext _dbContext;
+    private readonly HumanOS.Services.StructuredLearningEntityExtractionService _entityExtraction;
+    private readonly HumanOS.Services.StructuredLearningConnectionExtractionService _connectionExtraction;
+    private readonly HumanOS.Services.StructuredLearningKnowledgeFactGenerationService _knowledgeFactGeneration;
+    private readonly ILogger<DeleteStructuredLearningSourceFrameFunction> _logger;
 
-    public DeleteStructuredLearningSourceFrameFunction(HumanOsDbContext dbContext)
+    public DeleteStructuredLearningSourceFrameFunction(
+        HumanOsDbContext dbContext,
+        HumanOS.Services.StructuredLearningEntityExtractionService entityExtraction,
+        HumanOS.Services.StructuredLearningConnectionExtractionService connectionExtraction,
+        HumanOS.Services.StructuredLearningKnowledgeFactGenerationService knowledgeFactGeneration,
+        ILogger<DeleteStructuredLearningSourceFrameFunction> logger)
     {
         _dbContext = dbContext;
+        _entityExtraction = entityExtraction;
+        _connectionExtraction = connectionExtraction;
+        _knowledgeFactGeneration = knowledgeFactGeneration;
+        _logger = logger;
     }
 
     [Function("DeleteStructuredLearningSourceFrame")]
@@ -822,8 +856,43 @@ public sealed class DeleteStructuredLearningSourceFrameFunction
                 $"No source frame found with id '{illustrationId}' in section '{sectionId}'.", cancellationToken);
         }
 
+        var wasExplainedByAi = illustration.IsExplainedByAi;
         illustration.IsExcludedFromGeneration = true;
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        // Knowledge Graph refresh (2026-11-28, fixes stale KG on delete) — a soft-deleted
+        // image's entities/connections/facts used to linger in the graph until the designer
+        // happened to explain/regenerate some OTHER image later, silently confusing anyone
+        // looking at the graph right after deleting. If this image had been explained,
+        // immediately re-extract from the section's own text plus every STILL-remaining
+        // explained image's text (excluding this one), so the graph reflects reality right
+        // away. Best-effort: never blocks or fails the delete itself.
+        if (wasExplainedByAi && _entityExtraction.IsConfigured)
+        {
+            try
+            {
+                var remainingExplanationTexts = await _dbContext.StructuredLearningIllustrations
+                    .Where(i => i.StructuredLearningDocumentSectionId == sectionId && i.IsExplainedByAi && !i.IsExcludedFromGeneration
+                        && !string.IsNullOrWhiteSpace(i.AiExplanationText))
+                    .Select(i => i.AiExplanationText!)
+                    .ToListAsync(cancellationToken);
+                var combinedAdditionalContext = string.Join("\n\n---\n\n", remainingExplanationTexts);
+
+                await _entityExtraction.ExtractForSectionAsync(sectionId, cancellationToken, combinedAdditionalContext);
+                if (_connectionExtraction.IsConfigured)
+                {
+                    await _connectionExtraction.ExtractForSectionAsync(sectionId, cancellationToken, combinedAdditionalContext);
+                    if (_knowledgeFactGeneration.IsConfigured)
+                    {
+                        await _knowledgeFactGeneration.GenerateValidateAndPersistAsync(sectionId, cancellationToken);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to refresh the Knowledge Graph after deleting explained image {IllustrationId} in section {SectionId}.", illustrationId, sectionId);
+            }
+        }
 
         return await FunctionResponseFactory.SuccessResponseAsync(request, new { }, HttpStatusCode.OK, cancellationToken);
     }

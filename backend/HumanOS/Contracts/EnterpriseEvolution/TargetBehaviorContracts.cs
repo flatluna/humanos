@@ -25,6 +25,10 @@ public sealed class TargetBehaviorResponse
 
     public string BehaviorStatement { get; set; } = null!;
 
+    /// <summary>How the actor performs this today, before the change. Only
+    /// meaningful when Occurrence is Tomorrow or Both.</summary>
+    public string? CurrentStateStatement { get; set; }
+
     public string? ExpectedOutput { get; set; }
 
     public string? StandardStatement { get; set; }
@@ -38,6 +42,36 @@ public sealed class TargetBehaviorResponse
     public short? ContributorRoleTypeId { get; set; }
 
     public string? ContributorRoleTypeCode { get; set; }
+
+    /// <summary>Today, Tomorrow, or Both.</summary>
+    public string? Occurrence { get; set; }
+
+    /// <summary>Discriminates which Role Card dimension this row represents
+    /// (DAY_TO_DAY, BEHAVIOR, MINDSET, REPORTING, PERFORMANCE_REVIEW,
+    /// COMPENSATION, LOCATION). Null for legacy/other rows.</summary>
+    public string? DimensionTypeCode { get; set; }
+
+    public string? SoundsLike { get; set; }
+
+    /// <summary>Evolve, Redeploy, or Emerge. Only meaningful when Occurrence is
+    /// Tomorrow or Both.</summary>
+    public string? TransitionType { get; set; }
+
+    /// <summary>True when a Today-only behavior does not carry forward.</summary>
+    public bool IsLeftBehind { get; set; }
+
+    public Guid? ReleaseMilestoneId { get; set; }
+
+    public string? ReleaseMilestoneName { get; set; }
+
+    public Guid? RelatedOutcomeMetricId { get; set; }
+
+    public string? RelatedOutcomeMetricName { get; set; }
+
+    /// <summary>The Studio Engram that teaches/builds this behavior.</summary>
+    public Guid? RelatedEngramSectionId { get; set; }
+
+    public string? RelatedEngramSectionTitle { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
 
@@ -62,6 +96,10 @@ public sealed class SaveTargetBehaviorRequest
 
     public string BehaviorStatement { get; set; } = null!;
 
+    /// <summary>How the actor performs this today, before the change. Only
+    /// meaningful when Occurrence is Tomorrow or Both.</summary>
+    public string? CurrentStateStatement { get; set; }
+
     public string? ExpectedOutput { get; set; }
 
     public string? StandardStatement { get; set; }
@@ -75,4 +113,65 @@ public sealed class SaveTargetBehaviorRequest
 
     /// <summary>FK to ref.ChangeRoleType. BPMN swimlane role of whoever defined this behavior.</summary>
     public short? ContributorRoleTypeId { get; set; }
+
+    /// <summary>Today, Tomorrow, or Both — see
+    /// HumanOS.EnterpriseEvolution.ChangeNarrative.Models.TargetBehaviorOccurrenceType.
+    /// Required (application layer) for the behavior to appear on the actor's Role Card.</summary>
+    public string? Occurrence { get; set; }
+
+    /// <summary>Discriminates which Role Card dimension this row represents when
+    /// created via the Roles step's 7-dimension checklist: DAY_TO_DAY, BEHAVIOR,
+    /// MINDSET, REPORTING, PERFORMANCE_REVIEW, COMPENSATION, LOCATION. Null for
+    /// legacy/other rows not tied to a specific dimension.</summary>
+    public string? DimensionTypeCode { get; set; }
+
+    /// <summary>The language/vocabulary/reasoning the person uses while performing it.</summary>
+    public string? SoundsLike { get; set; }
+
+    /// <summary>Evolve, Redeploy, or Emerge. Only meaningful when Occurrence is
+    /// Tomorrow or Both.</summary>
+    public string? TransitionType { get; set; }
+
+    /// <summary>True when a Today-only behavior does not carry forward. Only
+    /// meaningful when Occurrence = Today.</summary>
+    public bool IsLeftBehind { get; set; }
+
+    /// <summary>Which release/milestone needs this behavior.</summary>
+    public Guid? ReleaseMilestoneId { get; set; }
+
+    /// <summary>The business benefit (OutcomeMetric) this behavior supports.</summary>
+    public Guid? RelatedOutcomeMetricId { get; set; }
+
+    /// <summary>The Studio Engram that teaches/builds this behavior.</summary>
+    public Guid? RelatedEngramSectionId { get; set; }
+}
+
+/// <summary>One AI-suggested candidate Target Behavior for a single Role scope
+/// element — never saved directly; the human reviews, edits, discards, or adds
+/// it via the normal POST .../behavior endpoint.</summary>
+public sealed class TargetBehaviorCandidate
+{
+    public string BehaviorStatement { get; set; } = string.Empty;
+
+    /// <summary>How the actor performs this today, before the change, if the
+    /// agent could infer it from the impact/narrative context.</summary>
+    public string? CurrentStateStatement { get; set; }
+
+    /// <summary>cm.ChangeImpact this behavior addresses, if the agent could
+    /// confidently tie it to one of the role's accepted impacts.</summary>
+    public Guid? RelatedImpactId { get; set; }
+
+    public string? RelatedImpactStatement { get; set; }
+
+    /// <summary>Why the agent believes this is a good recurring, observable
+    /// behavior for the role (not a rationale for the underlying impact).</summary>
+    public string ReasoningStatement { get; set; } = string.Empty;
+}
+
+/// <summary>Response for POST .../scope/{changeScopeId}/analyze-behavior.</summary>
+public sealed class AnalyzeRoleBehaviorResponse
+{
+    public Guid ChangeScopeId { get; set; }
+
+    public List<TargetBehaviorCandidate> Candidates { get; set; } = [];
 }

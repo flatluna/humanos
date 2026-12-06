@@ -27,7 +27,7 @@ public sealed class ProcessDocumentFunction
     private readonly IStepBusinessRequirementsAnalyzer _businessRequirementsAnalyzer;
     private readonly IProcessWideLearningRecommendationAnalyzer _processWideAnalyzer;
     private readonly HumanOS.Agents.Studio.WebGroundingService _webGrounding;
-    private readonly HumanOS.Services.PerplexitySearchService _perplexitySearch;
+    private readonly HumanOS.Services.WebGroundingSearchService _perplexitySearch;
     private readonly HumanOS.Services.ProcessDocuments.CourseOutlineService _courseOutlineService;
     private readonly IEngramStudioClassCandidateFinder _candidateFinder;
     private readonly IEngramStudioEngramSelector _engramSelector;
@@ -50,7 +50,7 @@ public sealed class ProcessDocumentFunction
         IStepBusinessRequirementsAnalyzer businessRequirementsAnalyzer,
         IProcessWideLearningRecommendationAnalyzer processWideAnalyzer,
         HumanOS.Agents.Studio.WebGroundingService webGrounding,
-        HumanOS.Services.PerplexitySearchService perplexitySearch,
+        HumanOS.Services.WebGroundingSearchService perplexitySearch,
         HumanOS.Services.ProcessDocuments.CourseOutlineService courseOutlineService,
         IEngramStudioClassCandidateFinder candidateFinder,
         IEngramStudioEngramSelector engramSelector,
@@ -141,6 +141,9 @@ public sealed class ProcessDocumentFunction
         string? fileContentType = null;
         string? processName = query["processName"] ?? query["process_name"];
         string? processDescription = query["processDescription"] ?? query["process_description"];
+        string documentType = query["documentType"] ?? query["document_type"] ?? "BusinessProcess";
+        Guid? authorPersonId = null;
+        Guid? departmentId = null;
         var isAsync = string.Equals(query["async"], "true", StringComparison.OrdinalIgnoreCase);
 
         // 2. Parse payload based on Content-Type
@@ -163,6 +166,36 @@ public sealed class ProcessDocumentFunction
             if (multipart.Fields.TryGetValue("process_description", out var formProcDesc) || multipart.Fields.TryGetValue("processDescription", out formProcDesc))
             {
                 processDescription ??= formProcDesc;
+            }
+            if (multipart.Fields.TryGetValue("document_type", out var formDocumentType) || multipart.Fields.TryGetValue("documentType", out formDocumentType))
+            {
+                documentType = formDocumentType;
+            }
+            if (multipart.Fields.TryGetValue("author_person_id", out var formAuthorId) || multipart.Fields.TryGetValue("authorPersonId", out formAuthorId))
+            {
+                if (!string.IsNullOrWhiteSpace(formAuthorId))
+                {
+                    if (!Guid.TryParse(formAuthorId, out var parsedAuthorId))
+                    {
+                        return await FunctionResponseFactory.ErrorResponseAsync(
+                            request, HttpStatusCode.BadRequest, "InvalidAuthorId", "Invalid author_person_id format.", cancellationToken);
+                    }
+
+                    authorPersonId = parsedAuthorId;
+                }
+            }
+            if (multipart.Fields.TryGetValue("department_id", out var formDeptId) || multipart.Fields.TryGetValue("departmentId", out formDeptId))
+            {
+                if (!string.IsNullOrWhiteSpace(formDeptId))
+                {
+                    if (!Guid.TryParse(formDeptId, out var parsedDeptId))
+                    {
+                        return await FunctionResponseFactory.ErrorResponseAsync(
+                            request, HttpStatusCode.BadRequest, "InvalidDepartmentId", "Invalid department_id format.", cancellationToken);
+                    }
+
+                    departmentId = parsedDeptId;
+                }
             }
             if (multipart.Fields.TryGetValue("is_async", out var formAsync) || multipart.Fields.TryGetValue("async", out formAsync))
             {
@@ -199,6 +232,9 @@ public sealed class ProcessDocumentFunction
                 organizationId ??= jsonRequest.OrganizationId;
                 processName ??= jsonRequest.ProcessName;
                 processDescription ??= jsonRequest.ProcessDescription;
+                documentType = jsonRequest.DocumentType ?? documentType;
+                authorPersonId = jsonRequest.AuthorPersonId;
+                departmentId = jsonRequest.DepartmentId;
                 fileName = jsonRequest.FileName;
                 fileContentType = jsonRequest.ContentType ?? "application/pdf";
                 isAsync = isAsync || jsonRequest.IsAsync;
@@ -259,6 +295,19 @@ public sealed class ProcessDocumentFunction
                 "El nombre del proceso es obligatorio y debe ser único en la organización.",
                 cancellationToken);
         }
+
+        documentType = documentType.Trim();
+        if (!string.Equals(documentType, "BusinessProcess", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(documentType, "Policy", StringComparison.OrdinalIgnoreCase))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidDocumentType",
+                "document_type must be 'BusinessProcess' or 'Policy'.", cancellationToken);
+        }
+
+        documentType = string.Equals(documentType, "Policy", StringComparison.OrdinalIgnoreCase)
+            ? "Policy"
+            : "BusinessProcess";
 
         // Validate unique process name across the tenant
         if (_dbContextFactory != null)
@@ -323,7 +372,10 @@ public sealed class ProcessDocumentFunction
                 userId,
                 organizationId,
                 processName,
-                processDescription);
+                processDescription,
+                documentType,
+                authorPersonId,
+                departmentId);
 
             var asyncResponse = new ProcessDocumentUploadResponse
             {
@@ -349,6 +401,9 @@ public sealed class ProcessDocumentFunction
                 organizationId,
                 processName,
                 processDescription,
+                documentType,
+                authorPersonId,
+                departmentId,
                 cancellationToken);
 
             _orchestrator.RegisterCompleted(result.DocumentId, result);
@@ -689,11 +744,17 @@ public sealed class ProcessDocumentFunction
         if (ms.SystemsUsed.Count == 0) ms.SystemsUsed = existing.SystemsUsed;
         if (ms.Inputs.Count == 0) ms.Inputs = existing.Inputs;
         if (ms.ApplicablePolicies.Count == 0) ms.ApplicablePolicies = existing.ApplicablePolicies;
+        ms.DocumentType = existing.DocumentType;
+        ms.AuthorPersonId = existing.AuthorPersonId;
+        ms.DepartmentId = existing.DepartmentId;
+        ms.CreatedAtUtc = existing.CreatedAtUtc;
 
         // Quantify this version's change log entry (for the Step 2 "diario de cambios") from the
         // accepted step-level changes the user reviewed in the compare modal.
         var acceptedChanges = (body.Changes ?? []).Where(c => c.Accepted).ToList();
         var (linesAdded, linesRemoved) = ComputeLineDiffCounts(acceptedChanges);
+        body.MergedStructure.UploadedAtUtc = DateTime.UtcNow;
+        body.MergedStructure.UploadedBy = userId;
         body.MergedStructure.LastVersionChangeSummary = new ProcessVersionChangeSummary
         {
             FromVersion = oldVersionLabel,
@@ -863,12 +924,28 @@ public sealed class ProcessDocumentFunction
                 request, HttpStatusCode.NotFound, "DocumentNotFound", $"No process document record found for '{documentId}'.", cancellationToken);
         }
 
+        // "Regenerar curso completo desde PDF nuevo" (2026-12-03): the alternative to the Engram-by-
+        // Engram gap-restructure/process-update review flows — instead of mapping existing Engrams to
+        // what changed, this throws away the mapping entirely and builds a brand-new Studio course
+        // from scratch out of the CURRENT process structure. Costlier (reprocesses everything, not just
+        // what changed) but the only safe option when the process changed too deeply for an Engram-to-
+        // Engram diff to make sense. The previous course is left untouched in storage (nothing is
+        // deleted) — only ProcessDocument.StudioDocumentId is repointed to the new one.
+        var forceFullRegen = string.Equals(query["forceFullRegen"], "true", StringComparison.OrdinalIgnoreCase);
+
+        // Course text language (2026-12-04): previously hardcoded to "es" regardless of the source
+        // process document's actual language, silently generating Spanish text even for an
+        // English-authored process — the reviewer now picks the language explicitly in the UI
+        // before generating.
+        var requestedLanguageCode = query["languageCode"];
+        var languageCode = string.IsNullOrWhiteSpace(requestedLanguageCode) ? "es" : requestedLanguageCode!;
+
         try
         {
-            if (record.StudioDocumentId.HasValue)
+            if (record.StudioDocumentId.HasValue && !forceFullRegen)
             {
                 await _engramGenerationService.AddMissingChaptersAsync(
-                    docGuid, record.StudioDocumentId.Value, record.TenantId, structure, "es", cancellationToken, record.Version);
+                    docGuid, record.StudioDocumentId.Value, record.TenantId, structure, languageCode, cancellationToken, record.Version);
                 record.StudioCourseGeneratedFromVersion = record.Version;
                 record.UpdatedDate = DateTime.UtcNow;
                 await db.SaveChangesAsync(cancellationToken);
@@ -876,7 +953,7 @@ public sealed class ProcessDocumentFunction
             else
             {
                 var studioDocumentId = await _engramGenerationService.GenerateAsync(
-                    docGuid, record.TenantId, structure.DocumentTitle, structure, "es", cancellationToken, record.Version);
+                    docGuid, record.TenantId, structure.DocumentTitle, structure, languageCode, cancellationToken, record.Version);
                 record.StudioDocumentId = studioDocumentId;
                 record.StudioCourseGeneratedFromVersion = record.Version;
                 record.UpdatedDate = DateTime.UtcNow;
@@ -919,12 +996,49 @@ public sealed class ProcessDocumentFunction
                     currentVersion = (string?)null,
                     generatedFromVersion = (string?)null,
                     isOutdated = false,
+                    lastVersionUpdatedAtUtc = (DateTime?)null,
+                    lastVersionUpdatedBy = (string?)null,
                 },
                 cancellationToken: cancellationToken);
         }
 
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var record = await db.ProcessDocuments.FirstOrDefaultAsync(p => p.ProcessDocumentId == docGuid, cancellationToken);
+        ProcessDocumentStructure? storedStructure = null;
+        string? lastVersionUpdatedBy = null;
+        DateTime? lastVersionUpdatedAtUtc = record?.UpdatedDate;
+
+        if (record != null)
+        {
+            try
+            {
+                storedStructure = await GetStructuredDocumentWithFallbackAsync(
+                    record.TenantId.ToString("D"), documentId, cancellationToken);
+                if (storedStructure?.UploadedAtUtc.HasValue == true)
+                {
+                    lastVersionUpdatedAtUtc = storedStructure.UploadedAtUtc;
+                }
+
+                lastVersionUpdatedBy = storedStructure?.UploadedBy;
+                if (!string.IsNullOrWhiteSpace(lastVersionUpdatedBy))
+                {
+                    var updatedByPerson = await db.People.AsNoTracking()
+                        .FirstOrDefaultAsync(p => p.AzureOid == lastVersionUpdatedBy && p.TenantId == record.TenantId, cancellationToken);
+                    if (updatedByPerson?.Email != null)
+                    {
+                        var profile = await db.PersonProfiles.AsNoTracking()
+                            .FirstOrDefaultAsync(p => p.PersonId == updatedByPerson.PersonId, cancellationToken);
+                        lastVersionUpdatedBy = !string.IsNullOrWhiteSpace(profile?.DisplayName)
+                            ? profile.DisplayName
+                            : updatedByPerson.Email;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to load latest-version author metadata for process document {DocumentId}", documentId);
+            }
+        }
 
         // Courses created through Studio's own "New Structured Learning" wizard (the older flow,
         // reached via the "Generar curso"/studio-launch link) never went through
@@ -974,14 +1088,26 @@ public sealed class ProcessDocumentFunction
                     currentVersion = record?.Version,
                     generatedFromVersion = (string?)null,
                     isOutdated = false,
+                    lastVersionUpdatedAtUtc,
+                    lastVersionUpdatedBy,
                 },
                 cancellationToken: cancellationToken);
         }
 
         var totalEngrams = await db.StructuredLearningDocumentSections.AsNoTracking()
             .CountAsync(s => s.StructuredLearningDocumentId == record.StudioDocumentId.Value, cancellationToken);
+        // IsStaleAfterProcessUpdate alone isn't reliable here: the Fase 1 review flow
+        // (RunMarkProcessEngramSectionsStaleAsync) re-flags a section as stale every time the
+        // reviewer opens the "Actualizar curso" preview, even for a section whose content was
+        // ALREADY regenerated for the current process version — the flag is really "needs another
+        // look", not "content is behind". The one field that's only ever written together with
+        // clearing the stale flag (RegenerateStaleSectionsAsync / ApplyFase1SectionUpdatesAsync) is
+        // SourceProcessVersionApplied, so a section genuinely counts as stale only when its content
+        // hasn't actually been regenerated for the process's current version yet.
         var staleCount = await db.StructuredLearningDocumentSections.AsNoTracking()
-            .CountAsync(s => s.StructuredLearningDocumentId == record.StudioDocumentId.Value && s.IsStaleAfterProcessUpdate, cancellationToken);
+            .CountAsync(s => s.StructuredLearningDocumentId == record.StudioDocumentId.Value
+                && s.IsStaleAfterProcessUpdate
+                && s.SourceProcessVersionApplied != record.Version, cancellationToken);
         var pendingCount = await db.StructuredLearningDocumentSections.AsNoTracking()
             .CountAsync(s => s.StructuredLearningDocumentId == record.StudioDocumentId.Value
                 && s.PedagogyStatus != StructuredLearningPedagogyStatus.Completed, cancellationToken);
@@ -1001,6 +1127,8 @@ public sealed class ProcessDocumentFunction
                 currentVersion = record.Version,
                 generatedFromVersion = record.StudioCourseGeneratedFromVersion,
                 isOutdated,
+                lastVersionUpdatedAtUtc,
+                lastVersionUpdatedBy,
             },
             cancellationToken: cancellationToken);
     }
@@ -1821,6 +1949,11 @@ public sealed class ProcessDocumentFunction
                 "Ya hay una generación de contenido en curso para este curso. Espera a que termine antes de aplicar otra actualización.",
                 cancellationToken);
         }
+        catch (HumanOS.Services.StructuredLearningPedagogyOrchestrator.MissingKnowledgeFactsException ex)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.Conflict, "MissingKnowledgeFacts", ex.Message, cancellationToken);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Failed to apply Fase 1 Engram updates for process document {DocumentId}", documentId);
@@ -1835,6 +1968,331 @@ public sealed class ProcessDocumentFunction
             includeKnowledgeGraphEntities = result.IncludeKnowledgeGraphEntities,
             includeKnowledgeGraphConnections = result.IncludeKnowledgeGraphConnections,
         }, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Preview-only (2026-12-03): given an already-generated Gap Analysis' detected
+    /// changes (forwarded verbatim by the caller, which already has them from the Deploy step's
+    /// read-only Gap Analysis panel), asks
+    /// <see cref="HumanOS.Agents.Studio.StructuredLearningEngramGapRestructureAgent"/> to classify
+    /// every current Engram of this process' Studio course (Unchanged/Modified/Removed) and
+    /// propose brand-new Engrams for Added content with no existing match. Nothing is written to
+    /// the database by this endpoint — it only returns a proposal for human review.</summary>
+    [Function("GetProcessEngramGapRestructureProposal")]
+    public async Task<HttpResponseData> RunGetProcessEngramGapRestructureProposalAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "process-documents/{documentId}/studio-course/gap-restructure-proposal")]
+        HttpRequestData request,
+        string documentId,
+        CancellationToken cancellationToken)
+    {
+        if (_dbContextFactory == null || !Guid.TryParse(documentId, out var docGuid))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidDocumentId", "documentId must be a GUID.", cancellationToken);
+        }
+
+        GapRestructureProposalRequestBody? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<GapRestructureProposalRequestBody>(
+                request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true },
+                cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidBody", "Request body must be valid JSON.", cancellationToken);
+        }
+
+        var changes = (body?.Changes ?? [])
+            .Where(c => !string.IsNullOrWhiteSpace(c.Topic) && !string.IsNullOrWhiteSpace(c.ChangeSummary))
+            .Select(c => new HumanOS.Contracts.EnterpriseEvolution.GapAnalysisChange
+            {
+                StatusCode = HumanOS.Contracts.EnterpriseEvolution.GapAnalysisChangeStatusCode.All.Contains(
+                    c.StatusCode ?? "", StringComparer.OrdinalIgnoreCase)
+                    ? c.StatusCode!
+                    : HumanOS.Contracts.EnterpriseEvolution.GapAnalysisChangeStatusCode.Modified,
+                Topic = c.Topic!,
+                ChangeSummary = c.ChangeSummary!,
+            })
+            .ToList();
+
+        if (changes.Count == 0)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "NoChanges", "At least one Gap Analysis change is required.", cancellationToken);
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var record = await db.ProcessDocuments.FirstOrDefaultAsync(p => p.ProcessDocumentId == docGuid, cancellationToken);
+        if (record?.StudioDocumentId == null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.NotFound, "NoStudioCourse", "No Studio course has been generated for this process yet.", cancellationToken);
+        }
+
+        var languageCode = string.IsNullOrWhiteSpace(body?.LanguageCode) ? "es" : body!.LanguageCode!;
+
+        HumanOS.Agents.Studio.EngramGapRestructureResponse proposal;
+        try
+        {
+            proposal = await _engramGenerationService.BuildGapRestructureProposalAsync(
+                record.StudioDocumentId.Value, changes, languageCode, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.ServiceUnavailable, "AgentNotConfigured", ex.Message, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Failed to build Gap restructure proposal for process document {DocumentId}", documentId);
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.InternalServerError, "ProposalFailed", $"Failed to build the restructure proposal: {ex.Message}", cancellationToken);
+        }
+
+        // Cache the result (2026-12-04) — this call reads every current Engram's full text through
+        // an LLM call, so the review page loads this cache on subsequent visits instead of paying
+        // for the agent again every time it's reopened/reloaded.
+        record.GapRestructureProposalJson = JsonSerializer.Serialize(proposal);
+        record.GapRestructureProposalGapAnalysisActionItemId = Guid.TryParse(body?.GapAnalysisActionItemId, out var gid) ? gid : null;
+        record.GapRestructureProposalGeneratedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return await FunctionResponseFactory.SuccessResponseAsync(request, proposal, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Returns the cached gap-restructure proposal for this process (see
+    /// <see cref="RunGetProcessEngramGapRestructureProposalAsync"/>'s caching comment), if one was
+    /// generated for the SAME Gap Analysis action item — avoids re-running the agent (and its LLM
+    /// cost) every time the review page is opened or reloaded. Returns <c>cached: false</c> (no
+    /// error) when there is no usable cache, so the frontend can fall back to showing the "run
+    /// analysis" button (2026-12-04).</summary>
+    [Function("GetCachedProcessEngramGapRestructureProposal")]
+    public async Task<HttpResponseData> RunGetCachedProcessEngramGapRestructureProposalAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "process-documents/{documentId}/studio-course/gap-restructure-proposal")]
+        HttpRequestData request,
+        string documentId,
+        CancellationToken cancellationToken)
+    {
+        if (_dbContextFactory == null || !Guid.TryParse(documentId, out var docGuid))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidDocumentId", "documentId must be a GUID.", cancellationToken);
+        }
+
+        var query = System.Web.HttpUtility.ParseQueryString(request.Url.Query);
+        var gapAnalysisActionItemId = query["gapAnalysisActionItemId"];
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var record = await db.ProcessDocuments.AsNoTracking().FirstOrDefaultAsync(p => p.ProcessDocumentId == docGuid, cancellationToken);
+
+        var isUsable = record?.GapRestructureProposalJson != null
+            && (!Guid.TryParse(gapAnalysisActionItemId, out var requestedGid)
+                || record.GapRestructureProposalGapAnalysisActionItemId == requestedGid);
+
+        if (!isUsable)
+        {
+            return await FunctionResponseFactory.SuccessResponseAsync(request, new { cached = false }, cancellationToken: cancellationToken);
+        }
+
+        var cachedProposal = JsonSerializer.Deserialize<HumanOS.Agents.Studio.EngramGapRestructureResponse>(record!.GapRestructureProposalJson!);
+        var alreadyApplied = Guid.TryParse(gapAnalysisActionItemId, out var gid)
+            && record.GapRestructureAppliedGapAnalysisActionItemId == gid;
+        return await FunctionResponseFactory.SuccessResponseAsync(request, new
+        {
+            cached = true,
+            generatedAtUtc = record.GapRestructureProposalGeneratedAtUtc,
+            proposal = cachedProposal,
+            alreadyApplied,
+            appliedAtUtc = alreadyApplied ? record.GapRestructureAppliedAtUtc : null,
+        }, cancellationToken: cancellationToken);
+    }
+    /// logo, Knowledge Graph, Apply-Your-Knowledge) — shown to the reviewer right before applying a
+    /// gap-restructure proposal so they re-confirm the config the regenerated Engrams will use, since
+    /// Teaching/Recall/Assessment/KG are regenerated from scratch for every Modified + New Engram
+    /// (2026-12-03). Deliberately omits the legacy DeepDive fields (MaxDeepDiveCardsPerNode,
+    /// ShowDeepDiveAgentChat, EnableDeepDiveAgentVoice) — DeepDive was replaced by
+    /// ApplyYourKnowledge and must never resurface in new UI.</summary>
+    [Function("GetProcessStudioCourseConfigSummary")]
+    public async Task<HttpResponseData> RunGetProcessStudioCourseConfigSummaryAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "process-documents/{documentId}/studio-course/config-summary")]
+        HttpRequestData request,
+        string documentId,
+        CancellationToken cancellationToken)
+    {
+        if (_dbContextFactory == null || !Guid.TryParse(documentId, out var docGuid))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidDocumentId", "documentId must be a GUID.", cancellationToken);
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var record = await db.ProcessDocuments.AsNoTracking().FirstOrDefaultAsync(p => p.ProcessDocumentId == docGuid, cancellationToken);
+        if (record?.StudioDocumentId == null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.NotFound, "NoStudioCourse", "No Studio course has been generated for this process yet.", cancellationToken);
+        }
+
+        var doc = await db.StructuredLearningDocuments.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.StructuredLearningDocumentId == record.StudioDocumentId.Value, cancellationToken);
+        if (doc == null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.NotFound, "StudioCourseNotFound", "The linked Studio course no longer exists.", cancellationToken);
+        }
+
+        return await FunctionResponseFactory.SuccessResponseAsync(request, new
+        {
+            courseTitle = doc.DocumentName,
+            languageCode = doc.CourseLanguageCode,
+            includeRecallStep = doc.IncludeRecallStep,
+            recallItemsRequired = doc.RecallItemsRequired,
+            recallGenerationMode = doc.RecallGenerationMode,
+            includeAssessmentStep = doc.IncludeAssessmentStep,
+            assessmentQuestionType = doc.AssessmentQuestionType,
+            assessmentQuestionsPerRound = doc.AssessmentQuestionsPerRound,
+            assessmentGenerationMode = doc.AssessmentGenerationMode,
+            imageStyleDescription = doc.ImageStyleDescription,
+            brandLogoStoragePath = doc.BrandLogoStoragePath,
+            useScenedLecture = doc.UseScenedLecture,
+            includeKnowledgeGraphEntities = doc.IncludeKnowledgeGraphEntities,
+            includeKnowledgeGraphConnections = doc.IncludeKnowledgeGraphConnections,
+            showKnowledgeGraphToLearners = doc.ShowKnowledgeGraphToLearners,
+            maxApplyYourKnowledgeCardsPerNode = doc.MaxApplyYourKnowledgeCardsPerNode,
+            includeWorkplaceApplicationStep = doc.IncludeWorkplaceApplicationStep,
+            includeHypothesisStep = doc.IncludeHypothesisStep,
+            showQaProfessorStep = doc.ShowQaProfessorStep,
+            enableQaProfessorVoice = doc.EnableQaProfessorVoice,
+        }, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Applies the reviewer-approved subset of a gap-restructure proposal (Modified text
+    /// replaced in place, New Engrams created, Removed Engrams soft-flagged) and kicks off ONE
+    /// pedagogy regeneration run covering every touched Engram — mirrors
+    /// ApplyProcessEngramFase1Updates' request/response/error shape so the frontend can reuse the
+    /// same apply + progress-polling pattern (2026-12-03).</summary>
+    [Function("ApplyProcessEngramGapRestructure")]
+    public async Task<HttpResponseData> RunApplyProcessEngramGapRestructureAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "process-documents/{documentId}/studio-course/apply-gap-restructure")]
+        HttpRequestData request,
+        string documentId,
+        CancellationToken cancellationToken)
+    {
+        if (_dbContextFactory == null || !Guid.TryParse(documentId, out var docGuid))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidDocumentId", "documentId must be a GUID.", cancellationToken);
+        }
+
+        ApplyGapRestructureRequestBody? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<ApplyGapRestructureRequestBody>(
+                request.Body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true },
+                cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidBody", "Request body must be valid JSON.", cancellationToken);
+        }
+
+        var approvedItems = (body?.ApprovedItems ?? [])
+            .Select(i => new HumanOS.Agents.Studio.EngramGapRestructureItemDto
+            {
+                Action = i.Action ?? "",
+                SectionId = Guid.TryParse(i.SectionId, out var sid) ? sid : null,
+                ChapterTitle = i.ChapterTitle ?? "",
+                Title = i.Title ?? "",
+                ProposedText = i.ProposedText,
+            })
+            .ToList();
+
+        if (approvedItems.Count == 0)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "NoApprovedItems", "At least one approved item is required.", cancellationToken);
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var record = await db.ProcessDocuments.FirstOrDefaultAsync(p => p.ProcessDocumentId == docGuid, cancellationToken);
+        if (record?.StudioDocumentId == null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.NotFound, "NoStudioCourse", "No Studio course has been generated for this process yet.", cancellationToken);
+        }
+
+        ProcessEngramGenerationService.GapRestructureApplyResult result;
+        try
+        {
+            result = await _engramGenerationService.ApplyGapRestructureAsync(
+                record.StudioDocumentId.Value, approvedItems, cancellationToken, record.Version);
+        }
+        catch (HumanOS.Services.StructuredLearningPedagogyOrchestrator.ActiveRunConflictException ex)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.Conflict, "ActiveRunConflict", ex.Message, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Failed to apply Gap restructure for process document {DocumentId}", documentId);
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.InternalServerError, "ApplyFailed", $"Failed to apply the restructure: {ex.Message}", cancellationToken);
+        }
+
+        // Record that this exact Gap Analysis action item's proposal was applied (2026-12-04) —
+        // lets the review page detect "already applied" on a later load/reload and stop offering
+        // the "Aplicar cambios aprobados" button again for the same action item, which would
+        // otherwise re-run ApplyGapRestructureAsync and (despite its own idempotency guard for New
+        // items) needlessly redo Modified-item text/embedding replacement and a full Pedagogy run.
+        if (Guid.TryParse(body?.GapAnalysisActionItemId, out var appliedActionItemId))
+        {
+            record.GapRestructureAppliedGapAnalysisActionItemId = appliedActionItemId;
+            record.GapRestructureAppliedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return await FunctionResponseFactory.SuccessResponseAsync(request, new
+        {
+            modifiedCount = result.ModifiedCount,
+            newCount = result.NewCount,
+            removedCount = result.RemovedCount,
+            pedagogyRunId = result.PedagogyRunId,
+            includeKnowledgeGraphEntities = result.IncludeKnowledgeGraphEntities,
+            includeKnowledgeGraphConnections = result.IncludeKnowledgeGraphConnections,
+        }, cancellationToken: cancellationToken);
+    }
+
+    private sealed class ApplyGapRestructureRequestBody
+    {
+        public List<ApplyGapRestructureItem>? ApprovedItems { get; set; }
+        public string? GapAnalysisActionItemId { get; set; }
+    }
+
+    private sealed class ApplyGapRestructureItem
+    {
+        public string? Action { get; set; }
+        public string? SectionId { get; set; }
+        public string? ChapterTitle { get; set; }
+        public string? Title { get; set; }
+        public string? ProposedText { get; set; }
+    }
+
+    private sealed class GapRestructureProposalRequestBody
+    {
+        public List<GapRestructureChangeItem>? Changes { get; set; }
+        public string? LanguageCode { get; set; }
+        public string? GapAnalysisActionItemId { get; set; }
+    }
+
+    private sealed class GapRestructureChangeItem
+    {
+        public string? StatusCode { get; set; }
+        public string? Topic { get; set; }
+        public string? ChangeSummary { get; set; }
     }
 
     private sealed class ApplyFase1UpdatesRequestBody
@@ -2027,7 +2485,11 @@ public sealed class ProcessDocumentFunction
                     Version = p.Version,
                     Status = p.Status,
                     Description = p.Description,
+                    DocumentType = p.DocumentType,
+                    AuthorPersonId = p.AuthorPersonId,
+                    CreatedByPersonId = p.CreatedByPersonId,
                     OwnerPersonId = p.OwnerPersonId,
+                    DepartmentId = p.DepartmentId,
                     TotalStepsCount = p.TotalStepsCount,
                     UniqueSkillsCount = p.UniqueSkillsCount,
                     CreatedDate = p.CreatedDate,
@@ -2225,6 +2687,10 @@ public sealed class ProcessDocumentFunction
                 // showing "Not specified in the document" on Step 2 even when the blob had real data.
                 ExecutiveSummary = storageDoc?.ExecutiveSummary ?? string.Empty,
                 Purpose = storageDoc?.Purpose ?? string.Empty,
+                DocumentType = record.DocumentType,
+                AuthorPersonId = record.AuthorPersonId,
+                DepartmentId = record.DepartmentId,
+                CreatedAtUtc = record.CreatedDate,
                 ProcessOwner = storageDoc?.ProcessOwner ?? string.Empty,
                 Trigger = storageDoc?.Trigger ?? string.Empty,
                 Scope = storageDoc?.Scope ?? string.Empty,
@@ -2387,6 +2853,9 @@ public sealed class ProcessDocumentFunction
                 departmentId = record.DepartmentId,
                 jobRoleId = record.JobRoleId,
                 ownerPersonId = record.OwnerPersonId,
+                documentType = record.DocumentType,
+                authorPersonId = record.AuthorPersonId,
+                createdByPersonId = record.CreatedByPersonId,
                 status = record.Status,
                 totalStepsCount = record.TotalStepsCount,
                 uniqueSkillsCount = record.UniqueSkillsCount,
@@ -2467,6 +2936,7 @@ public sealed class ProcessDocumentFunction
                 enrichedResponse.Headers.Add("Content-Type", "application/pdf");
                 var enrichedDispositionName = string.IsNullOrWhiteSpace(record.EnrichedPdfFileName) ? "enriched.pdf" : record.EnrichedPdfFileName;
                 enrichedResponse.Headers.Add("Content-Disposition", $"inline; filename=\"{enrichedDispositionName}\"");
+                enrichedResponse.Headers.Add("Access-Control-Expose-Headers", "Content-Disposition");
                 await enrichedStream.CopyToAsync(enrichedResponse.Body, cancellationToken);
                 return enrichedResponse;
             }
@@ -2486,6 +2956,7 @@ public sealed class ProcessDocumentFunction
             response.Headers.Add("Content-Type", "application/pdf");
             var dispositionName = string.IsNullOrWhiteSpace(structuredResult.SourceFile.FileName) ? "original.pdf" : structuredResult.SourceFile.FileName;
             response.Headers.Add("Content-Disposition", $"inline; filename=\"{dispositionName}\"");
+            response.Headers.Add("Access-Control-Expose-Headers", "Content-Disposition");
             await stream.CopyToAsync(response.Body, cancellationToken);
             return response;
         }
@@ -2972,6 +3443,139 @@ public sealed class ProcessDocumentFunction
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to set owner for process document {DocumentId}", documentId);
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.InternalServerError, "UpdateFailure", ex.Message, cancellationToken);
+        }
+    }
+
+    /// <summary>Corrects a process document's Document Type / Author / Department after upload —
+    /// e.g. legacy records saved before these fields existed, or a value picked wrong on upload.
+    /// Same lightweight inline-edit pattern as <see cref="RunSetProcessDocumentOwnerAsync"/>.</summary>
+    [Function("SetProcessDocumentMetadata")]
+    public async Task<HttpResponseData> RunSetProcessDocumentMetadataAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "process-documents/{documentId}/metadata")]
+        HttpRequestData request,
+        string documentId,
+        CancellationToken cancellationToken)
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(request.Url.Query);
+        string? userId = ResolveUserId(request, query);
+        string? organizationId = ResolveOrganizationId(request, query);
+
+        if (_dbContextFactory == null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.ServiceUnavailable, "DbUnavailable", "Database context factory is not configured.", cancellationToken);
+        }
+
+        if (!Guid.TryParse(documentId, out var procGuid))
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidId", "Invalid document ID format.", cancellationToken);
+        }
+
+        SetProcessDocumentMetadataRequest? metadataReq = null;
+        try
+        {
+            using var reader = new StreamReader(request.Body);
+            var bodyText = await reader.ReadToEndAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(bodyText))
+            {
+                metadataReq = JsonSerializer.Deserialize<SetProcessDocumentMetadataRequest>(bodyText, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to parse SetProcessDocumentMetadataRequest body");
+        }
+
+        if (metadataReq == null)
+        {
+            return await FunctionResponseFactory.ErrorResponseAsync(
+                request, HttpStatusCode.BadRequest, "InvalidBody", "Request body is required.", cancellationToken);
+        }
+
+        try
+        {
+            await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var tenantGuid = await ResolveTenantGuidAsync(organizationId, userId, db, cancellationToken);
+            if (!tenantGuid.HasValue)
+            {
+                return await FunctionResponseFactory.ErrorResponseAsync(
+                    request, HttpStatusCode.Unauthorized, "TenantNotFound", "Could not resolve tenant.", cancellationToken);
+            }
+
+            var record = await db.ProcessDocuments
+                .FirstOrDefaultAsync(p => p.ProcessDocumentId == procGuid && p.TenantId == tenantGuid.Value, cancellationToken);
+
+            if (record == null)
+            {
+                return await FunctionResponseFactory.ErrorResponseAsync(
+                    request, HttpStatusCode.NotFound, "NotFound", $"Process document with ID '{documentId}' was not found.", cancellationToken);
+            }
+
+            if (!string.IsNullOrWhiteSpace(metadataReq.DocumentType))
+            {
+                if (metadataReq.DocumentType != "BusinessProcess" && metadataReq.DocumentType != "Policy")
+                {
+                    return await FunctionResponseFactory.ErrorResponseAsync(
+                        request, HttpStatusCode.BadRequest, "InvalidDocumentType", "documentType must be 'BusinessProcess' or 'Policy'.", cancellationToken);
+                }
+                record.DocumentType = metadataReq.DocumentType;
+            }
+
+            if (metadataReq.ClearAuthor)
+            {
+                record.AuthorPersonId = null;
+            }
+            else if (!string.IsNullOrWhiteSpace(metadataReq.AuthorPersonId))
+            {
+                if (!Guid.TryParse(metadataReq.AuthorPersonId, out var parsedAuthorId))
+                {
+                    return await FunctionResponseFactory.ErrorResponseAsync(
+                        request, HttpStatusCode.BadRequest, "InvalidAuthorId", "Invalid authorPersonId format.", cancellationToken);
+                }
+                record.AuthorPersonId = parsedAuthorId;
+            }
+
+            if (metadataReq.ClearDepartment)
+            {
+                record.DepartmentId = null;
+            }
+            else if (!string.IsNullOrWhiteSpace(metadataReq.DepartmentId))
+            {
+                if (!Guid.TryParse(metadataReq.DepartmentId, out var parsedDepartmentId))
+                {
+                    return await FunctionResponseFactory.ErrorResponseAsync(
+                        request, HttpStatusCode.BadRequest, "InvalidDepartmentId", "Invalid departmentId format.", cancellationToken);
+                }
+                var departmentExists = await db.Departments
+                    .AnyAsync(d => d.DepartmentId == parsedDepartmentId && d.TenantId == tenantGuid.Value, cancellationToken);
+                if (!departmentExists)
+                {
+                    return await FunctionResponseFactory.ErrorResponseAsync(
+                        request, HttpStatusCode.BadRequest, "InvalidDepartmentId", "Department does not belong to this tenant.", cancellationToken);
+                }
+                record.DepartmentId = parsedDepartmentId;
+            }
+
+            record.UpdatedDate = DateTime.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
+
+            return await FunctionResponseFactory.SuccessResponseAsync(
+                request,
+                new
+                {
+                    processDocumentId = record.ProcessDocumentId,
+                    documentType = record.DocumentType,
+                    authorPersonId = record.AuthorPersonId,
+                    departmentId = record.DepartmentId,
+                },
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set metadata for process document {DocumentId}", documentId);
             return await FunctionResponseFactory.ErrorResponseAsync(
                 request, HttpStatusCode.InternalServerError, "UpdateFailure", ex.Message, cancellationToken);
         }
@@ -3815,7 +4419,7 @@ public sealed class ProcessDocumentFunction
 
     /// <summary>
     /// Runs ONE real internet search targeted at a single skill gap (e.g. the exact Salesforce module named
-    /// in the process), preferring PerplexitySearchService and falling back to WebGroundingService.
+    /// in the process), preferring WebGroundingSearchService and falling back to WebGroundingService.
     /// Returns the raw findings text (answer + citations), or null if no results/search unavailable.
     /// </summary>
     private async Task<string?> SearchCoursesForSkillAsync(
@@ -5219,6 +5823,52 @@ public sealed class ProcessDocumentFunction
                     cancellationToken);
             }
 
+            Guid.TryParse(userId, out var requestedPersonId);
+            var actingPersonId = await db.People
+                .AsNoTracking()
+                .Where(p => p.TenantId == tenantId
+                    && (p.AzureOid == userId || (requestedPersonId != Guid.Empty && p.PersonId == requestedPersonId)))
+                .Select(p => (Guid?)p.PersonId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var authorPersonId = document.AuthorPersonId;
+            if (authorPersonId.HasValue)
+            {
+                var authorExists = await db.People.AnyAsync(
+                    p => p.PersonId == authorPersonId.Value && p.TenantId == tenantId && p.IsActive,
+                    cancellationToken);
+                if (!authorExists)
+                {
+                    return await FunctionResponseFactory.ErrorResponseAsync(
+                        request, HttpStatusCode.BadRequest, "InvalidAuthor",
+                        "The selected author does not belong to this organization or is inactive.",
+                        cancellationToken);
+                }
+            }
+
+            var normalizedDocumentType = string.Equals(document.DocumentType, "Policy", StringComparison.OrdinalIgnoreCase)
+                ? "Policy"
+                : "BusinessProcess";
+            document.DocumentType = normalizedDocumentType;
+            document.AuthorPersonId = authorPersonId;
+            document.CreatedAtUtc ??= DateTime.UtcNow;
+
+            var departmentId = document.DepartmentId ?? saveReq?.DepartmentId;
+            if (departmentId.HasValue)
+            {
+                var departmentExists = await db.Departments.AnyAsync(
+                    d => d.DepartmentId == departmentId.Value && d.TenantId == tenantId,
+                    cancellationToken);
+                if (!departmentExists)
+                {
+                    return await FunctionResponseFactory.ErrorResponseAsync(
+                        request, HttpStatusCode.BadRequest, "InvalidDepartmentId",
+                        "The selected department does not belong to this organization.",
+                        cancellationToken);
+                }
+            }
+            document.DepartmentId = departmentId;
+
             // Execute all mutations inside execution strategy to support SqlServerRetryingExecutionStrategy
             var strategy = db.Database.CreateExecutionStrategy();
             SaveProcessAnalysisResponse? resp = null;
@@ -5243,7 +5893,8 @@ public sealed class ProcessDocumentFunction
                     {
                         ProcessDocumentId = procGuid,
                         TenantId = tenantId,
-                        CreatedDate = DateTime.UtcNow,
+                        CreatedDate = document.CreatedAtUtc.Value.ToUniversalTime(),
+                        CreatedByPersonId = actingPersonId,
                     };
                     db.ProcessDocuments.Add(record);
                 }
@@ -5259,9 +5910,12 @@ public sealed class ProcessDocumentFunction
                 }
 
                 record.Title = resolvedTitle;
+                record.DocumentType = normalizedDocumentType;
+                record.AuthorPersonId = authorPersonId;
+                record.CreatedByPersonId ??= actingPersonId;
                 record.Code = saveReq?.Code ?? record.Code;
                 record.Description = saveReq?.Description ?? record.Description;
-                record.DepartmentId = saveReq?.DepartmentId ?? record.DepartmentId;
+                record.DepartmentId = departmentId ?? record.DepartmentId;
                 record.JobRoleId = saveReq?.JobRoleId ?? record.JobRoleId;
                 record.AppliesToAllDepartments = saveReq?.AppliesToAllDepartments ?? document.AppliesToAllDepartments;
                 record.StorageContainer = tenantId.ToString("D").ToLowerInvariant();
@@ -5851,7 +6505,12 @@ public sealed class ProcessDocumentFunction
                 CreatedDate = DateTime.UtcNow,
             };
 
-            skill.Category = "department-processes";
+            // A Policy document goes into its own "policies" catalog tab instead of
+            // "department-processes", so HR doesn't have to sift through operational
+            // workflows to find company policies (2026-11-18).
+            skill.Category = string.Equals(record.DocumentType, "Policy", StringComparison.OrdinalIgnoreCase)
+                ? "policies"
+                : "department-processes";
             skill.Name = record.Title;
             skill.Description = record.Description;
             skill.AssignmentScope = "DEPARTMENT_ESSENTIAL";

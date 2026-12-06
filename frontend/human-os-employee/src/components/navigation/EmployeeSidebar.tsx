@@ -1,4 +1,4 @@
-import { GraduationCap, Home, Brain, TrendingUp, UserCircle, Target, BookCheck, Bot, Network, Trophy, FlaskConical, BrainCircuit, IdCard, Map, Sparkles, GitMerge } from 'lucide-react';
+import { GraduationCap, Home, Brain, TrendingUp, UserCircle, Target, BookCheck, Bot, Network, Trophy, FlaskConical, BrainCircuit, IdCard, Map, Sparkles, GitMerge, Video, MessagesSquare } from 'lucide-react';
 import { NavLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { clsx } from 'clsx';
@@ -15,8 +15,10 @@ export function EmployeeSidebar() {
     // "Tec Contigo" only for the academic (Tec de Monterrey) tenant — every
     // other tenant gets the generic "Hoy"/"Today" label instead.
     today: user?.isAcademicTenant ? t('nav.today') : t('nav.todayGeneric', { defaultValue: 'Hoy' }),
+    roleCommunications: isEn ? 'My Work Evolution' : 'Mi evolución laboral',
     objectives: t('nav.objectives'),
     availableCourses: t('nav.availableCourses', { defaultValue: 'Cursos Disponibles' }),
+    videoCourses: t('nav.videoCourses', { defaultValue: isEn ? 'Courses from Video' : 'Cursos desde Video' }),
     programs: t('nav.programs', { defaultValue: 'Programas' }),
     learningLabs: t('nav.learningLabs', { defaultValue: 'Learning Labs' }),
     programEntities: t('nav.programEntities', { defaultValue: 'Entidades del Programa' }),
@@ -41,6 +43,7 @@ export function EmployeeSidebar() {
 
   const navLinks = [
     { to: '/', end: true, icon: Home, label: labels.today, iconColor: 'text-emerald-500 dark:text-emerald-400' },
+    { to: '/role-communications', end: false, icon: MessagesSquare, label: labels.roleCommunications, iconColor: 'text-indigo-500 dark:text-indigo-400' },
     { to: '/insight-persona', end: false, icon: IdCard, label: labels.insightPersona, iconColor: 'text-indigo-500 dark:text-indigo-400' },
     { to: '/mi-ruta-aprendizaje', end: false, icon: Map, label: labels.miRutaAprendizaje, iconColor: 'text-emerald-600 dark:text-emerald-400' },
     { to: '/recomendaciones', end: false, icon: Sparkles, label: labels.recomendaciones, iconColor: 'text-fuchsia-500 dark:text-fuchsia-400' },
@@ -50,6 +53,7 @@ export function EmployeeSidebar() {
     { to: '/cross-course-entities', end: false, icon: GitMerge, label: labels.crossCourseEntities, iconColor: 'text-sky-500 dark:text-sky-400' },
     { to: '/program-agents', end: false, icon: Bot, label: labels.programAgents, iconColor: 'text-violet-500 dark:text-violet-400' },
     { to: '/available-courses', end: false, icon: BookCheck, label: labels.availableCourses, iconColor: 'text-emerald-500 dark:text-emerald-400' },
+    { to: '/available-courses?videoOnly=1', end: false, icon: Video, label: labels.videoCourses, iconColor: 'text-rose-500 dark:text-rose-400' },
     { to: '/ai-agents', end: false, icon: Bot, label: labels.aiAgents, iconColor: 'text-cyan-500 dark:text-cyan-400' },
     { to: '/objectives', end: false, icon: Target, label: labels.objectives, iconColor: 'text-rose-500 dark:text-rose-400' },
     { to: '/cqi-workspace', end: false, icon: BrainCircuit, label: labels.cqiWorkspace, iconColor: 'text-violet-500 dark:text-violet-400' },

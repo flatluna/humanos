@@ -3,6 +3,7 @@ using Azure.Identity;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.Configuration;
 using OpenAI.Chat;
+using SharpToken;
 
 namespace HumanOS.Agents.Studio;
 
@@ -22,6 +23,8 @@ namespace HumanOS.Agents.Studio;
 /// </summary>
 public sealed class StructuredLearningQaProfessorAgent
 {
+    private static readonly GptEncoding TextTokenEncoding = GptEncoding.GetEncoding("o200k_base");
+
     private const string Instructions = """
         You are a distinguished University Professor holding a text-based Q&A session with a student
         right after a lecture they just studied. You are given, in the user message, the LESSON CONTENT
@@ -76,14 +79,23 @@ public sealed class StructuredLearningQaProfessorAgent
         }
 
         var response = await _agent.RunAsync(prompt, cancellationToken: cancellationToken);
+        var text = response.Text?.Trim() ?? string.Empty;
+        var outputTokens = (int)(response.Usage?.OutputTokenCount ?? 0);
+        var responseTextTokens = CountTextTokens(text);
         return new StructuredLearningQaProfessorAnswer
         {
-            Text = response.Text?.Trim() ?? string.Empty,
+            Text = text,
             ModelName = _deploymentName,
             InputTokens = (int)(response.Usage?.InputTokenCount ?? 0),
-            OutputTokens = (int)(response.Usage?.OutputTokenCount ?? 0),
+            CachedInputTokens = (int)(response.Usage?.CachedInputTokenCount ?? 0),
+            OutputTokens = outputTokens,
+            ReasoningOutputTokens = Math.Max(0, outputTokens - responseTextTokens),
+            ResponseTextTokens = responseTextTokens,
         };
     }
+
+    public static int CountTextTokens(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? 0 : TextTokenEncoding.Encode(text).Count;
 }
 
 /// <summary>Text answer + real token usage for one Q&amp;A turn — see
@@ -96,5 +108,11 @@ public sealed class StructuredLearningQaProfessorAnswer
 
     public int InputTokens { get; set; }
 
+    public int CachedInputTokens { get; set; }
+
     public int OutputTokens { get; set; }
+
+    public int ReasoningOutputTokens { get; set; }
+
+    public int ResponseTextTokens { get; set; }
 }

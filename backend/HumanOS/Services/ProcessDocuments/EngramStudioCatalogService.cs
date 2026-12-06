@@ -254,6 +254,7 @@ public sealed class EngramStudioCatalogService : IEngramStudioCatalogService
                         "soft-skills" => "Soft Skills",
                         "department-processes" => "Department Processes",
                         "hr-processes" => "HR Processes",
+                        "policies" => "Policies",
                         _ => "Job Skills"
                     },
                     ClassId = skillIdStr,

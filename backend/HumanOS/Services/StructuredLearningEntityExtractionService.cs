@@ -101,8 +101,14 @@ public sealed class StructuredLearningEntityExtractionService
     /// <summary>Extracts and persists entities for ONE section. Safe to
     /// call repeatedly (idempotent) — returns the number of NEW entity-to-
     /// section links created (0 if everything already existed or the
-    /// section had no extractable entities).</summary>
-    public async Task<int> ExtractForSectionAsync(Guid sectionId, CancellationToken cancellationToken)
+    /// section had no extractable entities).
+    /// <paramref name="additionalContext"/> (2026-11-28) — optional extra
+    /// text to feed the extractor ALONGSIDE the section's source text,
+    /// WITHOUT ever writing it into <see cref="StructuredLearningDocumentSection.Text"/>.
+    /// Used so an attached visual aid's "Explain with AI" text can enrich
+    /// the Knowledge Graph for this Engram even though it was never part of
+    /// the original source document.</summary>
+    public async Task<int> ExtractForSectionAsync(Guid sectionId, CancellationToken cancellationToken, string? additionalContext = null)
     {
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -176,6 +182,13 @@ public sealed class StructuredLearningEntityExtractionService
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var cleanedText = CleanSectionText(section.Text);
+        if (!string.IsNullOrWhiteSpace(additionalContext))
+        {
+            // Clearly labeled so the extractor can still attribute findings to the real
+            // source text vs. an AI-generated description of an attached visual aid —
+            // section.Text itself is never mutated by this.
+            cleanedText = $"{cleanedText}\n\n[AI explanation of an attached visual aid]\n{additionalContext.Trim()}";
+        }
         var extractionResult = await _extractionAgent.ExtractAsync(
             section.SubchapterTitle, cleanedText, existingClasses.Select(c => c.DisplayLabel).ToList(), masterCandidates, cancellationToken);
         stopwatch.Stop();
@@ -215,7 +228,8 @@ public sealed class StructuredLearningEntityExtractionService
         {
             try
             {
-                return await PersistEntitiesAsync(sectionId, section.TenantId, subjectId, topicId, section.Text, extraction.Entities, masterIdMap, cancellationToken);
+                var earlyIds = await PersistEntitiesAsync(sectionId, section.TenantId, subjectId, topicId, section.Text, extraction.Entities, masterIdMap, removeStaleLinks: true, cancellationToken);
+                return earlyIds.Count;
             }
             catch (DbUpdateException) when (attempt < maxAttempts)
             {
@@ -223,26 +237,197 @@ public sealed class StructuredLearningEntityExtractionService
             }
         }
 
-        return await PersistEntitiesAsync(sectionId, section.TenantId, subjectId, topicId, section.Text, extraction.Entities, masterIdMap, cancellationToken);
+        return (await PersistEntitiesAsync(sectionId, section.TenantId, subjectId, topicId, section.Text, extraction.Entities, masterIdMap, removeStaleLinks: true, cancellationToken)).Count;
     }
 
-    private async Task<int> PersistEntitiesAsync(
+    /// <summary>Genuinely incremental counterpart to <see cref="ExtractForSectionAsync"/>
+    /// for the "Explain with AI" visual-aid flow (2026-11-28 fix) ONLY — never called by
+    /// the from-scratch Engram generation pipeline or the manual "Regenerate Graph and
+    /// Knowledge Facts" button (which doesn't touch entities at all). Scopes extraction to
+    /// JUST this one image's own explanation text (never the whole section's combined
+    /// text), and ADDS the resulting entity links without removing any existing ones —
+    /// unlike <see cref="ExtractForSectionAsync"/>, which always full-replaces every
+    /// entity link for the section and can silently drop entities that came from
+    /// previously-explained images when the LLM's re-extraction over a larger combined
+    /// context doesn't re-mention every one of them.</summary>
+    public async Task<int> ExtractIncrementalForSectionAsync(Guid sectionId, string additionalContext, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(additionalContext))
+        {
+            return 0;
+        }
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var section = await dbContext.StructuredLearningDocumentSections
+            .FirstOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == sectionId, cancellationToken)
+            ?? throw new InvalidOperationException($"No se encontró la sección '{sectionId}'.");
+
+        var document = await dbContext.StructuredLearningDocuments
+            .Where(d => d.StructuredLearningDocumentId == section.StructuredLearningDocumentId)
+            .Select(d => new { d.SubjectId, d.TopicId })
+            .FirstOrDefaultAsync(cancellationToken);
+        var subjectId = document?.SubjectId;
+        var topicId = document?.TopicId;
+
+        var existingClasses = subjectId is Guid domainId
+            ? await _entityClassService.GetForDomainAsync(section.TenantId, domainId, cancellationToken)
+            : [];
+
+        // Master registry candidates must still include entities ALREADY linked to this
+        // section (not just other Engrams) so the LLM can resolve against them instead of
+        // creating near-duplicates (e.g. "Red neuronal" vs "Red neuronal artificial").
+        const int semanticCandidateCount = 40;
+        const int fallbackCandidateCount = 20;
+        var masterEntities = new List<(Guid Id, string Name, List<string> Aliases)>();
+        var alreadyLinkedEntities = await dbContext.StructuredLearningEntitySections
+            .Where(l => l.StructuredLearningDocumentSectionId == sectionId)
+            .Select(l => new { l.Entity.StructuredLearningEntityId, l.Entity.Name, l.Entity.Aliases })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        masterEntities.AddRange(alreadyLinkedEntities.Select(e => (e.StructuredLearningEntityId, e.Name, e.Aliases)));
+
+        if (subjectId is Guid subject)
+        {
+            var seenIds = masterEntities.Select(e => e.Id).ToHashSet();
+            var semanticMatches = await dbContext.StructuredLearningEntities
+                .Where(e => e.TenantId == section.TenantId && e.SubjectId == subject && e.Embedding != null && !seenIds.Contains(e.StructuredLearningEntityId))
+                .OrderBy(e => EF.Functions.VectorDistance("cosine", e.Embedding!.Value, section.Embedding))
+                .Take(semanticCandidateCount)
+                .Select(e => new { e.StructuredLearningEntityId, e.Name, e.Aliases, e.EntityType, e.TopicId })
+                .ToListAsync(cancellationToken);
+            masterEntities.AddRange(semanticMatches
+                .Where(e => IsCandidateInScope(e.EntityType, e.TopicId, topicId))
+                .Select(e => (e.StructuredLearningEntityId, e.Name, e.Aliases)));
+
+            seenIds = masterEntities.Select(e => e.Id).ToHashSet();
+            var noEmbeddingFallback = await dbContext.StructuredLearningEntities
+                .Where(e => e.TenantId == section.TenantId && e.SubjectId == subject && e.Embedding == null && !seenIds.Contains(e.StructuredLearningEntityId))
+                .OrderByDescending(e => e.CreatedDate)
+                .Take(fallbackCandidateCount)
+                .Select(e => new { e.StructuredLearningEntityId, e.Name, e.Aliases, e.EntityType, e.TopicId })
+                .ToListAsync(cancellationToken);
+            masterEntities.AddRange(noEmbeddingFallback
+                .Where(e => IsCandidateInScope(e.EntityType, e.TopicId, topicId))
+                .Select(e => (e.StructuredLearningEntityId, e.Name, e.Aliases)));
+        }
+
+        var masterIdMap = new Dictionary<string, Guid>();
+        var masterCandidates = new List<(string Id, string Name, IReadOnlyList<string> Aliases)>();
+        for (var i = 0; i < masterEntities.Count; i++)
+        {
+            var candidateId = $"m{i}";
+            masterIdMap[candidateId] = masterEntities[i].Id;
+            masterCandidates.Add((candidateId, masterEntities[i].Name, masterEntities[i].Aliases));
+        }
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        // Scoped to JUST this image's own text (never section.Text, never other images'
+        // explanations) — that's what makes this call genuinely incremental.
+        var scopedText = $"[AI explanation of an attached visual aid]\n{additionalContext.Trim()}";
+        var extractionResult = await _extractionAgent.ExtractAsync(
+            section.SubchapterTitle, scopedText, existingClasses.Select(c => c.DisplayLabel).ToList(), masterCandidates, cancellationToken);
+        stopwatch.Stop();
+
+        try
+        {
+            await _usageService.RecordAsync(
+                section.StructuredLearningDocumentId, sectionId, "KnowledgeGraph", "StructuredLearningEntityExtractionAgent",
+                extractionResult.ModelName, extractionResult.InputTokens, extractionResult.OutputTokens,
+                extractionResult.CachedInputTokens, stopwatch.ElapsedMilliseconds, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Usage logging must never break the actual extraction it measures.
+        }
+
+        var extraction = extractionResult.Response;
+        extraction.Entities = MergeEquivalentExtractions(extraction.Entities);
+        if (extraction.Entities.Count == 0)
+        {
+            return 0;
+        }
+
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            try
+            {
+                var addedIds = await PersistEntitiesAsync(sectionId, section.TenantId, subjectId, topicId, scopedText, extraction.Entities, masterIdMap, removeStaleLinks: false, cancellationToken);
+                return addedIds.Count;
+            }
+            catch (DbUpdateException) when (attempt < maxAttempts)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt), cancellationToken);
+            }
+        }
+
+        return (await PersistEntitiesAsync(sectionId, section.TenantId, subjectId, topicId, scopedText, extraction.Entities, masterIdMap, removeStaleLinks: false, cancellationToken)).Count;
+    }
+
+    /// <summary>Incremental-scope helper for the "Explain with AI" visual-aid
+    /// flow (2026-11-28) ONLY — never called by the from-scratch Engram
+    /// generation pipeline. Finds which of the entities already linked to
+    /// this section are actually mentioned (by canonical name or alias) in
+    /// <paramref name="additionalContext"/> (the attached image's AI
+    /// explanation text), so a caller can scope a follow-up connection
+    /// extraction to just those "new to this image" entities instead of the
+    /// whole section's Knowledge Graph. Read-only — does not re-extract or
+    /// persist anything; call <see cref="ExtractForSectionAsync"/> first.</summary>
+    public async Task<IReadOnlyList<Guid>> FindEntitiesMentionedInTextAsync(Guid sectionId, string text, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var linkedEntities = await dbContext.StructuredLearningEntitySections
+            .Where(l => l.StructuredLearningDocumentSectionId == sectionId)
+            .Select(l => new { l.StructuredLearningEntityId, l.Entity.Name, l.Entity.Aliases })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var matches = new List<Guid>();
+        foreach (var entity in linkedEntities)
+        {
+            var namesToCheck = new List<string> { entity.Name };
+            if (entity.Aliases is { Count: > 0 })
+            {
+                namesToCheck.AddRange(entity.Aliases);
+            }
+            if (namesToCheck.Any(name => !string.IsNullOrWhiteSpace(name) && text.Contains(name, StringComparison.OrdinalIgnoreCase)))
+            {
+                matches.Add(entity.StructuredLearningEntityId);
+            }
+        }
+
+        return matches;
+    }
+
+    private async Task<List<Guid>> PersistEntitiesAsync(
         Guid sectionId, Guid tenantId, Guid? subjectId, Guid? topicId, string sectionText,
-        List<ExtractedEntityDto> entities, Dictionary<string, Guid> masterIdMap, CancellationToken cancellationToken)
+        List<ExtractedEntityDto> entities, Dictionary<string, Guid> masterIdMap, bool removeStaleLinks, CancellationToken cancellationToken)
     {
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        // Full replace (2026-09-26, mirrors StructuredLearningConnectionExtractionService's own
-        // "REPLACES" behavior): a re-run of this method almost always means the section's Text
-        // just changed (edit/review flow) — stale links pointing at sentences that no longer
-        // exist in the section must be cleared first, or old and new entity mentions would pile
-        // up together forever. This only removes the LINK to this section, never the shared
-        // master Entity row itself (still used by other sections).
-        var staleLinks = await dbContext.StructuredLearningEntitySections
-            .Where(l => l.StructuredLearningDocumentSectionId == sectionId)
-            .ToListAsync(cancellationToken);
-        dbContext.StructuredLearningEntitySections.RemoveRange(staleLinks);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (removeStaleLinks)
+        {
+            // Full replace (2026-09-26, mirrors StructuredLearningConnectionExtractionService's own
+            // "REPLACES" behavior): a re-run of this method almost always means the section's Text
+            // just changed (edit/review flow) — stale links pointing at sentences that no longer
+            // exist in the section must be cleared first, or old and new entity mentions would pile
+            // up together forever. This only removes the LINK to this section, never the shared
+            // master Entity row itself (still used by other sections).
+            var staleLinks = await dbContext.StructuredLearningEntitySections
+                .Where(l => l.StructuredLearningDocumentSectionId == sectionId)
+                .ToListAsync(cancellationToken);
+            dbContext.StructuredLearningEntitySections.RemoveRange(staleLinks);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        // removeStaleLinks == false (2026-11-28, ExtractIncrementalForSectionAsync): existing
+        // links are left untouched — the "alreadyLinked" AnyAsync check further down already
+        // skips re-adding a link that's already there, so this is purely additive.
 
         // Tracks entity ids already added to THIS batch (2026-08-26 fix) —
         // the DB-only AnyAsync check below can't see rows added earlier in
@@ -252,7 +437,7 @@ public sealed class StructuredLearningEntityExtractionService
         // (EntityId, SectionId) together at SaveChangesAsync.
         var linkedEntityIdsInBatch = new HashSet<Guid>();
 
-        var linksCreated = 0;
+        var newlyLinkedEntityIds = new List<Guid>();
         foreach (var extracted in entities)
         {
             if (string.IsNullOrWhiteSpace(extracted.CanonicalName) || string.IsNullOrWhiteSpace(extracted.SourceText) ||
@@ -293,11 +478,11 @@ public sealed class StructuredLearningEntityExtractionService
                 MatchReason = matchReason,
                 CreatedDate = DateTime.UtcNow
             });
-            linksCreated++;
+            newlyLinkedEntityIds.Add(entity.StructuredLearningEntityId);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        return linksCreated;
+        return newlyLinkedEntityIds;
     }
 
     /// <summary>Resolves ONE extracted entity against the master registry

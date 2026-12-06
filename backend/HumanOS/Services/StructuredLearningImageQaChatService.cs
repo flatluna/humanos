@@ -106,7 +106,9 @@ public sealed class StructuredLearningImageQaChatService
             answer.InputTokens,
             answer.OutputTokens,
             cancellationToken,
-            stepType: "ImageQa");
+            stepType: "ImageQa",
+            questionText: message,
+            responseText: answer.Text);
 
         return answer.Text;
     }

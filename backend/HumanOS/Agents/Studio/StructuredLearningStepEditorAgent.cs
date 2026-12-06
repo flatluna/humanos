@@ -52,6 +52,16 @@ public sealed class StructuredLearningStepEditorAgent
         - Honor the reviewer's instruction as literally and completely as
           possible while staying true to the step's own pedagogical purpose
           (never turn a Teaching step into a quiz, etc.).
+        - PRESERVE LENGTH/COVERAGE: unless the reviewer's instruction
+          explicitly asks you to shorten, trim, or remove something, you
+          MUST keep ALL of the existing explanatory substance from CURRENT
+          CONTENT — every concept, example, and detail already being taught.
+          A narration/style instruction (e.g. "add a closing question for
+          the class", "greet them more warmly") means ADD or ADJUST that
+          one framing element on top of the existing explanation — it is
+          NEVER a license to summarize, condense, or cut the rest of the
+          content down. If you are unsure whether something should stay,
+          keep it.
         - Stay grounded STRICTLY in the section's own source text, supplemented
           by any verified web search grounding provided to you in the prompt —
           never invent an ungrounded fact or statistic not supported by either.

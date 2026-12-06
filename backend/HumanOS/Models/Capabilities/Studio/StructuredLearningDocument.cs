@@ -34,6 +34,20 @@ public sealed class StructuredLearningDocument
     /// <summary>Original uploaded file name (use case 1: PDF upload).</summary>
     public string DocumentName { get; set; } = string.Empty;
 
+    /// <summary>Original file name of the source PDF this course was generated from
+    /// (2026-11-18) — null for documents created before this field existed, or
+    /// created from the "Texto/idea" entry point (no PDF). See
+    /// <see cref="SourceDocumentStoragePath"/> for the actual blob location.</summary>
+    public string? SourceDocumentFileName { get; set; }
+
+    /// <summary>Blob path (within CapabilityMaterialStorageService's tenant-scoped
+    /// container) of the ORIGINAL, as-uploaded source PDF — kept forever so a
+    /// reviewer can always re-open "what actually generated this course", a
+    /// lighter-weight analogue of ProcessDocument's EnrichedPdfStoragePath (no
+    /// version history, just the single most-recently-attached file). Null when
+    /// no PDF was ever attached (old document, or "Texto/idea" entry point).</summary>
+    public string? SourceDocumentStoragePath { get; set; }
+
     /// <summary>Optional external code linking this document back to its origin
     /// (2026-10-25) — e.g. the Family app's AI capability recommendation code
     /// ("USA-PUBLIC-FIRST_GRADE-MATH-G1-MATH-07"). Lets a parent app find the
@@ -74,6 +88,14 @@ public sealed class StructuredLearningDocument
     /// from <see cref="DocumentName"/> (the Studio-internal document title,
     /// which may be edited/defaulted independently).</summary>
     public string? AuthorCourseName { get; set; }
+
+    /// <summary>Author's (2026-11-30) attestation, checked at course
+    /// creation, that the uploaded/described content is their own or is
+    /// otherwise not protected by a third party's intellectual property
+    /// rights — e.g. a professor confirming their own lecture material.
+    /// Free-text legal review is out of scope; this is a designer
+    /// self-declaration, not a verified legal guarantee.</summary>
+    public bool ContentOwnershipDisclosureAccepted { get; set; }
 
     /// <summary>Date the source video/lecture was actually presented/
     /// recorded (not the date the Structured Learning document was
@@ -228,6 +250,12 @@ public sealed class StructuredLearningDocument
 
     public int? MaxDeepDiveCardsPerNode { get; set; }
 
+    /// <summary>Opt-in per Engram (2026-11-30), null/0 = disabled. Mirrors
+    /// <see cref="MaxDeepDiveCardsPerNode"/>'s semantics for the new
+    /// Apply Your Knowledge step (worked problem + solution, illustrated with a
+    /// diagram/sketch), capped at 3 in the Studio creation UI.</summary>
+    public int? MaxApplyYourKnowledgeCardsPerNode { get; set; }
+
     public bool IncludeProductionStep { get; set; } = true;
 
     /// <summary>New (2026-08-10) — Graph always has Recall on; this
@@ -309,6 +337,15 @@ public sealed class StructuredLearningDocument
 
     public DateTime CreatedDate { get; set; }
 
+    /// <summary>UTC timestamp of the last time this course's content was changed
+    /// after initial generation (2026-12-04) — currently set only by
+    /// <see cref="HumanOS.Services.ProcessDocuments.ProcessEngramGenerationService.ApplyGapRestructureAsync"/>
+    /// when a Gap-driven Engram restructure is applied (Modified/New/Removed
+    /// Engrams). Null means the course has never been restructured since creation.
+    /// Drives the "Actualizado - {fecha}" badge shown to learners/reviewers on the
+    /// course page so they know new content exists.</summary>
+    public DateTime? ContentUpdatedAtUtc { get; set; }
+
     // ---- Document Type Detection Engine (2026-08-17, Paso 1) —
     // deterministic (no LLM/embeddings) structural classification, run once
     // at extraction time. See HumanOS.Services.DocumentClassification. ----
@@ -333,6 +370,23 @@ public sealed class StructuredLearningDocument
     /// distinguishes "never reviewed" from "reviewed and happens to match
     /// the recommendation".</summary>
     public bool DocumentTypeConfirmedByUser { get; set; }
+
+    // ---- "Ficha Técnica Académica" persistence (2026-12-01) — so the reviewer
+    // never loses their modal inputs or the last generated document when
+    // reopening the Ficha Técnica modal. See StructuredLearningFichaTecnicaAgent. ----
+
+    /// <summary>Serialized JSON snapshot of the last
+    /// StructuredLearningFichaTecnicaRequest the reviewer filled in the
+    /// modal (minus the auto-computed course stats), so reopening the modal
+    /// restores their answers instead of starting blank.</summary>
+    public string? FichaTecnicaInputsJson { get; set; }
+
+    /// <summary>The last Ficha Técnica Markdown document generated for this
+    /// course, if any.</summary>
+    public string? FichaTecnicaMarkdown { get; set; }
+
+    /// <summary>When FichaTecnicaMarkdown was last (re)generated.</summary>
+    public DateTime? FichaTecnicaGeneratedAtUtc { get; set; }
 
     public ICollection<StructuredLearningDocumentSection> Sections { get; set; } = [];
 

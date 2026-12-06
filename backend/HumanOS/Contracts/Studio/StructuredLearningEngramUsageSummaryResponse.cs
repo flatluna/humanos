@@ -23,5 +23,13 @@ public sealed class StructuredLearningEngramUsageSummaryResponse
 
     public decimal TextToSpeechEstimatedCostUsd { get; set; }
 
+    public int ImageCount { get; set; }
+
+    public decimal ImageEstimatedCostUsd { get; set; }
+
+    public int PracticeCaseCount { get; set; }
+
+    public int PracticeAttemptCount { get; set; }
+
     public decimal TotalEstimatedCostUsd { get; set; }
 }

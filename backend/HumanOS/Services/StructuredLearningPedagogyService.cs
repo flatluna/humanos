@@ -81,6 +81,7 @@ public sealed class StructuredLearningPedagogyService
         "at higher fidelity.";
 
     private readonly StructuredLearningSectionDesignerAgent _designer;
+    private readonly HumanOS.Agents.Studio.StructuredLearningFidelityAuditorAgent _fidelityAuditor;
     private readonly IDbContextFactory<HumanOsDbContext> _dbContextFactory;
     private readonly IConfiguration _configuration;
     private readonly GraphIllustrationImageService _imageService;
@@ -89,9 +90,12 @@ public sealed class StructuredLearningPedagogyService
     private readonly HumanOS.Agents.Studio.PdfImageDescriptionAgent _imageDescriptionAgent;
     private readonly StructuredLearningGenerationUsageService _usageService;
     private readonly StructuredLearningKnowledgeFactGenerationService _knowledgeFactGeneration;
+    private readonly StructuredLearningEntityExtractionService _entityExtraction;
+    private readonly StructuredLearningConnectionExtractionService _connectionExtraction;
     private readonly StructuredLearningProfessorLectureAgent _professorLectureAgent;
+    private readonly HumanOS.Agents.Studio.StructuredLearningApplyYourKnowledgeAgent _ApplyYourKnowledgeAgent;
     private readonly AzureSpeechService _speechService;
-    private readonly PerplexitySearchService _perplexityService;
+    private readonly WebGroundingSearchService _webGroundingService;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly HumanOS.Storage.IProcessDocumentStorageService _processDocumentStorage;
 
@@ -183,6 +187,7 @@ public sealed class StructuredLearningPedagogyService
 
     public StructuredLearningPedagogyService(
         StructuredLearningSectionDesignerAgent designer,
+        HumanOS.Agents.Studio.StructuredLearningFidelityAuditorAgent fidelityAuditor,
         IDbContextFactory<HumanOsDbContext> dbContextFactory,
         IConfiguration configuration,
         GraphIllustrationImageService imageService,
@@ -190,13 +195,17 @@ public sealed class StructuredLearningPedagogyService
         HumanOS.Agents.Studio.PdfImageDescriptionAgent imageDescriptionAgent,
         StructuredLearningGenerationUsageService usageService,
         StructuredLearningKnowledgeFactGenerationService knowledgeFactGeneration,
+        StructuredLearningEntityExtractionService entityExtraction,
+        StructuredLearningConnectionExtractionService connectionExtraction,
         StructuredLearningProfessorLectureAgent professorLectureAgent,
+        HumanOS.Agents.Studio.StructuredLearningApplyYourKnowledgeAgent ApplyYourKnowledgeAgent,
         AzureSpeechService speechService,
-        PerplexitySearchService perplexityService,
+        WebGroundingSearchService webGroundingService,
         IServiceScopeFactory scopeFactory,
         HumanOS.Storage.IProcessDocumentStorageService processDocumentStorage)
     {
         _designer = designer;
+        _fidelityAuditor = fidelityAuditor;
         _dbContextFactory = dbContextFactory;
         _configuration = configuration;
         _imageService = imageService;
@@ -204,9 +213,12 @@ public sealed class StructuredLearningPedagogyService
         _imageDescriptionAgent = imageDescriptionAgent;
         _usageService = usageService;
         _knowledgeFactGeneration = knowledgeFactGeneration;
+        _entityExtraction = entityExtraction;
+        _connectionExtraction = connectionExtraction;
         _professorLectureAgent = professorLectureAgent;
+        _ApplyYourKnowledgeAgent = ApplyYourKnowledgeAgent;
         _speechService = speechService;
-        _perplexityService = perplexityService;
+        _webGroundingService = webGroundingService;
         _scopeFactory = scopeFactory;
         _processDocumentStorage = processDocumentStorage;
         // Same rationale as TraditionalCoursePipelineService: this service
@@ -264,7 +276,7 @@ public sealed class StructuredLearningPedagogyService
                 ?? throw new InvalidOperationException($"No se encontró el documento '{documentId}'.");
 
             var sectionsQuery = readContext.StructuredLearningDocumentSections
-                .Where(s => s.StructuredLearningDocumentId == documentId);
+                .Where(s => s.StructuredLearningDocumentId == documentId && !s.IsRemovedAfterProcessUpdate);
             if (!forceRegenerateAll)
             {
                 sectionsQuery = sectionsQuery.Where(s => s.PedagogyStatus != StructuredLearningPedagogyStatus.Completed);
@@ -363,6 +375,27 @@ public sealed class StructuredLearningPedagogyService
             }
             try
             {
+                if (document.IncludeKnowledgeGraphEntities)
+                {
+                    if (_entityExtraction.IsConfigured)
+                    {
+                        await _entityExtraction.ExtractForSectionAsync(
+                            section.StructuredLearningDocumentSectionId, cancellationToken);
+                    }
+
+                    if (document.IncludeKnowledgeGraphConnections && _connectionExtraction.IsConfigured)
+                    {
+                        await _connectionExtraction.ExtractForSectionAsync(
+                            section.StructuredLearningDocumentSectionId, cancellationToken);
+                    }
+
+                    if (_knowledgeFactGeneration.IsConfigured)
+                    {
+                        await _knowledgeFactGeneration.GenerateValidateAndPersistAsync(
+                            section.StructuredLearningDocumentSectionId, cancellationToken);
+                    }
+                }
+
                 SectionIllustrationOverride? perSectionOverride = illustrationOverride;
                 if (uploadedImageBytes is { Length: > 0 })
                 {
@@ -407,6 +440,170 @@ public sealed class StructuredLearningPedagogyService
         };
     }
 
+    public sealed class SourceTextEditPreviewResult
+    {
+        /// <summary>The proposed Teaching/"Learn" step text the Engram would
+        /// get if this edit were applied for real — read-only, nothing is
+        /// persisted to produce it.</summary>
+        public string ProposedTeachingContent { get; set; } = string.Empty;
+        public string? IllustrationPrompt { get; set; }
+        /// <summary>Base64-encoded PNG bytes of the illustration that would
+        /// be published — null if image generation isn't configured or the
+        /// designer didn't produce an IllustrationPrompt.</summary>
+        public string? ImageBase64 { get; set; }
+        public string? ImageContentType { get; set; }
+        public List<string> WebSearchCitations { get; set; } = [];
+    }
+
+    /// <summary>
+    /// Cheap, read-only "what would happen" preview for Studio's "Edit
+    /// source text with AI" box (2026-11-28) — runs ONE single design call
+    /// (no retries) to produce the proposed Teaching step text and
+    /// illustration, and generates the actual preview image, but never
+    /// writes to the database: no status update, no Knowledge Graph
+    /// resync, no Knowledge Facts regeneration, no step persistence, no
+    /// audio. Lets the reviewer see/approve the real output BEFORE the
+    /// full, expensive <see cref="RunAsync"/> pipeline (save text,
+    /// regenerate audio, rebuild Knowledge Graph/Facts, rebuild all 6
+    /// steps) ever runs. If the reviewer cancels, nothing above has
+    /// touched any persisted data. Deliberately simpler than RunAsync's own
+    /// illustration-override/video-frame-fallback logic — good enough for
+    /// an approximate preview, not meant to byte-for-byte match the real
+    /// regeneration (which re-runs its own full design call for real).
+    /// </summary>
+    public async Task<SourceTextEditPreviewResult> PreviewSourceTextEditAsync(
+        Guid sectionId,
+        string languageCode,
+        string sectionText,
+        string? additionalInstruction,
+        string? imageInstruction,
+        bool usePerplexitySearch,
+        CancellationToken cancellationToken)
+    {
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var section = await dbContext.StructuredLearningDocumentSections
+            .FirstOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == sectionId, cancellationToken)
+            ?? throw new InvalidOperationException($"StructuredLearningDocumentSection {sectionId} not found.");
+        var document = await dbContext.StructuredLearningDocuments
+            .FirstOrDefaultAsync(d => d.StructuredLearningDocumentId == section.StructuredLearningDocumentId, cancellationToken)
+            ?? throw new InvalidOperationException($"StructuredLearningDocument {section.StructuredLearningDocumentId} not found.");
+
+        // Deep Dive hidden from generation (2026-11-30) — being replaced by the
+        // Apply Your Knowledge step; logic kept intact (not deleted) in case it's
+        // re-enabled later. See the longer note on the other includeDeepDiveStep
+        // computation in this file.
+        var includeDeepDiveStep = false;
+        var includeHypothesisStep = ReadIncludeHypothesisStep(document.ConfigSnapshotJson);
+        if (section.IsInformationalOnly)
+        {
+            includeDeepDiveStep = false;
+            includeHypothesisStep = false;
+        }
+        var includeRecallStep = !section.IsInformationalOnly && document.IncludeRecallStep;
+        var includeProductionStep = !section.IsInformationalOnly && document.IncludeProductionStep;
+        var includeAssessmentStep = !section.IsInformationalOnly && document.IncludeAssessmentStep;
+
+        string? perplexityFindings = null;
+        List<string> perplexityCitations = [];
+        if (usePerplexitySearch && _webGroundingService.IsConfigured)
+        {
+            try
+            {
+                var queryParts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(section.ChapterTitle)) queryParts.Add(section.ChapterTitle);
+                if (!string.IsNullOrWhiteSpace(section.SubchapterTitle) && !section.SubchapterTitle.Equals(section.ChapterTitle, StringComparison.OrdinalIgnoreCase))
+                {
+                    queryParts.Add(section.SubchapterTitle);
+                }
+                if (!string.IsNullOrWhiteSpace(section.Capability)) queryParts.Add(section.Capability);
+                var searchQuery = string.Join(" - ", queryParts);
+                if (string.IsNullOrWhiteSpace(searchQuery)) searchQuery = document.DocumentName;
+
+                var searchResult = await _webGroundingService.SearchAsync(searchQuery, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(searchResult.Answer))
+                {
+                    perplexityFindings = searchResult.Answer;
+                    perplexityCitations = searchResult.Citations ?? [];
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"[PreviewSourceTextEdit] Engram {sectionId}: web search failed, continuing without it: {ex.Message}");
+            }
+        }
+
+        var knowledgeFacts = await LoadKnowledgeFactsAsync(dbContext, sectionId, cancellationToken);
+
+        var design = await _designer.DesignAsync(
+            section.ChapterTitle,
+            section.SubchapterTitle,
+            sectionText,
+            languageCode,
+            document.PedagogicalAudience,
+            includeDeepDiveStep,
+            document.MaxDeepDiveCardsPerNode,
+            includeHypothesisStep,
+            includeRecallStep,
+            includeProductionStep,
+            includeAssessmentStep,
+            cancellationToken,
+            imageInstruction,
+            knowledgeFacts,
+            perplexityFindings,
+            document.CourseLevel,
+            document.SourceCapabilityCode == "video",
+            additionalInstruction);
+
+        var teachingStep = design.Response.Steps.FirstOrDefault(s => s.StepType == StructuredLearningStepType.Teaching);
+        var result = new SourceTextEditPreviewResult
+        {
+            ProposedTeachingContent = teachingStep?.Content ?? string.Empty,
+            IllustrationPrompt = teachingStep?.IllustrationPrompt,
+            WebSearchCitations = perplexityCitations
+        };
+
+        if (!string.IsNullOrWhiteSpace(teachingStep?.IllustrationPrompt) && _imageService.IsConfigured)
+        {
+            try
+            {
+                // Mirror the REAL per-scene Teaching illustration pipeline (see the
+                // UseScenedLecture branch above) so the preview image matches what
+                // Approve will actually produce: same audience/course style guidance,
+                // same chapter/document logo-or-reference image, same prompt
+                // wrapping. Without this the preview called the image model with
+                // just the bare prompt and no reference, so it never looked like the
+                // course's existing illustrations (e.g. a consistent "profesora"
+                // character from an uploaded logo/reference).
+                var styleGuidance = document.PedagogicalAudience == "YoungLearner"
+                    ? ProfessorLectureKidsSceneIllustrationStyle
+                    : ProfessorLectureStandardSceneIllustrationStyle;
+                var effectiveChapterStyle = await _chapterDesignService.GetEffectiveImageStyleDescriptionAsync(
+                    dbContext, document.StructuredLearningDocumentId, section.ChapterTitle, document.ImageStyleDescription, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(effectiveChapterStyle))
+                {
+                    styleGuidance = $"{styleGuidance} Setting/style guidance from the course designer: {effectiveChapterStyle.Trim()}";
+                }
+                var referenceImageBytes = await _chapterDesignService.TryGetEffectiveLogoBytesAsync(
+                    dbContext, document.StructuredLearningDocumentId, section.ChapterTitle, cancellationToken);
+
+                var fullPrompt = document.UseScenedLecture
+                    ? $"{styleGuidance} Scene: {teachingStep.IllustrationPrompt}. No text, no letters, no numbers, no words in the image."
+                    : teachingStep.IllustrationPrompt;
+
+                var generated = await _imageService.GenerateAsync(fullPrompt, referenceImageBytes, cancellationToken);
+                result.ImageBase64 = Convert.ToBase64String(generated.ImageBytes.ToArray());
+                result.ImageContentType = "image/png";
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"[PreviewSourceTextEdit] Engram {sectionId}: preview image generation failed: {ex.Message}");
+            }
+        }
+
+        return result;
+    }
+
     private async Task<(bool Succeeded, int InputTokens, int OutputTokens)> ProcessSectionAsync(
         StructuredLearningDocument document,
         StructuredLearningDocumentSection section,
@@ -437,8 +634,13 @@ public sealed class StructuredLearningPedagogyService
         // narration, real sound effects, tap-to-select recognition game).
         // Never affects Standard (enterprise) courses, which keep DeepDive
         // exactly as before whenever MaxDeepDiveCardsPerNode > 0.
-        var includeDeepDiveStep = document.MaxDeepDiveCardsPerNode is > 0
-            && document.PedagogicalAudience != "YoungLearner";
+        //
+        // UPDATE (2026-11-30): DeepDive generation is now hidden for ALL
+        // audiences, being replaced by the new "Apply Your Knowledge" step
+        // (worked problem + solution). The MaxDeepDiveCardsPerNode-based
+        // logic above is intentionally kept (not deleted) so DeepDive can be
+        // re-enabled later without rebuilding it from scratch.
+        var includeDeepDiveStep = false;
         var includeHypothesisStep = ReadIncludeHypothesisStep(document.ConfigSnapshotJson);
 
         // Informational-only Engram override (2026-11-07) — e.g. a course
@@ -454,6 +656,17 @@ public sealed class StructuredLearningPedagogyService
         var includeRecallStep = !section.IsInformationalOnly && document.IncludeRecallStep;
         var includeProductionStep = !section.IsInformationalOnly && document.IncludeProductionStep;
         var includeAssessmentStep = !section.IsInformationalOnly && document.IncludeAssessmentStep;
+
+        // Apply Your Knowledge (2026-11-30) — opt-in per Engram/document, same
+        // gating spirit DeepDive used: skip for informational-only sections
+        // (nothing to apply/practice) and for YoungLearner audiences (same
+        // reasoning as DeepDive — the Learn step's Engram Cards already
+        // provide an age-appropriate Explanation -> Example -> Practice
+        // walkthrough).
+        var includeApplyYourKnowledgeStep = document.MaxApplyYourKnowledgeCardsPerNode is > 0
+            && document.PedagogicalAudience != "YoungLearner"
+            && !section.IsInformationalOnly;
+        var maxApplyYourKnowledgeCards = Math.Clamp(document.MaxApplyYourKnowledgeCardsPerNode ?? 3, 1, 3);
 
         // Snapshot every existing engram artifact BEFORE regenerating
         // anything (2026-09-19 "atomic restart" fix) — a restart must wipe
@@ -557,7 +770,7 @@ public sealed class StructuredLearningPedagogyService
         string? perplexityFindings = null;
         List<string> perplexityCitations = [];
 
-        if (usePerplexitySearch && _perplexityService.IsConfigured)
+        if (usePerplexitySearch && _webGroundingService.IsConfigured)
         {
             try
             {
@@ -576,7 +789,7 @@ public sealed class StructuredLearningPedagogyService
                 }
 
                 Console.WriteLine($"[Pedagogy] Engram {section.StructuredLearningDocumentSectionId}: Searching Perplexity with query: \"{searchQuery}\"");
-                var searchResult = await _perplexityService.SearchAsync(searchQuery, cancellationToken);
+                var searchResult = await _webGroundingService.SearchAsync(searchQuery, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(searchResult.Answer))
                 {
                     perplexityFindings = searchResult.Answer;
@@ -811,7 +1024,98 @@ public sealed class StructuredLearningPedagogyService
                 return (false, design.TokenUsage.InputTokens, design.TokenUsage.OutputTokens);
             }
 
+            // (2026-11-25) Fidelity/coverage audit — compares the approved source
+            // text against the full generated Engram (all steps) and flags any
+            // omitted/contradicted/reordered/invented content the structural
+            // evaluator above can't catch (it only checks shape/length/overlap,
+            // not actual coverage of every concept/rule/example in the source).
+            // On a Critical finding, regenerate the section ONCE, feeding the
+            // findings' recommendations back into the designer as an additional
+            // instruction, then accept whichever result comes out (never loops
+            // more than once, so a stubborn/false-positive finding can't block
+            // the course indefinitely).
+            if (_fidelityAuditor.IsConfigured)
+            {
+                try
+                {
+                    var auditStopwatch = System.Diagnostics.Stopwatch.StartNew();
+                    var generatedEngramContent = BuildEngramContentForAudit(steps);
+                    var audit = await _fidelityAuditor.AuditAsync(section.Text, generatedEngramContent, languageCode, cancellationToken);
+                    auditStopwatch.Stop();
+
+                    try
+                    {
+                        await _usageService.RecordAsync(
+                            document.StructuredLearningDocumentId, section.StructuredLearningDocumentSectionId, "Pedagogy",
+                            "StructuredLearningFidelityAuditor", audit.TokenUsage.ModelName, audit.TokenUsage.InputTokens,
+                            audit.TokenUsage.OutputTokens, audit.TokenUsage.CachedInputTokens, auditStopwatch.ElapsedMilliseconds, cancellationToken);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // Usage logging must never break pedagogy generation itself.
+                    }
+
+                    var criticalFindings = audit.Response.Findings
+                        .Where(f => string.Equals(f.Severity, "Critical", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+
+                    if (!audit.Response.Passed && criticalFindings.Count > 0)
+                    {
+                        Console.WriteLine($"[Pedagogy] Engram {section.StructuredLearningDocumentSectionId}: fidelity audit found {criticalFindings.Count} Critical finding(s) — regenerating once with corrections.");
+
+                        var correctionInstruction = "FIDELITY AUDIT FOUND THE FOLLOWING ISSUES IN A PREVIOUS ATTEMPT — fix every one of them this time while keeping everything else that already worked well:\n"
+                            + string.Join("\n", criticalFindings.Select((f, i) => $"{i + 1}. Source: \"{f.SourceQuote}\" — Issue: {f.Issue} — Fix: {f.Recommendation}"))
+                            + (string.IsNullOrWhiteSpace(additionalInstruction) ? "" : $"\n\nAlso still apply this reviewer instruction:\n{additionalInstruction.Trim()}");
+
+                        additionalInstruction = correctionInstruction;
+                        var (regeneratedDesign, regenerationFailures) = await TryDesignAsync();
+                        if (regeneratedDesign is not null && regenerationFailures.Count == 0)
+                        {
+                            design = new StructuredLearningSectionDesignerAgent.DesignResult
+                            {
+                                Response = regeneratedDesign.Response,
+                                TokenUsage = new AgentTokenUsage
+                                {
+                                    AgentName = regeneratedDesign.TokenUsage.AgentName,
+                                    ModelName = regeneratedDesign.TokenUsage.ModelName,
+                                    InputTokens = design.TokenUsage.InputTokens + regeneratedDesign.TokenUsage.InputTokens,
+                                    OutputTokens = design.TokenUsage.OutputTokens + regeneratedDesign.TokenUsage.OutputTokens,
+                                    CachedInputTokens = design.TokenUsage.CachedInputTokens + regeneratedDesign.TokenUsage.CachedInputTokens
+                                }
+                            };
+                            steps = regeneratedDesign.Response.Steps;
+                        }
+                        else
+                        {
+                            Console.WriteLine($"[Pedagogy] Engram {section.StructuredLearningDocumentSectionId}: fidelity-audit regeneration attempt failed structural validation ({string.Join(" | ", regenerationFailures)}) — keeping the original attempt instead.");
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Best-effort — a broken auditor call must never block pedagogy generation.
+                    Console.WriteLine($"[Pedagogy] Engram {section.StructuredLearningDocumentSectionId}: fidelity audit call failed, continuing without it: {ex.Message}");
+                }
+            }
+
             await GenerateIllustrationsAsync(dbContext, section.TenantId, section.StructuredLearningDocumentSectionId, steps, sectionOverride, section.Text, illustrationGuidance, cancellationToken);
+
+            // Apply Your Knowledge (2026-11-30) — SECOND generation pass, run only
+            // after Teaching's text/illustrations above already exist, so the
+            // agent can ground every problem in both. Best-effort: never
+            // blocks the rest of the pipeline on failure.
+            if (includeApplyYourKnowledgeStep)
+            {
+                try
+                {
+                    await GenerateApplyYourKnowledgeStepAsync(
+                        dbContext, section, steps, maxApplyYourKnowledgeCards, languageCode, sectionOverride, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Console.WriteLine($"[Pedagogy] Engram {section.StructuredLearningDocumentSectionId}: Apply Your Knowledge generation failed, continuing without it: {ex.Message}");
+                }
+            }
 
             // Professor Lecture & Spoken Audio Generation (2026-09-06)
             // Creates the oral class script directly from the engram and synthesizes
@@ -1426,7 +1730,8 @@ public sealed class StructuredLearningPedagogyService
                         illustrationOverride?.Mode != "UploadDirect" && illustrationOverride?.Mode != "EnhanceVideoFrame" &&
                         lecture is not null && (lecture.Scenes.Count > 1 ||
                         (lecture.Scenes.Count == 1 && !string.IsNullOrWhiteSpace(lecture.Scenes[0].ImagePrompt)));
-                    if (hasRealScenes && _imageService.IsConfigured)
+                    var useApprovedSourceImages = sourceImageIds.Count > 0;
+                    if (hasRealScenes && (_imageService.IsConfigured || useApprovedSourceImages))
                     {
                         var styleGuidance = document.PedagogicalAudience == "YoungLearner"
                             ? ProfessorLectureKidsSceneIllustrationStyle
@@ -1469,7 +1774,16 @@ public sealed class StructuredLearningPedagogyService
                         for (var i = 0; i < lecture!.Scenes.Count; i++)
                         {
                             var scene = lecture.Scenes[i];
-                            Guid? sceneIllustrationId = null;
+                            // Approved source images are the visual source of truth. Assign
+                            // them in document order across the lecture beats (for example,
+                            // two images across six scenes use image 1 for scenes 1-3 and
+                            // image 2 for scenes 4-6). Never replace them with newly generated
+                            // art when the designer explicitly supplied them.
+                            Guid? sceneIllustrationId = useApprovedSourceImages
+                                ? sourceImageIds[Math.Min(
+                                    sourceImageIds.Count - 1,
+                                    (i * sourceImageIds.Count) / Math.Max(1, lecture.Scenes.Count))]
+                                : null;
                             string? sceneAudioPath = null;
 
                             try
@@ -1490,7 +1804,7 @@ public sealed class StructuredLearningPedagogyService
                                 // Best-effort: a missing scene clip falls back to the whole-lecture audio.
                             }
 
-                            if (!string.IsNullOrWhiteSpace(scene.ImagePrompt))
+                            if (sceneIllustrationId is null && !string.IsNullOrWhiteSpace(scene.ImagePrompt))
                             {
                                 try
                                 {
@@ -1799,6 +2113,116 @@ public sealed class StructuredLearningPedagogyService
         }
     }
 
+    /// <summary>Generates the "Apply Your Knowledge" step for ONE section as a
+    /// SECOND pass (2026-11-30) — called AFTER GenerateIllustrationsAsync so
+    /// Teaching's text and illustrations already exist and can both ground
+    /// the agent's output. Mutates <paramref name="steps"/> in place by
+    /// appending a new StepType=ApplyYourKnowledge entry right after the
+    /// Teaching step, so the persistence loop's SortOrder keeps Problem
+    /// Solving in the right position in the sequence (where DeepDive used
+    /// to be). Best-effort at the illustration-generation level (a failed
+    /// image never drops the card's text) — the caller wraps the whole
+    /// call in its own best-effort try/catch too.</summary>
+    private async Task GenerateApplyYourKnowledgeStepAsync(
+        HumanOsDbContext dbContext,
+        StructuredLearningDocumentSection section,
+        List<StructuredLearningSectionStepDto> steps,
+        int maxCards,
+        string languageCode,
+        SectionIllustrationOverride? illustrationOverride,
+        CancellationToken cancellationToken)
+    {
+        if (!_ApplyYourKnowledgeAgent.IsConfigured)
+        {
+            return;
+        }
+
+        var teachingStep = steps.FirstOrDefault(s => s.StepType == StructuredLearningStepType.Teaching);
+        var lessonText = teachingStep?.Content ?? section.Text;
+        if (string.IsNullOrWhiteSpace(lessonText))
+        {
+            return;
+        }
+
+        // "The images' text" per the product requirement: captions/prompts
+        // of every real image already attached to this Engram — its own
+        // Teaching illustration AND the source-document images shown in
+        // Keep Learning — not the on-demand AI explanation text (which is
+        // only generated when a student/reviewer explicitly asks about an
+        // image, so it's usually absent at authoring time).
+        var imageCaptions = await dbContext.StructuredLearningIllustrations
+            .Where(i => i.StructuredLearningDocumentSectionId == section.StructuredLearningDocumentSectionId
+                && (i.Purpose == StructuredLearningIllustrationPurpose.Teaching || i.Purpose == StructuredLearningIllustrationPurpose.SourceDocument))
+            .Select(i => i.Caption ?? i.Prompt)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .ToListAsync(cancellationToken);
+
+        var designStopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var design = await _ApplyYourKnowledgeAgent.DesignAsync(
+            section.ChapterTitle, section.SubchapterTitle, lessonText, imageCaptions, maxCards, languageCode, cancellationToken);
+        designStopwatch.Stop();
+
+        try
+        {
+            await _usageService.RecordAsync(
+                section.StructuredLearningDocumentId, section.StructuredLearningDocumentSectionId, "Pedagogy",
+                design.TokenUsage.AgentName, design.TokenUsage.ModelName, design.TokenUsage.InputTokens,
+                design.TokenUsage.OutputTokens, design.TokenUsage.CachedInputTokens, designStopwatch.ElapsedMilliseconds, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Usage logging must never break pedagogy generation itself.
+        }
+
+        if (design.Response.Cards is not { Count: > 0 })
+        {
+            return;
+        }
+
+        var cards = design.Response.Cards
+            .Select(c => new StructuredLearningApplyYourKnowledgeCardDto
+            {
+                Title = c.Title,
+                ProblemStatement = c.ProblemStatement,
+                SolutionText = c.SolutionText,
+                ReflectionPrompt = c.ReflectionPrompt,
+                IllustrationPrompt = c.IllustrationPrompt
+            })
+            .ToList();
+
+        if (_imageService.IsConfigured && _illustrationStorage.IsConfigured)
+        {
+            var useReference = illustrationOverride?.Mode == "AiGeneratedFromUpload"
+                && illustrationOverride.UploadedImageBytes is { Length: > 0 };
+            var referenceImageBytes = useReference ? illustrationOverride!.UploadedImageBytes : null;
+            var imageIndex = 600; // dedicated range, mirrors EnhancedFrameSceneIndexOffset-style separation from DeepDive/Teaching indices.
+
+            foreach (var card in cards)
+            {
+                if (string.IsNullOrWhiteSpace(card.IllustrationPrompt))
+                {
+                    continue;
+                }
+
+                imageIndex++;
+                card.IllustrationId = await GenerateAndPersistIllustrationAsync(
+                    dbContext, section.TenantId, section.StructuredLearningDocumentSectionId, imageIndex,
+                    card.IllustrationPrompt, card.Title, StructuredLearningIllustrationPurpose.ApplyYourKnowledgeCard,
+                    referenceImageBytes, cancellationToken);
+            }
+        }
+
+        var ApplyYourKnowledgeStep = new StructuredLearningSectionStepDto
+        {
+            StepType = StructuredLearningStepType.ApplyYourKnowledge,
+            Content = string.Empty,
+            ApplyYourKnowledgeCards = cards
+        };
+
+        var teachingIndex = steps.FindIndex(s => s.StepType == StructuredLearningStepType.Teaching);
+        steps.Insert(teachingIndex >= 0 ? teachingIndex + 1 : steps.Count, ApplyYourKnowledgeStep);
+    }
+
     /// <summary>Builds a plain illustration prompt straight from a DeepDive
     /// card's own Title+Text when the designer model didn't supply one —
     /// deliberately simple (no invented details) since this only exists to
@@ -1907,6 +2331,41 @@ public sealed class StructuredLearningPedagogyService
         }
     }
 
+    /// <summary>Flattens every generated step into one plain-text block the
+    /// fidelity auditor can compare against the section's own source text —
+    /// labeled by step so the auditor's findings can point at a specific
+    /// step (e.g. "Learn") when recommending a fix.</summary>
+    private static string BuildEngramContentForAudit(List<StructuredLearningSectionStepDto> steps)
+    {
+        var parts = new List<string>();
+        foreach (var step in steps)
+        {
+            parts.Add($"## {step.StepType}");
+            if (!string.IsNullOrWhiteSpace(step.Content))
+            {
+                parts.Add(step.Content);
+            }
+
+            if (step.HypothesisQuestions is { Count: > 0 })
+            {
+                foreach (var question in step.HypothesisQuestions)
+                {
+                    parts.Add($"Q: {question.Question}\nOptions: {string.Join(" | ", question.Options)}");
+                }
+            }
+
+            if (step.ExampleCards is { Count: > 0 })
+            {
+                foreach (var card in step.ExampleCards)
+                {
+                    parts.Add($"### {card.Title}\n{card.Text}");
+                }
+            }
+        }
+
+        return string.Join("\n\n", parts);
+    }
+
     /// <summary>Runs the quality guardrails (structural + content) written
     /// in <see cref="StructuredLearningSectionEvaluator"/> BEFORE this agent
     /// existed. Returns an empty list when everything passes.</summary>
@@ -1970,6 +2429,7 @@ public sealed class StructuredLearningPedagogyService
     public static string? BuildStepDataJson(StructuredLearningSectionStepDto step) => step.StepType switch
     {
         StructuredLearningStepType.DeepDive when step.ExampleCards is { Count: > 0 } => JsonSerializer.Serialize(step.ExampleCards),
+        StructuredLearningStepType.ApplyYourKnowledge when step.ApplyYourKnowledgeCards is { Count: > 0 } => JsonSerializer.Serialize(step.ApplyYourKnowledgeCards),
         StructuredLearningStepType.Hypothesis when step.HypothesisQuestions is { Count: > 0 } => JsonSerializer.Serialize(
             step.HypothesisQuestions.Select(q => new
             {

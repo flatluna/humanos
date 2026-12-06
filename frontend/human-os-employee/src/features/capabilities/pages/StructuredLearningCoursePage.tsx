@@ -25,12 +25,16 @@ import { useI18n } from '@/features/capabilities/i18n/useI18n';
 import {
   getStructuredLearningDocument,
   getActiveStructuredLearningAssessmentRound,
+  getStructuredLearningCourseUsageSummary,
   type StructuredLearningDocumentDetail,
   type StructuredLearningSectionDetail,
+  type StructuredLearningCourseUsageSummary,
 } from '../api/structuredLearningRuntimeApi';
 import {
   getStructuredLearningCourseSessionCount,
+  startStructuredLearningCourseSession,
 } from '../api/runtimeSessionApi';
+import { formatStructuredLearningLocalTime } from '../utils/structuredLearningDateTime';
 import {
   getEngramImpactScores,
   refreshEngramImpactScores,
@@ -103,10 +107,12 @@ export default function StructuredLearningCoursePage() {
   const [sidebarQuery, setSidebarQuery] = useState('');
   const [showKnowledgeGraphPanel, setShowKnowledgeGraphPanel] = useState(false);
 
-  // The overview only reads a session created after learning content opens.
   const [courseSessionId, setCourseSessionId] = useState<string | undefined>(undefined);
   const [courseSessionStartedDate, setCourseSessionStartedDate] = useState<string | undefined>(undefined);
   const [courseSessionCount, setCourseSessionCount] = useState<number | null>(null);
+  const [usageSummary, setUsageSummary] = useState<StructuredLearningCourseUsageSummary | null>(null);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const [showCourseUsage, setShowCourseUsage] = useState(false);
 
   useEffect(() => {
     if (!documentId) return;
@@ -116,23 +122,40 @@ export default function StructuredLearningCoursePage() {
 
     const storageKey = `structuredLearningCourseSession:${documentId}`;
     const cached = sessionStorage.getItem(storageKey);
-    if (cached) {
-      const parsed = JSON.parse(cached) as { EngramSessionId: string; StartedDate: string };
-      setCourseSessionId(parsed.EngramSessionId);
-      setCourseSessionStartedDate(parsed.StartedDate);
+    const cachedSession = cached
+      ? JSON.parse(cached) as { EngramSessionId: string; StartedDate: string; StartedAtLocal?: string }
+      : null;
+    if (cachedSession?.StartedAtLocal) {
+      setCourseSessionId(cachedSession.EngramSessionId);
+      setCourseSessionStartedDate(cachedSession.StartedAtLocal);
+    } else {
+      if (cached) sessionStorage.removeItem(storageKey);
+      startStructuredLearningCourseSession(documentId, personId || undefined)
+        .then((session) => {
+          const activeSession = { ...session, StartedAtLocal: new Date().toISOString() };
+          sessionStorage.setItem(storageKey, JSON.stringify(activeSession));
+          setCourseSessionId(activeSession.EngramSessionId);
+          setCourseSessionStartedDate(activeSession.StartedAtLocal);
+        })
+        .catch((err) => console.warn('Could not start course session:', err));
     }
 
     if (!personId) return;
     getStructuredLearningCourseSessionCount(personId, documentId)
       .then((res) => {
         setCourseSessionCount(res.SessionCount);
-        if (!cached && res.EngramSessionId && res.StartedDate) {
-          setCourseSessionId(res.EngramSessionId);
-          setCourseSessionStartedDate(res.StartedDate);
-        }
       })
       .catch((err) => console.warn('Could not load course session count:', err));
   }, [documentId, personId]);
+
+  useEffect(() => {
+    if (!documentId) return;
+    setUsageLoading(true);
+    getStructuredLearningCourseUsageSummary(documentId)
+      .then(setUsageSummary)
+      .catch((err) => console.warn('Could not load course AI usage:', err))
+      .finally(() => setUsageLoading(false));
+  }, [documentId]);
 
   // Impact scores state
   const [impactScores, setImpactScores] = useState<EngramImpactScoreDto[] | null>(null);
@@ -329,14 +352,16 @@ export default function StructuredLearningCoursePage() {
               {courseSessionStartedDate && (
                 <span className="text-sm text-indigo-700 dark:text-indigo-300">
                   · {isEn ? 'started at' : 'inició a las'}{' '}
-                  {new Date(courseSessionStartedDate).toLocaleTimeString(isEn ? 'en-US' : 'es-MX', { hour: '2-digit', minute: '2-digit' })}
+                  {formatStructuredLearningLocalTime(courseSessionStartedDate, isEn ? 'en-US' : 'es-MX')}
                 </span>
               )}
             </div>
           )}
           {courseSessionCount !== null && (
             <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-              {isEn ? `Sessions with activity: ${courseSessionCount}` : `Sesiones con actividad: ${courseSessionCount}`}
+              {isEn
+                ? `Times you have worked in this course: ${courseSessionCount}`
+                : `Veces que has trabajado en este curso: ${courseSessionCount}`}
             </span>
           )}
         </div>
@@ -397,6 +422,96 @@ export default function StructuredLearningCoursePage() {
       )}
 
       {/* Personalized Impact Analysis Banner */}
+      <section className="mt-6 rounded-2xl border border-violet-200 bg-violet-50/50 p-5 dark:border-violet-500/20 dark:bg-violet-500/5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-violet-700 dark:text-violet-300">
+              {isEn ? 'Course AI usage' : 'Uso de IA del curso'}
+            </p>
+            <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
+              {isEn ? 'Cost by Engram — all sessions' : 'Costo por Engram — todas las sesiones'}
+            </h2>
+          </div>
+          {!usageLoading && usageSummary && (
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-violet-600 px-4 py-3 text-right text-white shadow-sm">
+                <p className="text-[10px] font-semibold uppercase tracking-wide opacity-80">{isEn ? 'Course total' : 'Total del curso'}</p>
+                <p className="font-mono text-xl font-bold">US${usageSummary.UsageTotals.EstimatedCostUsd.toFixed(7)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCourseUsage((visible) => !visible)}
+                className="inline-flex items-center gap-2 rounded-xl border border-violet-300 bg-white px-3.5 py-2.5 text-xs font-bold text-violet-700 shadow-sm transition hover:bg-violet-50 dark:border-violet-500/30 dark:bg-slate-900 dark:text-violet-200 dark:hover:bg-violet-500/10"
+                aria-expanded={showCourseUsage}
+              >
+                {showCourseUsage
+                  ? (isEn ? 'Hide report' : 'Ocultar reporte')
+                  : (isEn ? 'Show report' : 'Mostrar reporte')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {usageLoading ? (
+          <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">{isEn ? 'Reading every Engram usage log…' : 'Leyendo el log de cada Engram…'}</p>
+        ) : usageSummary && showCourseUsage ? (
+          <div className="mt-4 overflow-x-auto rounded-xl border border-violet-200 bg-white dark:border-white/10 dark:bg-slate-950/30">
+            <table className="w-full min-w-[1100px] text-left text-xs">
+              <thead className="text-slate-500 dark:text-slate-400">
+                <tr className="border-b border-violet-100 dark:border-white/10">
+                  <th className="px-3 py-3">{isEn ? 'Engram' : 'Engram'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Sessions' : 'Sesiones'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Text calls' : 'Texto'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Voice' : 'Voz'}</th>
+                  <th className="px-3 py-3">TTS</th>
+                  <th className="px-3 py-3">{isEn ? 'Text input' : 'Input texto'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Text output' : 'Output texto'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Audio in/out' : 'Audio entrada/salida'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Voice context' : 'Contexto voz'}</th>
+                  <th className="px-3 py-3">{isEn ? 'Voice time' : 'Tiempo voz'}</th>
+                  <th className="px-3 py-3 text-right">{isEn ? 'Cost' : 'Costo'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usageSummary.EngramUsage.map((row) => (
+                  <tr key={row.StructuredLearningDocumentSectionId} className="border-b border-slate-100 last:border-0 dark:border-white/5">
+                    <td className="px-3 py-3">
+                      <p className="font-semibold text-slate-900 dark:text-white">{row.SubchapterTitle}</p>
+                      <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">{row.ChapterTitle}</p>
+                    </td>
+                    <td className="px-3 py-3 font-mono">{row.SessionsCount}</td>
+                    <td className="px-3 py-3 font-mono">{row.TextCalls}</td>
+                    <td className="px-3 py-3 font-mono">{row.VoiceSessions}</td>
+                    <td className="px-3 py-3 font-mono">{row.TextToSpeechCalls}</td>
+                    <td className="px-3 py-3 font-mono">{row.TextInputTokens.toLocaleString()} <span className="text-slate-400">({row.CachedTextInputTokens.toLocaleString()} cached)</span></td>
+                    <td className="px-3 py-3 font-mono">{row.TextOutputTokens.toLocaleString()}</td>
+                    <td className="px-3 py-3 font-mono">{row.AudioInputTokens.toLocaleString()} / {row.AudioOutputTokens.toLocaleString()}</td>
+                    <td className="px-3 py-3 font-mono">{row.VoiceContextTextInputTokens.toLocaleString()} / {row.VoiceContextTextOutputTokens.toLocaleString()}</td>
+                    <td className="px-3 py-3 font-mono">{Math.floor(row.VoiceDurationSeconds / 60)}m {row.VoiceDurationSeconds % 60}s</td>
+                    <td className="px-3 py-3 text-right font-mono font-bold">US${row.EstimatedCostUsd.toFixed(7)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-violet-600 font-bold text-white">
+                  <td className="px-3 py-3">{isEn ? 'Course total' : 'Total del curso'}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.SessionsCount}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.TextCalls}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.VoiceSessions}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.TextToSpeechCalls}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.TextInputTokens.toLocaleString()}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.TextOutputTokens.toLocaleString()}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.AudioInputTokens.toLocaleString()} / {usageSummary.UsageTotals.AudioOutputTokens.toLocaleString()}</td>
+                  <td className="px-3 py-3 font-mono">{usageSummary.UsageTotals.VoiceContextTextInputTokens.toLocaleString()} / {usageSummary.UsageTotals.VoiceContextTextOutputTokens.toLocaleString()}</td>
+                  <td className="px-3 py-3 font-mono">{Math.floor(usageSummary.UsageTotals.VoiceDurationSeconds / 60)}m {usageSummary.UsageTotals.VoiceDurationSeconds % 60}s</td>
+                  <td className="px-3 py-3 text-right font-mono text-sm">US${usageSummary.UsageTotals.EstimatedCostUsd.toFixed(7)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : null}
+      </section>
+
       {impactStats && (
         <div className="mt-6 overflow-hidden rounded-2xl border border-indigo-200/80 dark:border-indigo-500/20 bg-gradient-to-br from-indigo-50/70 via-white to-purple-50/40 dark:from-indigo-950/30 dark:via-slate-900/60 dark:to-purple-950/20 p-5 shadow-sm">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

@@ -141,7 +141,7 @@ export function EvolutionInitiativesPage() {
           {filtered.map((i) => (
             <div
               key={i.initiativeId}
-              onClick={() => navigate(`/enterprise-evolution/initiatives/${i.initiativeId}/wizard`)}
+              onClick={() => navigate(`/enterprise-evolution/initiatives/${i.initiativeId}`)}
               className="group relative cursor-pointer overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 transition hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-200/60 dark:border-white/10 dark:bg-white/5 dark:hover:shadow-none"
             >
               <span className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-indigo-600 to-violet-500" />

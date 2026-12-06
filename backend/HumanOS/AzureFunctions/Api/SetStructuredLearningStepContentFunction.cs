@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Net;
 using System.Text.Json;
 using HumanOS.Data;
@@ -17,6 +18,12 @@ public sealed class SetStructuredLearningStepContentRequest
     /// not perfect and can alter or invent content). Enforced server-side,
     /// not just as a disabled button in the UI.</summary>
     public bool Confirmed { get; set; }
+
+    /// <summary>Email of the signed-in reviewer making this edit (from the
+    /// Studio launch session) — persisted into the Content version audit
+    /// trail. Optional (older clients may omit it), but Studio's UI always
+    /// sends it (2026-11-18).</summary>
+    public string? EditedByEmail { get; set; }
 }
 
 /// <summary>
@@ -82,7 +89,7 @@ public sealed class SetStructuredLearningStepContentFunction
 
         try
         {
-            var result = await _service.SetStepContentManuallyAsync(_dbContext, sectionId, parsedStepType, body.Content, cancellationToken);
+            var result = await _service.SetStepContentManuallyAsync(_dbContext, sectionId, parsedStepType, body.Content, body.EditedByEmail, cancellationToken);
             return await FunctionResponseFactory.SuccessResponseAsync(request, new StructuredLearningStepDetailDto
             {
                 StructuredLearningSectionStepId = result.StructuredLearningSectionStepId,
@@ -98,5 +105,54 @@ public sealed class SetStructuredLearningStepContentFunction
             return await FunctionResponseFactory.ErrorResponseAsync(
                 request, HttpStatusCode.BadRequest, "InvalidStepEdit", ex.Message, cancellationToken);
         }
+    }
+}
+
+/// <summary>One audit entry returned to Studio's "view edit history" panel
+/// for a hand-edited step — see
+/// <see cref="StructuredLearningReviewService.StepContentVersionDto"/>.</summary>
+public sealed class StructuredLearningStepContentVersionDto
+{
+    public int VersionNumber { get; set; }
+    public string Content { get; set; } = string.Empty;
+    public string? EditedByEmail { get; set; }
+    public DateTime CreatedDate { get; set; }
+}
+
+/// <summary>
+/// Read-only history of every hand-edit made to one step's Content
+/// (2026-11-18) — the audit trail behind Studio's "edit the AI-generated
+/// text directly" escape hatch. See
+/// <see cref="StructuredLearningReviewService.GetStepContentVersionsAsync"/>.
+/// </summary>
+public sealed class GetStructuredLearningStepContentVersionsFunction
+{
+    private readonly StructuredLearningReviewService _service;
+    private readonly HumanOsDbContext _dbContext;
+
+    public GetStructuredLearningStepContentVersionsFunction(StructuredLearningReviewService service, HumanOsDbContext dbContext)
+    {
+        _service = service;
+        _dbContext = dbContext;
+    }
+
+    [Function("GetStructuredLearningStepContentVersions")]
+    public async Task<HttpResponseData> RunAsync(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "studio/structured-learning/steps/{stepId:guid}/content/versions")]
+        HttpRequestData request,
+        Guid stepId,
+        CancellationToken cancellationToken)
+    {
+        var versions = await _service.GetStepContentVersionsAsync(_dbContext, stepId, cancellationToken);
+        return await FunctionResponseFactory.SuccessResponseAsync(
+            request,
+            versions.Select(v => new StructuredLearningStepContentVersionDto
+            {
+                VersionNumber = v.VersionNumber,
+                Content = v.Content,
+                EditedByEmail = v.EditedByEmail,
+                CreatedDate = v.CreatedDate
+            }).ToList(),
+            cancellationToken: cancellationToken);
     }
 }

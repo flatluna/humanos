@@ -19,6 +19,15 @@ public sealed class ProcessDocumentUploadRequest
     [JsonPropertyName("process_description")]
     public string? ProcessDescription { get; set; }
 
+    [JsonPropertyName("document_type")]
+    public string? DocumentType { get; set; }
+
+    [JsonPropertyName("author_person_id")]
+    public Guid? AuthorPersonId { get; set; }
+
+    [JsonPropertyName("department_id")]
+    public Guid? DepartmentId { get; set; }
+
     [JsonPropertyName("file_name")]
     public string? FileName { get; set; }
 

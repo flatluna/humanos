@@ -1,0 +1,235 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams } from 'react-router';
+import { ArrowLeft, CheckCircle2, Eye, History, MailCheck, Send, ShieldCheck, UserRoundCheck, Users, XCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getRoleCommunicationWorkspace, prepareRoleCommunications, sendRoleCommunication, completeCommunicationClarification, cancelRoleCommunication, updateRoleCommunicationManagerMessage, type RoleCommunicationAssignmentDto, type RoleCommunicationStatus } from '@/api/roleCommunicationApi';
+
+const statusStyle: Record<RoleCommunicationStatus, string> = {
+  NotPrepared: 'bg-slate-100 text-slate-600',
+  ReadyToSend: 'bg-sky-100 text-sky-700',
+  Sent: 'bg-indigo-100 text-indigo-700',
+  Opened: 'bg-amber-100 text-amber-700',
+  Acknowledged: 'bg-emerald-100 text-emerald-700',
+  ManagerFollowUpRequired: 'bg-rose-100 text-rose-700',
+  FailedDelivery: 'bg-red-100 text-red-700',
+  Superseded: 'bg-slate-100 text-slate-500 line-through',
+  Cancelled: 'bg-slate-100 text-slate-500',
+};
+
+export function CommunicationPage() {
+  const { initiativeId } = useParams<{ initiativeId: string }>();
+  const { i18n } = useTranslation();
+  const isEnglish = i18n.language.startsWith('en');
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const queryKey = ['role-communications', initiativeId];
+  const workspace = useQuery({
+    queryKey,
+    queryFn: () => getRoleCommunicationWorkspace(initiativeId!),
+    enabled: Boolean(initiativeId),
+  });
+  const prepare = useMutation({
+    mutationFn: () => prepareRoleCommunications(initiativeId!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const send = useMutation({
+    mutationFn: (id: string) => sendRoleCommunication(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const complete = useMutation({
+    mutationFn: (requestId: string) => completeCommunicationClarification(requestId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const cancel = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => cancelRoleCommunication(id, reason),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const updateMessage = useMutation({
+    mutationFn: ({ id, message }: { id: string; message: string }) => updateRoleCommunicationManagerMessage(id, message),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
+  const data = workspace.data;
+  const selected = data?.assignments.find((x) => x.communicationAssignmentId === selectedId)
+    ?? data?.assignments[0]
+    ?? null;
+
+  const metrics = data ? [
+    [isEnglish ? 'Affected people' : 'Personas afectadas', data.totalAffectedPeople, Users],
+    [isEnglish ? 'Not prepared' : 'Sin preparar', data.notPrepared, ShieldCheck],
+    [isEnglish ? 'Ready to send' : 'Listas para enviar', data.readyToSend, Send],
+    [isEnglish ? 'Sent' : 'Enviadas', data.sent, MailCheck],
+    [isEnglish ? 'Opened' : 'Abiertas', data.opened, Eye],
+    [isEnglish ? 'Acknowledged' : 'Acusadas', data.acknowledged, CheckCircle2],
+    [isEnglish ? 'Manager follow-up' : 'Seguimiento manager', data.managerFollowUpRequired, UserRoundCheck],
+  ] as const : [];
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6">
+      <button onClick={() => navigate(`/enterprise-evolution/initiatives/${initiativeId}`)} className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-slate-600">
+        <ArrowLeft className="h-4 w-4" /> {isEnglish ? 'Initiative workspace' : 'Espacio de iniciativa'}
+      </button>
+      <header className="rounded-3xl border border-indigo-200 bg-gradient-to-br from-white via-indigo-50 to-violet-50 p-7 dark:border-indigo-400/20 dark:from-white/5 dark:to-violet-500/5">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">7 · {isEnglish ? 'Communication' : 'Comunicación'}</p>
+        <h1 className="mt-2 text-3xl font-semibold text-slate-900 dark:text-white">{data?.initiativeName ?? (isEnglish ? 'Role Communication' : 'Comunicación por rol')}</h1>
+        <div className="mt-2 flex flex-wrap gap-2 text-xs">
+          <span className="rounded-full bg-white/80 px-3 py-1 text-slate-600">{data?.initiativeNumber}</span>
+          <span className="rounded-full bg-indigo-100 px-3 py-1 text-indigo-700">{data?.initiativeStatus}</span>
+        </div>
+        <p className="mt-3 max-w-3xl text-base leading-6 text-slate-600 dark:text-white/60">
+          {isEnglish
+            ? 'Deliver the approved Role Card, record receipt, and request manager clarification when needed.'
+            : 'Entrega el Role Card aprobado, registra su recepción y solicita aclaración del manager cuando sea necesario.'}
+        </p>
+      </header>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+        {metrics.map(([label, value, Icon]) => (
+          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-white/5">
+            <Icon className="h-4 w-4 text-indigo-500" />
+            <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{value}</p>
+            <p className="text-xs text-slate-500 dark:text-white/50">{label}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <button
+          disabled={prepare.isPending}
+          onClick={() => {
+            const hasExisting = Boolean(data?.assignments.length);
+            const message = hasExisting
+              ? (isEnglish
+                  ? 'Prepare again? This refreshes the latest Role Card metadata for Ready to send communications. Your edited manager message and already sent/opened/acknowledged communications will not be replaced.'
+                  : '¿Preparar nuevamente? Esto actualizará la metadata del Role Card en comunicaciones listas para enviar. No reemplazará el mensaje del manager ya editado ni comunicaciones enviadas, abiertas o acusadas.')
+              : (isEnglish
+                  ? 'Prepare communications for every person affected by a published Role Card?'
+                  : '¿Preparar comunicaciones para cada persona afectada por un Role Card publicado?');
+            if (window.confirm(message)) prepare.mutate();
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+        >
+          <Users className="h-4 w-4" /> {isEnglish ? 'Prepare role communications' : 'Preparar comunicaciones por rol'}
+        </button>
+        <button
+          disabled={send.isPending || !(data?.assignments.some((x) => x.status === 'ReadyToSend'))}
+          onClick={() => data?.assignments.filter((x) => x.status === 'ReadyToSend').forEach((x) => send.mutate(x.communicationAssignmentId))}
+          className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+        >
+          <Send className="h-4 w-4" /> {isEnglish ? 'Send ready communications' : 'Enviar comunicaciones listas'}
+        </button>
+      </div>
+      {prepare.error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{prepare.error instanceof Error ? prepare.error.message : 'Error'}</p> : null}
+      {prepare.isPending ? (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-700 dark:border-indigo-400/20 dark:bg-indigo-500/10 dark:text-indigo-200">
+          {isEnglish ? 'Refreshing Role Card metadata… Existing communication details remain available below.' : 'Actualizando metadata del Role Card… El detalle existente permanece disponible abajo.'}
+        </div>
+      ) : null}
+
+      <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/5">
+          <div className="border-b border-slate-100 p-4 dark:border-white/10">
+            <h2 className="font-semibold text-slate-900 dark:text-white">{isEnglish ? 'People and delivery status' : 'Personas y estado de entrega'}</h2>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-white/10">
+            {(data?.assignments ?? []).map((assignment) => (
+              <button key={assignment.communicationAssignmentId} onClick={() => setSelectedId(assignment.communicationAssignmentId)}
+                className={`flex w-full items-center gap-3 p-4 text-left hover:bg-slate-50 dark:hover:bg-white/5 ${selectedId === assignment.communicationAssignmentId ? 'bg-indigo-50/60 dark:bg-indigo-500/10' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-900 dark:text-white">{assignment.personName}</p>
+                  <p className="mt-0.5 text-sm text-slate-500 dark:text-white/50">{assignment.roleName} · v{assignment.roleCardVersion}</p>
+                  <p className="mt-1 text-xs text-slate-400">{isEnglish ? 'Sent' : 'Enviado'}: {assignment.sentAtUtc ? new Date(assignment.sentAtUtc).toLocaleString() : '—'}</p>
+                </div>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle[assignment.status]}`}>{assignment.status}</span>
+              </button>
+            ))}
+            {!data?.assignments.length ? (
+              <p className="p-8 text-center text-sm text-slate-400">{isEnglish ? 'No communications prepared yet.' : 'Aún no hay comunicaciones preparadas.'}</p>
+            ) : null}
+          </div>
+        </section>
+
+        <aside className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-white/10 dark:bg-white/5">
+          {selected ? <AssignmentDetail assignment={selected} isEnglish={isEnglish} onSend={() => send.mutate(selected.communicationAssignmentId)}
+            onComplete={() => selected.openClarification && complete.mutate(selected.openClarification.requestId)}
+            onSaveMessage={(message) => updateMessage.mutate({ id: selected.communicationAssignmentId, message })}
+            onCancel={() => { const reason = window.prompt(isEnglish ? 'Cancellation reason' : 'Motivo de cancelación'); if (reason?.trim()) cancel.mutate({ id: selected.communicationAssignmentId, reason: reason.trim() }); }} />
+            : <div className="py-16 text-center text-sm text-slate-400"><History className="mx-auto mb-3 h-7 w-7" />{isEnglish ? 'Select a person to view delivery history.' : 'Selecciona una persona para ver su historial de entrega.'}</div>}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function AssignmentDetail({ assignment, isEnglish, onSend, onComplete, onCancel, onSaveMessage }: {
+  assignment: RoleCommunicationAssignmentDto; isEnglish: boolean; onSend: () => void; onComplete: () => void; onCancel: () => void; onSaveMessage: (message: string) => void;
+}) {
+  const [message, setMessage] = useState(assignment.managerMessage ?? '');
+  return <div className="space-y-5">
+    <div>
+      <p className="text-lg font-semibold text-slate-900 dark:text-white">{assignment.personName}</p>
+      <p className="text-sm text-slate-500">{assignment.roleName} · Role Card v{assignment.roleCardVersion}</p>
+    </div>
+    <div className="rounded-2xl bg-indigo-50 p-4 dark:bg-indigo-500/10">
+      <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">{isEnglish ? 'Employee view' : 'Vista del empleado'}</p>
+      <h3 className="mt-2 font-semibold text-slate-900 dark:text-white">{assignment.content.title}</h3>
+      <div className="mt-3 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-white/60">
+        <p><span className="font-semibold">{isEnglish ? 'Capability change:' : 'Cambio de Capability:'}</span> {assignment.content.capabilityChangeTitle ?? '—'}</p>
+        <p className="mt-1"><span className="font-semibold">{isEnglish ? 'Process:' : 'Proceso:'}</span> {assignment.content.sourceName ?? '—'}{assignment.content.sourceId ? ` · ${assignment.content.sourceId}` : ''}</p>
+        <p className="mt-1"><span className="font-semibold">{isEnglish ? 'Studio course:' : 'Curso Studio:'}</span> {assignment.content.studioDocumentId ?? '—'}{assignment.content.courseVersion ? ` · v${assignment.content.courseVersion}` : ''}</p>
+        <p className="mt-1"><span className="font-semibold">{isEnglish ? 'Last updated by:' : 'Última modificación:'}</span> {assignment.content.courseLastUpdatedBy ?? '—'}{assignment.content.courseLastUpdatedAtUtc ? ` · ${new Date(assignment.content.courseLastUpdatedAtUtc).toLocaleString()}` : ''}</p>
+      </div>
+      <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-400/20 dark:bg-sky-500/5">
+        <p className="text-sm font-semibold text-sky-800 dark:text-sky-200">{isEnglish ? 'Manager message' : 'Mensaje del manager'}</p>
+        {assignment.status === 'ReadyToSend' ? (
+          <>
+            <div className="mt-2 rounded-xl border border-sky-200 bg-white p-4 text-sm leading-6 text-slate-600 shadow-sm dark:border-white/10 dark:bg-white/5 dark:text-white/70">
+              <div className="mb-3 grid gap-2 sm:grid-cols-3">
+                <div className="rounded-lg bg-indigo-50 px-3 py-2 dark:bg-indigo-500/10"><span className="block text-[10px] font-semibold uppercase tracking-wide text-indigo-500">Process</span><span className="font-medium text-indigo-900 dark:text-indigo-200">{assignment.content.sourceName ?? '—'}</span></div>
+                <div className="rounded-lg bg-emerald-50 px-3 py-2 dark:bg-emerald-500/10"><span className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-500">New Engrams</span><span className="font-medium text-emerald-900 dark:text-emerald-200">{assignment.content.newEngramCount}</span></div>
+                <div className="rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-500/10"><span className="block text-[10px] font-semibold uppercase tracking-wide text-amber-500">Review Engrams</span><span className="font-medium text-amber-900 dark:text-amber-200">{assignment.content.modifiedEngramCount}</span></div>
+              </div>
+              <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={12} className="w-full resize-y rounded-xl border-0 bg-transparent p-0 text-sm leading-7 text-slate-700 outline-none dark:text-white/75" />
+            </div>
+            <button type="button" onClick={() => onSaveMessage(message)} className="mt-2 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white">{isEnglish ? 'Save manager message' : 'Guardar mensaje del manager'}</button>
+          </>
+        ) : <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{assignment.managerMessage}</p>}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        <span className="rounded-full bg-white px-2.5 py-1 text-slate-600">{assignment.content.roleName}</span>
+        {assignment.content.sourceName ? <span className="rounded-full bg-white px-2.5 py-1 text-slate-600">{assignment.content.sourceType} · {assignment.content.sourceName}</span> : null}
+      </div>
+      {assignment.content.milestoneName ? <p className="mt-2 text-xs text-indigo-700">{isEnglish ? 'Milestone:' : 'Milestone:'} {assignment.content.milestoneName}</p> : null}
+      {assignment.content.scopeSummary ? <p className="mt-3 text-sm leading-6 text-slate-600">{assignment.content.scopeSummary}</p> : null}
+      <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-600 dark:text-white/65">{assignment.content.whatIsChanging}</p>
+      {assignment.content.whatIsNotChanging ? <p className="mt-3 text-sm text-slate-600"><span className="font-semibold">{isEnglish ? 'What is not changing: ' : 'Qué no cambia: '}</span>{assignment.content.whatIsNotChanging}</p> : null}
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xl font-bold text-emerald-700">{assignment.content.newEngramCount}</p><p className="text-[11px] text-emerald-800">{isEnglish ? 'new Engrams' : 'Engrams nuevos'}</p></div>
+        <div className="rounded-xl bg-amber-50 p-3"><p className="text-xl font-bold text-amber-700">{assignment.content.modifiedEngramCount}</p><p className="text-[11px] text-amber-800">{isEnglish ? 'to review' : 'por repasar'}</p></div>
+        <div className="rounded-xl bg-violet-50 p-3"><p className="text-xl font-bold text-violet-700">{assignment.content.lessonsImpacted}</p><p className="text-[11px] text-violet-800">{isEnglish ? 'impacted lessons' : 'lecciones impactadas'}</p></div>
+      </div>
+      {assignment.content.newEngramTitles.length + assignment.content.modifiedEngramTitles.length > 0 ? (
+        <div className="mt-4 space-y-2">
+          {assignment.content.newEngramTitles.map((title) => <p key={`new-${title}`} className="rounded-lg bg-white px-3 py-2 text-sm text-slate-600"><span className="mr-2 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">{isEnglish ? 'Learn' : 'Aprender'}</span>{title}</p>)}
+          {assignment.content.modifiedEngramTitles.map((title) => <p key={`modified-${title}`} className="rounded-lg bg-white px-3 py-2 text-sm text-slate-600"><span className="mr-2 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">{isEnglish ? 'Review' : 'Repasar'}</span>{title}</p>)}
+        </div>
+      ) : null}
+    </div>
+    {assignment.openClarification ? (
+      <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-400/20 dark:bg-rose-500/10">
+        <p className="text-sm font-semibold text-rose-700">{isEnglish ? 'Manager clarification requested' : 'Aclaración solicitada al manager'}</p>
+        <p className="mt-1 text-sm text-rose-700/80">{assignment.openClarification.optionalQuestion ?? (isEnglish ? 'No written question.' : 'Sin pregunta escrita.')}</p>
+        <button onClick={onComplete} className="mt-3 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white">{isEnglish ? 'Mark follow-up complete' : 'Marcar seguimiento completado'}</button>
+      </div>
+    ) : null}
+    <div className="space-y-2">
+      <p className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-white"><History className="h-4 w-4" />{isEnglish ? 'Delivery history' : 'Historial de entrega'}</p>
+      {assignment.events.map((event) => <p key={event.eventId} className="text-xs text-slate-500">{event.eventType} · {event.actorName ?? '—'} · {new Date(event.eventAtUtc).toLocaleString()}</p>)}
+    </div>
+    <div className="flex flex-wrap gap-2">
+      {assignment.status === 'ReadyToSend' ? <button onClick={onSend} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">{isEnglish ? 'Send' : 'Enviar'}</button> : null}
+      {!['Cancelled','Superseded'].includes(assignment.status) ? <button onClick={onCancel} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600"><XCircle className="h-3.5 w-3.5" />{isEnglish ? 'Cancel' : 'Cancelar'}</button> : null}
+    </div>
+  </div>;
+}

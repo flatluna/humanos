@@ -3,6 +3,7 @@ using System.Text.Json;
 using HumanOS.Agents.Studio;
 using HumanOS.Data;
 using HumanOS.Models.Capabilities.Studio;
+using HumanOS.Services;
 using HumanOS.Storage;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
@@ -23,11 +24,30 @@ public sealed class GenerateStructuredLearningSourceFrameRequestDto
     public string? ReferenceImageBase64 { get; set; }
 
     public string? Caption { get; set; }
+
+    /// <summary>Optional (2026-11-28) — when supplied, a small logo/caption
+    /// bearing this exact author/attribution name is requested in the
+    /// generated scene (e.g. a corner credit "Created by Jorge Perez"),
+    /// independent of any uploaded reference/logo image.</summary>
+    public string? AuthorName { get; set; }
+
+    /// <summary>Optional (2026-11-28) — when true, the backend runs a live
+    /// Bing/Web IQ grounding search on the prompt BEFORE generating the
+    /// image, and folds any verified findings into the image prompt so the
+    /// result can reflect real-world facts/details instead of only the
+    /// designer's own wording. Silently ignored if web grounding isn't
+    /// configured.</summary>
+    public bool UseWebSearch { get; set; }
 }
 
 public sealed class GenerateStructuredLearningSourceFrameResponseDto
 {
     public Guid IllustrationId { get; set; }
+
+    /// <summary>Citation URLs used to ground the image prompt, present only
+    /// when UseWebSearch was requested and actually found something
+    /// (2026-11-28).</summary>
+    public List<string> WebSearchCitations { get; set; } = [];
 }
 
 /// <summary>
@@ -45,17 +65,20 @@ public sealed class GenerateStructuredLearningSourceFrameFunction
     private readonly HumanOsDbContext _dbContext;
     private readonly CapabilityGraphIllustrationStorageService _illustrationStorage;
     private readonly GraphIllustrationImageService _imageService;
+    private readonly WebGroundingSearchService _webGroundingService;
     private readonly ILogger<GenerateStructuredLearningSourceFrameFunction> _logger;
 
     public GenerateStructuredLearningSourceFrameFunction(
         HumanOsDbContext dbContext,
         CapabilityGraphIllustrationStorageService illustrationStorage,
         GraphIllustrationImageService imageService,
+        WebGroundingSearchService webGroundingService,
         ILogger<GenerateStructuredLearningSourceFrameFunction> logger)
     {
         _dbContext = dbContext;
         _illustrationStorage = illustrationStorage;
         _imageService = imageService;
+        _webGroundingService = webGroundingService;
         _logger = logger;
     }
 
@@ -110,6 +133,36 @@ public sealed class GenerateStructuredLearningSourceFrameFunction
 
         // Capped so a runaway/adversarial prompt can't blow up cost or request size.
         var prompt = body.Prompt.Length > 800 ? body.Prompt[..800] : body.Prompt;
+
+        // Optional live Bing/Web IQ grounding BEFORE generating (2026-11-28) — the
+        // designer's own wording may be too generic/inaccurate, so an opt-in web
+        // search can ground the scene in verified real-world details. Best-effort:
+        // a failed/unconfigured search must never block image generation.
+        var webSearchCitations = new List<string>();
+        if (body.UseWebSearch && _webGroundingService.IsConfigured)
+        {
+            try
+            {
+                var searchResult = await _webGroundingService.SearchAsync(prompt, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(searchResult.Answer))
+                {
+                    prompt = $"{prompt}\n\nVerified real-world details found via web search (use these to ground the image, do not contradict them):\n{searchResult.Answer}";
+                    webSearchCitations = searchResult.Citations;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Web search grounding failed before generating a source-frame image for section {SectionId}; continuing without it.", sectionId);
+            }
+        }
+
+        // Optional author/attribution logo-caption (2026-11-28) — independent of any
+        // uploaded reference/logo image, the designer can ask for a small credit
+        // line baked into the generated scene itself.
+        if (!string.IsNullOrWhiteSpace(body.AuthorName))
+        {
+            prompt = $"{prompt}\n\nAlso include a small, unobtrusive logo/caption somewhere in a corner of the image with this exact attribution text: \"{body.AuthorName.Trim()}\".";
+        }
 
         byte[]? referenceImageBytes = null;
         if (!string.IsNullOrWhiteSpace(body.ReferenceImageBase64))
@@ -173,7 +226,8 @@ public sealed class GenerateStructuredLearningSourceFrameFunction
 
         return await FunctionResponseFactory.SuccessResponseAsync(request, new GenerateStructuredLearningSourceFrameResponseDto
         {
-            IllustrationId = illustration.StructuredLearningIllustrationId
+            IllustrationId = illustration.StructuredLearningIllustrationId,
+            WebSearchCitations = webSearchCitations
         }, HttpStatusCode.Created, cancellationToken: cancellationToken);
     }
 }

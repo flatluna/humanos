@@ -4,15 +4,19 @@ import {
   GraduationCap,
   Layers,
   Hash,
-  ExternalLink,
   ChevronRight,
-  BookOpen,
   Sparkles,
   Quote,
   GitMerge,
   CheckSquare,
   Square,
+  List,
+  Network,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
+import { CrossCourseGraph } from './CrossCourseGraph';
+import { EntityDetailPanel } from './EntityDetailPanel';
 import { useAuth } from '@/auth/AuthContext';
 import { useI18n } from '@/features/capabilities/i18n/useI18n';
 import { getEnrolledStructuredLearningDocuments } from '@/features/capabilities/api/enrolledStructuredLearningApi';
@@ -62,6 +66,9 @@ export function CrossCourseEntitiesPage() {
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [selectedCourseCountFacet, setSelectedCourseCountFacet] = useState<number | 'ALL'>('ALL');
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'graph'>('list');
+  const [graphMinCourses, setGraphMinCourses] = useState(2);
+  const [graphFullscreen, setGraphFullscreen] = useState(false);
 
   useEffect(() => {
     if (!personId) return;
@@ -276,8 +283,79 @@ export function CrossCourseEntitiesPage() {
               <Quote className="h-4 w-4 text-sky-600 dark:text-sky-300" />
               <strong>{data.totalOccurrences}</strong> {isEn ? 'Citations across engrams' : 'Apariciones en engrams'}
             </span>
+
+            {/* List ⇄ Graph toggle */}
+            <div className="ml-auto flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-white/10 p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  viewMode === 'list'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                {isEn ? 'List' : 'Lista'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('graph')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  viewMode === 'graph'
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Network className="h-3.5 w-3.5" />
+                {isEn ? 'Graph' : 'Grafo'}
+              </button>
+            </div>
           </div>
 
+          {viewMode === 'graph' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {isEn ? 'Minimum shared courses' : 'Mínimo de cursos compartidos'}
+                  </span>
+                  <select
+                    value={graphMinCourses}
+                    onChange={(e) => setGraphMinCourses(Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/80 px-2 py-1 text-xs text-slate-700 dark:text-slate-300 focus:border-sky-500/50 focus:outline-none"
+                  >
+                    {Array.from({ length: Math.max(selectedCourseIds.length - 1, 1) }, (_, i) => i + 2).map((n) => (
+                      <option key={n} value={n}>
+                        {n}+
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGraphFullscreen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:border-sky-500/50"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  {isEn ? 'Expand' : 'Expandir'}
+                </button>
+              </div>
+              <CrossCourseGraph
+                data={data}
+                minCoursesCount={graphMinCourses}
+                selectedEntityId={selectedEntityId}
+                onSelectEntity={setSelectedEntityId}
+                isEn={isEn}
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {isEn
+                  ? 'Amber nodes are courses. Click a concept node to see its detail below.'
+                  : 'Los nodos ámbar son cursos. Haz clic en un nodo de concepto para ver su detalle abajo.'}
+              </p>
+              <EntityDetailPanel entity={activeEntity} isEn={isEn} onOpenEngram={setOpenEngram} />
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left: Entities List */}
             <div className="flex flex-col lg:col-span-5 xl:col-span-4 space-y-3">
@@ -414,115 +492,61 @@ export function CrossCourseEntitiesPage() {
 
             {/* Right: Entity Detail */}
             <div className="lg:col-span-7 xl:col-span-8">
-              {activeEntity ? (
-                <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 p-6 sm:p-7 shadow-lg space-y-6">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-200 dark:border-white/10 pb-5">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-lg bg-sky-500/15 px-2.5 py-1 text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300 border border-sky-500/30">
-                          {activeEntity.entityType || 'Entity'}
-                        </span>
-                      </div>
-                      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                        {activeEntity.canonicalName}
-                      </h2>
-                      {activeEntity.description && (
-                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                          {activeEntity.description}
-                        </p>
-                      )}
-                    </div>
-                    <div className="shrink-0 rounded-2xl bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/20 p-4 text-center sm:text-right min-w-[130px]">
-                      <div className="text-3xl sm:text-4xl font-extrabold text-sky-600 dark:text-sky-400">
-                        {activeEntity.totalOccurrences}
-                      </div>
-                      <div className="text-xs text-slate-600 dark:text-slate-400 font-medium">
-                        {isEn ? 'total citations' : 'menciones en total'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-purple-700 dark:text-purple-300 font-semibold">
-                        {activeEntity.distinctCoursesCount} {isEn ? 'crossed courses' : 'cursos cruzados'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-4">
-                      {isEn ? 'Occurrences by Course & Engram' : 'Apariciones por Curso y Engrama'}
-                    </h3>
-                    <div className="space-y-6">
-                      {Array.from(new Set(activeEntity.occurrences.map((o) => o.courseId))).map((courseId) => {
-                        const courseOccs = activeEntity.occurrences.filter((o) => o.courseId === courseId);
-                        const courseName = courseOccs[0]?.courseName ?? 'Course';
-                        return (
-                          <div key={courseId} className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 p-4 sm:p-5">
-                            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3 mb-3">
-                              <div className="flex items-center gap-2">
-                                <GraduationCap className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                                <span className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-                                  {courseName}
-                                </span>
-                              </div>
-                              <span className="text-xs text-sky-700 dark:text-sky-300 font-bold bg-sky-100 dark:bg-sky-500/10 px-2.5 py-0.5 rounded-full border border-sky-300/60 dark:border-sky-500/20">
-                                {courseOccs.length} {courseOccs.length === 1 ? (isEn ? 'citation' : 'aparición') : (isEn ? 'citations' : 'apariciones')}
-                              </span>
-                            </div>
-                            <div className="space-y-3">
-                              {courseOccs.map((occ, idx) => (
-                                <div
-                                  key={`${occ.engramId}-${idx}`}
-                                  className="rounded-xl border border-slate-200/80 dark:border-white/5 bg-white dark:bg-white/[0.02] p-3.5 transition-colors hover:border-slate-300 dark:hover:border-white/10"
-                                >
-                                  <div className="flex items-start justify-between gap-3">
-                                    <button
-                                      type="button"
-                                      onClick={() => setOpenEngram(occ)}
-                                      className="group flex items-start gap-2.5 text-left text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 hover:text-sky-600 dark:hover:text-white cursor-pointer"
-                                    >
-                                      <BookOpen className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5 group-hover:scale-110 transition-transform" />
-                                      <div>
-                                        <span className="group-hover:text-sky-600 dark:group-hover:text-sky-300 transition-colors">
-                                          {occ.engramTitle}
-                                        </span>
-                                        {occ.chapterTitle && (
-                                          <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                                            {occ.chapterTitle}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setOpenEngram(occ)}
-                                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-purple-50 dark:bg-purple-500/10 px-2.5 py-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/20 transition cursor-pointer"
-                                    >
-                                      <span>{isEn ? 'View Engram' : 'Ver Engrama'}</span>
-                                      <ExternalLink className="h-3 w-3" />
-                                    </button>
-                                  </div>
-                                  {occ.sourceText && (
-                                    <div className="mt-2.5 rounded-lg bg-slate-100 dark:bg-black/40 p-3 border-l-2 border-sky-500 text-xs italic text-slate-700 dark:text-slate-300 leading-relaxed">
-                                      "{occ.sourceText}"
-                                    </div>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/40 p-12 text-center text-sm text-slate-500">
-                  {isEn
-                    ? 'Select an entity from the list to view its occurrences and verbatim source quotes.'
-                    : 'Selecciona una entidad de la lista para ver sus apariciones y citas textuales de origen.'}
-                </div>
-              )}
+              <EntityDetailPanel entity={activeEntity} isEn={isEn} onOpenEngram={setOpenEngram} />
             </div>
           </div>
+          )}
         </>
+      )}
+
+      {data && viewMode === 'graph' && graphFullscreen && (
+        <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950/98 p-3 sm:p-5">
+          <div className="flex items-center justify-between gap-3 pb-3">
+            <div className="flex items-center gap-3">
+              <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold text-white">
+                <Network className="h-4 w-4 text-sky-400" />
+                {isEn ? 'Knowledge Graph — Fullscreen' : 'Grafo de Conocimiento — Pantalla completa'}
+              </h2>
+              <span className="text-xs font-semibold text-slate-400">
+                {isEn ? 'Minimum shared courses' : 'Mínimo de cursos compartidos'}
+              </span>
+              <select
+                value={graphMinCourses}
+                onChange={(e) => setGraphMinCourses(Number(e.target.value))}
+                className="rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-xs text-slate-200 focus:border-sky-500/50 focus:outline-none"
+              >
+                {Array.from({ length: Math.max(selectedCourseIds.length - 1, 1) }, (_, i) => i + 2).map((n) => (
+                  <option key={n} value={n}>
+                    {n}+
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGraphFullscreen(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              {isEn ? 'Collapse' : 'Contraer'}
+            </button>
+          </div>
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="lg:col-span-7 xl:col-span-8">
+              <CrossCourseGraph
+                data={data}
+                minCoursesCount={graphMinCourses}
+                selectedEntityId={selectedEntityId}
+                onSelectEntity={setSelectedEntityId}
+                isEn={isEn}
+                fullscreen
+              />
+            </div>
+            <div className="min-h-0 overflow-y-auto lg:col-span-5 xl:col-span-4">
+              <EntityDetailPanel entity={activeEntity} isEn={isEn} onOpenEngram={setOpenEngram} />
+            </div>
+          </div>
+        </div>
       )}
 
       {openEngram && (

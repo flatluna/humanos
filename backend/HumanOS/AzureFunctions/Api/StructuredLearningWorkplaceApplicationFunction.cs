@@ -131,6 +131,7 @@ public sealed class StructuredLearningWorkplaceApplicationFunction
         public string Message { get; set; } = string.Empty;
         public string? SessionId { get; set; }
         public string? LanguageCode { get; set; }
+        public Guid? EngramSessionId { get; set; }
     }
 
     [Function("PostStructuredLearningWorkplaceChat")]
@@ -157,6 +158,7 @@ public sealed class StructuredLearningWorkplaceApplicationFunction
                 body.Message,
                 body.SessionId,
                 body.LanguageCode,
+                body.EngramSessionId,
                 cancellationToken);
 
             return await FunctionResponseFactory.SuccessResponseAsync(request, result, cancellationToken: cancellationToken);

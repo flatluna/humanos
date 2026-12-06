@@ -278,10 +278,12 @@ public class StructuredLearningKnowledgeFactGenerationAgent
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(response);
-        if (response.EngramId != request.EngramId || response.EngramName != request.EngramName || response.Language != request.Language)
-        {
-            throw new InvalidOperationException("Knowledge Fact response identity does not match the request.");
-        }
+        // NOTE: EngramId/EngramName/Language are no longer compared here —
+        // the caller now overwrites response.EngramId/EngramName/Language
+        // from the request before validation, since those echoed fields are
+        // never actually used downstream and requiring the model to
+        // transcribe a GUID/title perfectly was dropping entire otherwise-
+        // valid fact batches over a single mistyped character.
 
         var entityIds = request.Entities.Select(entity => entity.EntityId).ToHashSet();
         var connections = request.Connections.ToDictionary(connection => connection.ConnectionId);

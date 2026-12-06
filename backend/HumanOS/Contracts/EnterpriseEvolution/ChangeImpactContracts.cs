@@ -76,11 +76,24 @@ public sealed class ScopeImpactCandidate
 
     public string ImpactStatement { get; set; } = null!;
 
-    /// <summary>HIGH | MEDIUM | LOW.</summary>
-    public string ConfidenceLevel { get; set; } = null!;
+    /// <summary>HIGH | MEDIUM | LOW, or null ("TBD") when the magnitude can't be
+    /// assessed yet because ValidationStatus is NEEDS_VALIDATION.</summary>
+    public string? ConfidenceLevel { get; set; }
 
-    /// <summary>Short explanation of why the AI suggested this impact.</summary>
+    /// <summary>Short explanation of why the AI suggested this impact. Prefixed
+    /// with "Direct requirement:"/"Derived requirement:"/"Agent
+    /// recommendation:" (the Basis).</summary>
     public string ReasoningStatement { get; set; } = null!;
+
+    /// <summary>CONFIRMED | NEEDS_VALIDATION | NOT_APPLICABLE — independent from
+    /// the Basis above. NEEDS_VALIDATION means this impact depends on a fact
+    /// (e.g. an application's actual role in the process) that is not yet
+    /// confirmed by the Narrative/Scope.</summary>
+    public string? ValidationStatus { get; set; }
+
+    /// <summary>A short yes/no question a human could answer to resolve the
+    /// ambiguity. Present only when ValidationStatus is NEEDS_VALIDATION.</summary>
+    public string? ValidationQuestion { get; set; }
 
     public string? SourceNarrativeElement { get; set; }
 }

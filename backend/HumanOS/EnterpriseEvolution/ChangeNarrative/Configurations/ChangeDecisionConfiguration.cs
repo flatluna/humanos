@@ -22,8 +22,7 @@ public sealed class ChangeDecisionConfiguration : IEntityTypeConfiguration<Chang
         builder.Property(x => x.NarrativeVersionId)
             .IsRequired();
 
-        builder.Property(x => x.DecisionTypeId)
-            .IsRequired();
+        builder.Property(x => x.DecisionTypeId);
 
         builder.Property(x => x.DecisionMakerTenantUserPersonId)
             .IsRequired();
@@ -36,13 +35,21 @@ public sealed class ChangeDecisionConfiguration : IEntityTypeConfiguration<Chang
             .IsRequired();
 
         builder.Property(x => x.DecisionReason)
-            .HasMaxLength(2000)
-            .IsRequired();
+            .HasMaxLength(2000);
 
         builder.Property(x => x.Conditions)
             .HasMaxLength(3000);
 
         builder.Property(x => x.ConditionsDueDate);
+
+        builder.Property(x => x.ReadinessStatusAtDecisionCode)
+            .HasMaxLength(30);
+
+        builder.Property(x => x.ResubmissionAllowed);
+
+        builder.Property(x => x.IsDraft)
+            .HasDefaultValue(false)
+            .IsRequired();
 
         builder.Property(x => x.SupersedesDecisionId);
 
@@ -169,13 +176,17 @@ public sealed class ChangeDecisionConfiguration : IEntityTypeConfiguration<Chang
         {
             table.HasCheckConstraint(
                 "CK_ChangeDecision_DecisionReason_NotEmpty",
-                "LEN(TRIM([DecisionReason])) > 0");
+                "[IsDraft] = 1 OR ([DecisionReason] IS NOT NULL AND LEN(TRIM([DecisionReason])) > 0)");
+
+            table.HasCheckConstraint(
+                "CK_ChangeDecision_DecisionType_RequiredWhenRecorded",
+                "[IsDraft] = 1 OR [DecisionTypeId] IS NOT NULL");
 
             // "Required for conditional approval" (doc) — DecisionTypeId 2 is
             // seeded as CONDITIONALLY_APPROVE in ChangeDecisionTypeConfiguration.
             table.HasCheckConstraint(
                 "CK_ChangeDecision_Conditions_RequiredForConditionalApprove",
-                "[DecisionTypeId] <> 2 OR ([Conditions] IS NOT NULL AND LEN(TRIM([Conditions])) > 0)");
+                "[IsDraft] = 1 OR [DecisionTypeId] <> 2 OR ([Conditions] IS NOT NULL AND LEN(TRIM([Conditions])) > 0)");
 
             table.HasCheckConstraint(
                 "CK_ChangeDecision_DeletedState",

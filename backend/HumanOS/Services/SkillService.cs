@@ -31,6 +31,7 @@ public sealed class SkillService
         "soft-skills",
         "department-processes",
         "hr-processes",
+        "policies",
     ];
 
     private readonly HumanOsDbContext _dbContext;

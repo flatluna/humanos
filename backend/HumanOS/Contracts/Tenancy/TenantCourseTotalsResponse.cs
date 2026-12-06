@@ -19,6 +19,8 @@ public sealed class TenantCourseTotalsStepResponse
 
     public int ImagesGeneratedCount { get; set; }
 
+    public decimal ImageCostUsd { get; set; }
+
     public int VideosGeneratedCount { get; set; }
 
     public decimal EstimatedCostUsd { get; set; }
@@ -42,6 +44,8 @@ public sealed class TenantCourseTotalsResponse
     public long TotalElapsedMilliseconds { get; set; }
 
     public int ImagesGeneratedCount { get; set; }
+
+    public decimal ImageCostUsd { get; set; }
 
     public int VideosGeneratedCount { get; set; }
 

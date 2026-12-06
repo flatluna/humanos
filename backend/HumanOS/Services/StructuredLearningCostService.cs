@@ -52,6 +52,14 @@ public sealed class StructuredLearningCostService
             : 0.04m;
     }
 
+    private decimal ReadRate(string key, decimal fallback)
+    {
+        var raw = _configuration[key];
+        return decimal.TryParse(raw, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : fallback;
+    }
+
     public async Task<IReadOnlyList<StructuredLearningCostSummaryResponse>> GetSummariesAsync(
         Guid? tenantId = null,
         CancellationToken cancellationToken = default)
@@ -286,6 +294,23 @@ public sealed class StructuredLearningCostService
             .AsNoTracking()
             .Where(u => u.StructuredLearningDocumentId == documentId && u.StructuredLearningDocumentSectionId != null)
             .ToListAsync(cancellationToken);
+        var practiceUsageRows = await _dbContext.StructuredLearningEngramRuntimeUsages
+            .AsNoTracking()
+            .Where(u => u.StructuredLearningDocumentId == documentId && u.StepType == "Practice"
+                && u.StructuredLearningDocumentSectionId != null)
+            .ToListAsync(cancellationToken);
+        var practiceCounts = await _dbContext.StructuredLearningWorkplacePractices
+            .AsNoTracking()
+            .Where(p => p.Section.StructuredLearningDocumentId == documentId)
+            .GroupBy(p => p.StructuredLearningDocumentSectionId)
+            .Select(g => new
+            {
+                SectionId = g.Key,
+                CaseCount = g.Count(),
+                AttemptCount = g.Sum(p => p.Attempts.Count),
+                ImageCount = g.Count(p => p.HasVisualAidImage),
+            })
+            .ToListAsync(cancellationToken);
 
         var illustrations = await _dbContext.StructuredLearningIllustrations
             .AsNoTracking()
@@ -301,12 +326,22 @@ public sealed class StructuredLearningCostService
         foreach (var section in sections)
         {
             var rows = usageRows.Where(u => u.StructuredLearningDocumentSectionId == section.StructuredLearningDocumentSectionId).ToList();
+            var sectionPracticeRows = practiceUsageRows
+                .Where(u => u.StructuredLearningDocumentSectionId == section.StructuredLearningDocumentSectionId)
+                .ToList();
+            var practiceCount = practiceCounts.FirstOrDefault(p => p.SectionId == section.StructuredLearningDocumentSectionId);
             var sectionIllustrations = illustrations.Where(i => i.StructuredLearningDocumentSectionId == section.StructuredLearningDocumentSectionId).ToList();
-            var imagesGeneratedCount = sectionIllustrations.Count(i => i.MediaType != "Video");
+            var practiceImagesGeneratedCount = Math.Max(
+                practiceCount?.ImageCount ?? 0,
+                sectionPracticeRows.Where(r => r.Channel == "Image")
+                    .Sum(r => Math.Max(1, r.CharacterCount)));
+            var imagesGeneratedCount = sectionIllustrations.Count(i => i.MediaType != "Video") + practiceImagesGeneratedCount;
             var videosGeneratedCount = sectionIllustrations.Count(i => i.MediaType == "Video");
             var videoCostUsd = Math.Round(sectionIllustrations.Where(i => i.MediaType == "Video").Sum(i => VideoCostForModel(i.ImageModel)), 4);
 
-            if (rows.Count == 0 && imagesGeneratedCount == 0 && videosGeneratedCount == 0)
+            if (rows.Count == 0 && sectionPracticeRows.Count == 0
+                && imagesGeneratedCount == 0 && videosGeneratedCount == 0
+                && (practiceCount?.CaseCount ?? 0) == 0)
             {
                 continue;
             }
@@ -321,6 +356,16 @@ public sealed class StructuredLearningCostService
                     CachedInputTokens = u.CachedInputTokens,
                 })
                 .ToList();
+            var practiceTextRows = sectionPracticeRows.Where(r =>
+                r.Channel is "Text" or "PracticeCreate" or "PracticeGrade" or "PracticeImprove").ToList();
+            tokenUsage.AddRange(practiceTextRows.Select(u => new AgentTokenUsage
+            {
+                AgentName = "StructuredLearningWorkplacePractice",
+                ModelName = u.ModelName ?? string.Empty,
+                InputTokens = u.InputTokens,
+                OutputTokens = u.OutputTokens,
+                CachedInputTokens = u.CachedInputTokens,
+            }));
             var estimate = TokenCostEstimator.Estimate(tokenUsage, imagesGeneratedCount, _configuration);
             var modelBreakdown = TokenCostEstimator.EstimateByModel(tokenUsage, _configuration)
                 .Select(m => new StructuredLearningEngramModelCostResponse
@@ -351,17 +396,42 @@ public sealed class StructuredLearningCostService
                     TotalCostUsd = Math.Round(g.Count() * VideoCostForModel(g.Key), 4),
                 })
                 .ToList();
+            var practiceVoiceRows = sectionPracticeRows.Where(r => r.Channel == "Voice").ToList();
+            var practiceVoiceCostUsd = Math.Round(practiceVoiceRows.Sum(r =>
+            {
+                var prefix = $"AgentPricing:Models:{r.ModelName ?? "gpt-realtime-mini"}";
+                var modelCost =
+                    (r.AudioInputTokens - r.CachedAudioInputTokens) / 1_000_000m * ReadRate($"{prefix}:AudioInputPerMillionTokens", 10.00m)
+                    + r.CachedAudioInputTokens / 1_000_000m * ReadRate($"{prefix}:CachedAudioInputPerMillionTokens", 0.30m)
+                    + r.AudioOutputTokens / 1_000_000m * ReadRate($"{prefix}:AudioOutputPerMillionTokens", 20.00m)
+                    + (r.TextInputTokens - r.CachedTextInputTokens) / 1_000_000m * ReadRate($"{prefix}:TextInputPerMillionTokens", 0.60m)
+                    + r.CachedTextInputTokens / 1_000_000m * ReadRate($"{prefix}:CachedTextInputPerMillionTokens", 0.06m)
+                    + r.TextOutputTokens / 1_000_000m * ReadRate($"{prefix}:TextOutputPerMillionTokens", 2.40m);
+                return modelCost + r.DurationSeconds / 60m
+                    * ReadRate("AgentPricing:Whisper1PerMinuteUsd", 0.006m);
+            }), 4);
+            var practiceTextCostUsd = TokenCostEstimator.Estimate(
+                tokenUsage.Skip(rows.Count).ToList(), 0, _configuration).TotalCostUsd;
+            var practiceImageCostUsd = Math.Round(
+                practiceImagesGeneratedCount * ReadImageRate(), 4);
+            var practiceCostUsd = Math.Round(
+                practiceTextCostUsd + practiceVoiceCostUsd + practiceImageCostUsd, 4);
+            var practiceInputTokens = sectionPracticeRows.Sum(r => (long)r.InputTokens);
+            var practiceOutputTokens = sectionPracticeRows.Sum(r => (long)r.OutputTokens);
+            var practiceCachedInputTokens = sectionPracticeRows.Sum(r => (long)r.CachedInputTokens);
 
             results.Add(new StructuredLearningEngramCostResponse
             {
                 StructuredLearningDocumentSectionId = section.StructuredLearningDocumentSectionId,
                 ChapterTitle = section.ChapterTitle,
                 SubchapterTitle = section.SubchapterTitle,
-                Steps = string.Join(", ", rows.Select(u => u.StepName).Distinct()),
-                CallCount = rows.Count,
-                InputTokens = rows.Sum(u => (long)u.InputTokens),
-                OutputTokens = rows.Sum(u => (long)u.OutputTokens),
-                CachedInputTokens = rows.Sum(u => (long)u.CachedInputTokens),
+                Steps = string.Join(", ", rows.Select(u => u.StepName)
+                    .Concat(sectionPracticeRows.Count > 0 ? ["Practice"] : [])
+                    .Distinct()),
+                CallCount = rows.Count + practiceTextRows.Count + practiceVoiceRows.Count + practiceImagesGeneratedCount,
+                InputTokens = rows.Sum(u => (long)u.InputTokens) + practiceInputTokens,
+                OutputTokens = rows.Sum(u => (long)u.OutputTokens) + practiceOutputTokens,
+                CachedInputTokens = rows.Sum(u => (long)u.CachedInputTokens) + practiceCachedInputTokens,
                 ModelBreakdown = modelBreakdown,
                 LlmCostUsd = Math.Round(estimate.TotalCostUsd - estimate.ImageCostUsd, 4),
                 ImagesGeneratedCount = imagesGeneratedCount,
@@ -370,7 +440,13 @@ public sealed class StructuredLearningCostService
                 VideosGeneratedCount = videosGeneratedCount,
                 VideoModelBreakdown = videoModelBreakdown,
                 VideoCostUsd = videoCostUsd,
-                TotalCostUsd = Math.Round(estimate.TotalCostUsd + videoCostUsd, 4),
+                PracticeCaseCount = practiceCount?.CaseCount ?? 0,
+                PracticeAttemptCount = practiceCount?.AttemptCount ?? 0,
+                PracticeVoiceSessionCount = practiceVoiceRows.Count,
+                PracticeVoiceDurationSeconds = practiceVoiceRows.Sum(r => r.DurationSeconds),
+                PracticeImagesGeneratedCount = practiceImagesGeneratedCount,
+                PracticeCostUsd = practiceCostUsd,
+                TotalCostUsd = Math.Round(estimate.TotalCostUsd + videoCostUsd + practiceVoiceCostUsd, 4),
             });
         }
 

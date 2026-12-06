@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using Docnet.Core;
 using Docnet.Core.Models;
@@ -119,6 +120,22 @@ public static class PdfTextExtractor
     /// INDIVIDUAL bounding boxes are modest, but whose combined footprint
     /// is clearly a real figure, not random scattered table graphics.</summary>
     private const double MinSignificantVectorDrawingUnionDimensionPoints = 80;
+
+    /// <summary>(2026-11-25 "plain table mistaken for a chart" fix) A page
+    /// whose real extracted <c>page.Text</c> already has at least this many
+    /// characters is almost certainly a normal text/table page — e.g. an
+    /// ordinary table's cell borders and header/row background fills are
+    /// themselves large axis-aligned rectangles that easily clear
+    /// <see cref="MinSignificantVectorDrawingUnionDimensionPoints"/>, even
+    /// though every bit of that table's content is already fully present
+    /// in <c>page.Text</c>. The whole-page rasterization fallback exists
+    /// ONLY for the case where a chart/diagram's content has NO text
+    /// equivalent at all (e.g. a pie chart's wedges, a flow diagram's boxes
+    /// connected by arrows) — a text-rich page by definition already has
+    /// its content captured, so rasterizing it again would only produce a
+    /// redundant, reformatted duplicate of the same text for the vision
+    /// model to describe.</summary>
+    private const int MinTextLengthThatRulesOutVectorChartFallback = 400;
 
     /// <summary>Scale factor used when rasterizing a whole page as a
     /// fallback (see <see cref="ExtractPagesWithImages"/>'s doc comment on
@@ -254,7 +271,8 @@ public static class PdfTextExtractor
                 }
 
                 var vectorCoverageBounds = candidateImages.Select(image => image.Bounds).ToList();
-                if (HasSignificantVectorDrawing(page, out var vectorDrawingBounds)
+                if (pageResult.Text.Trim().Length < MinTextLengthThatRulesOutVectorChartFallback
+                    && HasSignificantVectorDrawing(page, out var vectorDrawingBounds)
                     && !IsAreaAlreadyCoveredByRasterImages(vectorDrawingBounds, vectorCoverageBounds))
                 {
                     var rasterized = TryRasterizePage(pdfBytes, page.Number - 1);
@@ -283,10 +301,25 @@ public static class PdfTextExtractor
     /// itself large enough (see
     /// <see cref="MinSignificantVectorDrawingUnionDimensionPoints"/>), the
     /// page almost certainly contains a real vector-drawn chart/diagram —
-    /// see <see cref="ExtractPagesWithImages"/>'s doc comment.</summary>
+    /// see <see cref="ExtractPagesWithImages"/>'s doc comment.
+    ///
+    /// (2026-12) A plain data TABLE (cell borders, a filled header row,
+    /// a callout box) is built entirely from axis-aligned rectangles and
+    /// used to pass this same size check just as easily as a real chart —
+    /// e.g. a short "Field | Guiding question" table with little body text
+    /// (fails <see cref="MinTextLengthThatRulesOutVectorChartFallback"/>)
+    /// plus one large rectangular border/fill used to get whole-page-
+    /// rasterized and described as if it were a figure, when its real
+    /// content was already fully present as extractable text. A genuine
+    /// chart/diagram (pie wedges, curved/diagonal line-chart segments,
+    /// arrows, non-rectangular shapes) is NOT expressible as a plain
+    /// rectangle, so now also require at least one substantial path whose
+    /// subpaths are not ALL plain rectangles (<see cref="PdfSubpath.IsDrawnAsRectangle"/>)
+    /// before treating the page as containing a real vector chart.</summary>
     private static bool HasSignificantVectorDrawing(UglyToad.PdfPig.Content.Page page, out PdfRectangle bounds)
     {
         double? left = null, bottom = null, right = null, top = null;
+        var sawNonRectangularGeometry = false;
 
         foreach (var path in page.ExperimentalAccess.Paths)
         {
@@ -309,13 +342,18 @@ public static class PdfTextExtractor
                 continue;
             }
 
+            if (!sawNonRectangularGeometry && path.Any(subpath => !subpath.IsDrawnAsRectangle))
+            {
+                sawNonRectangularGeometry = true;
+            }
+
             left = left is null ? b.Left : Math.Min(left.Value, b.Left);
             bottom = bottom is null ? b.Bottom : Math.Min(bottom.Value, b.Bottom);
             right = right is null ? b.Right : Math.Max(right.Value, b.Right);
             top = top is null ? b.Top : Math.Max(top.Value, b.Top);
         }
 
-        if (left is null)
+        if (left is null || !sawNonRectangularGeometry)
         {
             bounds = default;
             return false;

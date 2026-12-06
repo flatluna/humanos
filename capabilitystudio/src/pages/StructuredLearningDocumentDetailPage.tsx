@@ -15,10 +15,16 @@ import {
   getActiveStructuredLearningPedagogyRun,
   getActiveStructuredLearningExtractionRunForDocument,
   updateStructuredLearningPedagogyConfig,
+  getStructuredLearningSourcePdfUrl,
+  attachStructuredLearningSourcePdf,
+  generateStructuredLearningCoursePdf,
+  getStructuredLearningKnowledgeFacts,
+  generateStructuredLearningKnowledgeFacts,
   type StructuredLearningDocumentDetail,
   type StructuredLearningDocumentProgramMembership,
   type StructuredLearningPedagogyRunStatus,
   type StructuredLearningExtractionRunStatus,
+  type StructuredLearningSectionDetail,
 } from '../lib/api/structuredLearningApi';
 import { startVideoStructuredLearningPedagogy, getActiveVideoStructuredLearningPedagogyRun } from '../lib/api/videoStructuredLearningApi';
 import { getPrograms, type BackendProgram } from '../lib/api/programsApi';
@@ -30,9 +36,10 @@ import SearchableCombobox from '../components/SearchableCombobox';
 import { DEFAULT_STUDIO_TENANT_ID } from '../lib/api/pdfPipelineApi';
 import { useAuth } from '../auth/AuthContext';
 import { apiImageUrl } from '../lib/api/httpClient';
-import { getProcessStudioCourseVersionTimeline, getProcessDocumentVersionPdfUrl, getProcessDocumentPdfUrl, type ProcessVersionTimelineDto } from '../lib/api/processDocumentsApi';
+import { getProcessStudioCourseVersionTimeline, getProcessDocumentVersionPdfUrl, getProcessDocumentPdfUrl, regenerateProcessStudioCourseFull, type ProcessVersionTimelineDto } from '../lib/api/processDocumentsApi';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DeleteCapabilityModal from '../components/DeleteCapabilityModal';
+import FichaTecnicaModal from '../components/FichaTecnicaModal';
 
 export default function StructuredLearningDocumentDetailPage() {
   const { t, i18n } = useTranslation();
@@ -52,6 +59,11 @@ export default function StructuredLearningDocumentDetailPage() {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showFichaTecnicaModal, setShowFichaTecnicaModal] = useState(false);
+  const [sourcePdfBusy, setSourcePdfBusy] = useState(false);
+  const [sourcePdfError, setSourcePdfError] = useState<string | null>(null);
+  const [generatePdfBusy, setGeneratePdfBusy] = useState(false);
+  const [generatePdfError, setGeneratePdfError] = useState<string | null>(null);
   const [visibility, setVisibility] = useState({ isGlobal: false, isPublished: false, showKnowledgeGraphToLearners: true });
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [visibilityMessage, setVisibilityMessage] = useState<string | null>(null);
@@ -86,6 +98,49 @@ export default function StructuredLearningDocumentDetailPage() {
   // hasn't finished yet.
   const [extractionRun, setExtractionRun] = useState<StructuredLearningExtractionRunStatus | null>(null);
 
+  // "Verificar Knowledge Facts" (2026-11-30 request) — manual, on-demand
+  // check (not auto-polled) for Engrams with zero Knowledge Facts, with a
+  // one-click "fix all" that regenerates them one by one.
+  const [checkingFacts, setCheckingFacts] = useState(false);
+  const [sectionsMissingFacts, setSectionsMissingFacts] = useState<StructuredLearningSectionDetail[] | null>(null);
+  const [fixingAllFacts, setFixingAllFacts] = useState(false);
+  const [fixAllProgress, setFixAllProgress] = useState<{ done: number; total: number } | null>(null);
+
+  const handleVerifyKnowledgeFacts = async () => {
+    if (!document) return;
+    setCheckingFacts(true);
+    try {
+      const results = await Promise.all(
+        document.Sections.map(async (s) => {
+          const facts = await getStructuredLearningKnowledgeFacts(s.StructuredLearningDocumentSectionId).catch(() => null);
+          return { section: s, totalFacts: facts?.TotalFacts ?? null };
+        })
+      );
+      setSectionsMissingFacts(results.filter((r) => r.totalFacts === 0).map((r) => r.section));
+    } finally {
+      setCheckingFacts(false);
+    }
+  };
+
+  const handleFixAllMissingFacts = async () => {
+    if (!sectionsMissingFacts || sectionsMissingFacts.length === 0) return;
+    setFixingAllFacts(true);
+    setFixAllProgress({ done: 0, total: sectionsMissingFacts.length });
+    for (let i = 0; i < sectionsMissingFacts.length; i++) {
+      const section = sectionsMissingFacts[i];
+      try {
+        await generateStructuredLearningKnowledgeFacts(section.StructuredLearningDocumentSectionId);
+      } catch {
+        // Ignore individual failures — keep going; re-verify at the end
+        // reveals what's left instead of aborting the whole batch.
+      }
+      setFixAllProgress({ done: i + 1, total: sectionsMissingFacts.length });
+    }
+    setFixingAllFacts(false);
+    setFixAllProgress(null);
+    await handleVerifyKnowledgeFacts();
+  };
+
   // "Restart engrams" (2026-09-19) — forces a full regeneration of EVERY
   // section, or just a chosen From/To engram range, while letting the
   // designer fix the language and optionally upload a company logo/reference
@@ -104,6 +159,9 @@ export default function StructuredLearningDocumentDetailPage() {
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState<string | null>(null);
   const [versionTimeline, setVersionTimeline] = useState<ProcessVersionTimelineDto | null>(null);
+  const [regeneratingFull, setRegeneratingFull] = useState(false);
+  const [regenerateFullError, setRegenerateFullError] = useState<string | null>(null);
+  const [regenerateFullLanguageCode, setRegenerateFullLanguageCode] = useState(document?.CourseLanguageCode || 'es');
 
   useEffect(() => {
     if (!documentId) {
@@ -176,6 +234,32 @@ export default function StructuredLearningDocumentDetailPage() {
       .catch(() => { if (!cancelled) setVersionTimeline(null); });
     return () => { cancelled = true; };
   }, [matchedProcessDocumentId]);
+
+  // "Regenerar curso completo desde PDF nuevo" (2026-12-03): alternative to the Engram-by-Engram
+  // review flows — discards the old Engram mapping entirely and builds a brand-new course from the
+  // process' CURRENT structure. Costlier, but the only safe option when the process changed too
+  // deeply for an Engram-to-Engram diff to make sense. Navigates to the new course on success; the
+  // old one is left untouched in storage.
+  const handleRegenerateFullCourse = async () => {
+    if (!matchedProcessDocumentId) return;
+    const confirmed = window.confirm(
+      isSpanish
+        ? '¿Regenerar el curso completo desde la versión actual del PDF del proceso? Esto crea un curso NUEVO desde cero (todos los Engrams, Knowledge Graph, imágenes, etc. se vuelven a generar) — el curso actual NO se borra, pero dejará de ser el curso activo de esta capability.'
+        : 'Regenerate the entire course from the process PDF\'s current version? This creates a BRAND-NEW course from scratch (every Engram, Knowledge Graph, image, etc. is regenerated) — the current course is NOT deleted, but it will stop being this capability\'s active course.'
+    );
+    if (!confirmed) return;
+    setRegeneratingFull(true);
+    setRegenerateFullError(null);
+    try {
+      const { studioDocumentId } = await regenerateProcessStudioCourseFull(matchedProcessDocumentId, regenerateFullLanguageCode);
+      navigate(`/structured-learning/${studioDocumentId}`);
+    } catch (err) {
+      setRegenerateFullError(err instanceof Error ? err.message : 'No se pudo regenerar el curso.');
+    } finally {
+      setRegeneratingFull(false);
+    }
+  };
+
 
   useEffect(() => {
     if (!documentId) return;
@@ -508,6 +592,37 @@ export default function StructuredLearningDocumentDetailPage() {
     }
   }
 
+  async function handleAttachSourcePdf(file: File) {
+    if (!documentId || sourcePdfBusy) return;
+    setSourcePdfBusy(true);
+    setSourcePdfError(null);
+
+    try {
+      const contentBase64 = await readFileAsBase64(file);
+      const saved = await attachStructuredLearningSourcePdf(documentId, file.name, contentBase64);
+      setDocument((current) => current ? { ...current, SourceDocumentFileName: saved.SourceDocumentFileName } : current);
+    } catch (err) {
+      setSourcePdfError(err instanceof Error ? err.message : 'Could not attach this PDF to the course.');
+    } finally {
+      setSourcePdfBusy(false);
+    }
+  }
+
+  async function handleGenerateCoursePdf() {
+    if (!documentId || generatePdfBusy) return;
+    setGeneratePdfBusy(true);
+    setGeneratePdfError(null);
+
+    try {
+      const saved = await generateStructuredLearningCoursePdf(documentId);
+      setDocument((current) => current ? { ...current, SourceDocumentFileName: saved.SourceDocumentFileName } : current);
+    } catch (err) {
+      setGeneratePdfError(err instanceof Error ? err.message : 'Could not generate a PDF from this course.');
+    } finally {
+      setGeneratePdfBusy(false);
+    }
+  }
+
   async function handleAddToProgram() {
     if (!documentId || !selectedProgramId || linkBusy) return;
     setLinkBusy(true);
@@ -644,6 +759,14 @@ export default function StructuredLearningDocumentDetailPage() {
       </div>
 
       <div className="mx-auto max-w-7xl px-6 py-10">
+        <div className="rounded-2xl border-2 border-amber-400/60 bg-amber-400/10 px-5 py-4 text-center">
+          <p className="text-xl font-extrabold tracking-tight text-amber-300 sm:text-2xl">
+            {isSpanish
+              ? 'Cursos generados con AI pueden tener errores siempre verifica contenido'
+              : 'AI-generated courses may contain errors — always verify the content'}
+          </p>
+        </div>
+
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3">
           {isEnterpriseCourse ? (
             <>
@@ -664,6 +787,123 @@ export default function StructuredLearningDocumentDetailPage() {
           <InfoCard icon={Calendar} label="Created" value={createdDate} />
         </div>
 
+        <div
+          className={
+            document.ExecutiveSummary
+              ? 'mt-8 rounded-2xl border border-brand-500/20 bg-gradient-to-br from-brand-500/10 via-white/[0.02] to-accent-500/10 p-6'
+              : 'mt-8 rounded-2xl border border-white/10 bg-white/[0.02] p-6'
+          }
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h2 className="text-lg font-semibold text-white">Document summary</h2>
+            <button
+              type="button"
+              onClick={() => setShowFichaTecnicaModal(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              {isSpanish ? 'Generar Ficha Técnica (Tec de Monterrey)' : 'Generate Ficha Técnica (Tec de Monterrey)'}
+            </button>
+          </div>
+          {document.ExecutiveSummary ? (
+            <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-slate-300">{document.ExecutiveSummary}</p>
+          ) : (
+            <p className="mt-3 text-slate-300">
+              This document contains {document.Sections.length} section{document.Sections.length === 1 ? '' : 's'} ready to be reviewed and studied in order.
+            </p>
+          )}
+          {document.PedagogicalAudience && (
+            <p className="mt-2 text-sm text-slate-400">Audience: {document.PedagogicalAudience}</p>
+          )}
+          {document.AssessmentQuestionType && (
+            <p className="mt-2 text-sm text-slate-400">Assessment: {document.AssessmentQuestionType}</p>
+          )}
+        </div>
+
+        <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.02] p-6">
+          <h2 className="text-lg font-semibold text-white">{isSpanish ? 'PDF original' : 'Original PDF'}</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            {isSpanish
+              ? 'El documento PDF que originó este curso.'
+              : 'The source PDF this course was generated from.'}
+          </p>
+          {/* 2026-11-18: this PDF is read-only — editing a course is never done by
+              replacing this file. Content changes must be made directly on each
+              Engram (see the course map / section editor) so the underlying data
+              stays consistent and quality-reviewed, instead of a PDF upload silently
+              drifting out of sync with what's actually stored for each Engram. */}
+          <p className="mt-1 text-xs italic text-slate-500">
+            {isSpanish
+              ? 'Este PDF es solo de referencia. La edición del curso no se hace reemplazando este PDF — se hace directamente en cada Engram generado, para mantener consistencia y calidad de la información.'
+              : 'This PDF is for reference only. Course edits are not made by replacing this PDF — they are made directly on each generated Engram, to keep the information consistent and high quality.'}
+          </p>
+
+          {document.SourceDocumentFileName ? (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm text-slate-200">
+                <FileText className="h-4 w-4 text-brand-300" />
+                {document.SourceDocumentFileName}
+              </span>
+              <a
+                href={getStructuredLearningSourcePdfUrl(documentId!)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400"
+              >
+                <FileText className="h-3.5 w-3.5" /> {isSpanish ? 'Ver PDF' : 'View PDF'}
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleGenerateCoursePdf()}
+                disabled={generatePdfBusy}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-white/30 disabled:opacity-60"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                {generatePdfBusy
+                  ? (isSpanish ? 'Generando...' : 'Generating...')
+                  : (isSpanish ? 'Regenerar PDF del contenido' : 'Regenerate PDF from content')}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3">
+              <p className="mb-2 text-sm text-slate-400">
+                {isSpanish
+                  ? 'Este curso todavía no tiene un PDF original adjunto.'
+                  : 'This course has no original PDF attached yet.'}
+              </p>
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-brand-500 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-400">
+                <UploadCloud className="h-3.5 w-3.5" />
+                {sourcePdfBusy ? (isSpanish ? 'Subiendo...' : 'Uploading...') : (isSpanish ? 'Adjuntar PDF original' : 'Attach original PDF')}
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  className="hidden"
+                  disabled={sourcePdfBusy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void handleAttachSourcePdf(file);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleGenerateCoursePdf()}
+                disabled={generatePdfBusy}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-white/30 disabled:opacity-60"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                {generatePdfBusy
+                  ? (isSpanish ? 'Generando...' : 'Generating...')
+                  : (isSpanish ? 'Generar PDF del contenido del curso' : 'Generate PDF from course content')}
+              </button>
+            </div>
+          )}
+
+          {sourcePdfError && <p className="mt-2 text-sm text-red-300">{sourcePdfError}</p>}
+          {generatePdfError && <p className="mt-2 text-sm text-red-300">{generatePdfError}</p>}
+        </div>
+
         {matchedProcessDocumentId && versionTimeline && (
           <div className="mt-4 rounded-2xl border border-indigo-400/40 bg-slate-900 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -681,6 +921,37 @@ export default function StructuredLearningDocumentDetailPage() {
                 </Link>
               )}
             </div>
+            {versionTimeline.Versions.find((v) => v.VersionLabel === versionTimeline.CurrentVersion)?.IsGap && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-400">
+                  {isSpanish ? 'o, si el cambio fue demasiado profundo para mapear Engram por Engram:' : 'or, if the change was too deep to map Engram-by-Engram:'}
+                </span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-300">
+                  {isSpanish ? 'Idioma del curso:' : 'Course language:'}
+                  <select
+                    value={regenerateFullLanguageCode}
+                    onChange={(e) => setRegenerateFullLanguageCode(e.target.value)}
+                    disabled={regeneratingFull}
+                    className="rounded-lg border border-white/20 bg-slate-800 px-2 py-1 text-xs text-white disabled:opacity-60"
+                  >
+                    <option value="es">Español</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleRegenerateFullCourse()}
+                  disabled={regeneratingFull}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/50 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-200 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {regeneratingFull ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                  {regeneratingFull
+                    ? (isSpanish ? 'Regenerando…' : 'Regenerating…')
+                    : (isSpanish ? 'Regenerar curso completo desde PDF nuevo' : 'Regenerate full course from new PDF')}
+                </button>
+                {regenerateFullError && <span className="text-xs text-red-300">{regenerateFullError}</span>}
+              </div>
+            )}
             <div className="mt-3 space-y-2">
               {versionTimeline.Versions.map((v) => {
                 const isCurrent = v.VersionLabel === versionTimeline.CurrentVersion;
@@ -1016,6 +1287,15 @@ export default function StructuredLearningDocumentDetailPage() {
           >
             <RotateCcw className="h-4 w-4" /> Restart engrams…
           </button>
+          <button
+            type="button"
+            onClick={handleVerifyKnowledgeFacts}
+            disabled={checkingFacts}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-3 font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {checkingFacts ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {checkingFacts ? 'Verificando…' : 'Verificar Knowledge Facts'}
+          </button>
           <Link
             to="/"
             className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-3 font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/[0.06]"
@@ -1023,6 +1303,35 @@ export default function StructuredLearningDocumentDetailPage() {
             <ArrowLeft className="h-4 w-4" /> Keep browsing catalog
           </Link>
         </div>
+
+        {sectionsMissingFacts && (
+          sectionsMissingFacts.length > 0 ? (
+            <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-amber-100">
+                <strong>{sectionsMissingFacts.length}</strong> Engram{sectionsMissingFacts.length === 1 ? '' : 's'} sin Knowledge Facts generados. La Pedagogía usará solo el texto base para {sectionsMissingFacts.length === 1 ? 'ese Engram' : 'esos Engrams'} hasta que se generen.
+              </p>
+              <button
+                type="button"
+                onClick={handleFixAllMissingFacts}
+                disabled={fixingAllFacts}
+                className="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {fixingAllFacts ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Arreglando {fixAllProgress ? `${fixAllProgress.done}/${fixAllProgress.total}` : '…'}
+                  </>
+                ) : (
+                  <>Arreglarlos todos</>
+                )}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-4 text-sm text-emerald-100">
+              Todos los Engrams tienen Knowledge Facts generados.
+            </div>
+          )
+        )}
 
         {showRestartModal && (
           <div
@@ -1305,29 +1614,6 @@ export default function StructuredLearningDocumentDetailPage() {
 
           {linkError && <p className="mt-3 text-sm text-red-300">{linkError}</p>}
         </div>
-
-        <div
-          className={
-            document.ExecutiveSummary
-              ? 'mt-10 rounded-2xl border border-brand-500/20 bg-gradient-to-br from-brand-500/10 via-white/[0.02] to-accent-500/10 p-6'
-              : 'mt-10 rounded-2xl border border-white/10 bg-white/[0.02] p-6'
-          }
-        >
-          <h2 className="text-lg font-semibold text-white">Document summary</h2>
-          {document.ExecutiveSummary ? (
-            <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-slate-300">{document.ExecutiveSummary}</p>
-          ) : (
-            <p className="mt-3 text-slate-300">
-              This document contains {document.Sections.length} section{document.Sections.length === 1 ? '' : 's'} ready to be reviewed and studied in order.
-            </p>
-          )}
-          {document.PedagogicalAudience && (
-            <p className="mt-2 text-sm text-slate-400">Audience: {document.PedagogicalAudience}</p>
-          )}
-          {document.AssessmentQuestionType && (
-            <p className="mt-2 text-sm text-slate-400">Assessment: {document.AssessmentQuestionType}</p>
-          )}
-        </div>
       </div>
 
       {showDeleteModal && (
@@ -1337,6 +1623,10 @@ export default function StructuredLearningDocumentDetailPage() {
           onConfirm={handleDeleteDocument}
           onCancel={() => setShowDeleteModal(false)}
         />
+      )}
+
+      {showFichaTecnicaModal && (
+        <FichaTecnicaModal document={document} onClose={() => setShowFichaTecnicaModal(false)} />
       )}
     </div>
   );

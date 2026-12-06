@@ -48,6 +48,12 @@ public sealed class StructuredLearningDocumentConfiguration
             .HasMaxLength(500)
             .IsRequired();
 
+        builder.Property(x => x.SourceDocumentFileName)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.SourceDocumentStoragePath)
+            .HasMaxLength(1000);
+
         builder.Property(x => x.SourceCapabilityCode)
             .HasMaxLength(200);
 
@@ -941,7 +947,7 @@ public sealed class StructuredLearningIllustrationConfiguration
 
         builder.Property(x => x.Purpose)
             .HasConversion<string>()
-            .HasMaxLength(20)
+            .HasMaxLength(40)
             .IsRequired();
 
         builder.Property(x => x.ImageModel)

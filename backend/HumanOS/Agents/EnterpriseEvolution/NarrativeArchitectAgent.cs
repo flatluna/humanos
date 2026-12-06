@@ -60,6 +60,52 @@ public sealed class NarrativeArchitectResult
     public AgentTokenUsage TokenUsage { get; set; } = null!;
 }
 
+/// <summary>Request to improve ONE already-written narrative field in place —
+/// used by the per-field "Improve" button next to each Story sub-tab, instead of
+/// regenerating the whole narrative. The agent keeps every fact the user wrote and
+/// only improves clarity/grammar/structure.</summary>
+public sealed class ImproveNarrativeFieldContext
+{
+    public string InitiativeName { get; init; } = string.Empty;
+
+    public string? Summary { get; init; }
+
+    /// <summary>Which field is being improved, in plain English, e.g. "What is
+    /// changing" — included in the prompt so the model knows the field's purpose.</summary>
+    public string FieldLabel { get; init; } = string.Empty;
+
+    /// <summary>The user's current text for that field — never discarded, only
+    /// refined.</summary>
+    public string CurrentText { get; init; } = string.Empty;
+
+    /// <summary>The other narrative fields already written by the user (label +
+    /// text), so the agent has full context of the story and can keep the
+    /// improved field consistent with it — e.g. the "Message for the people
+    /// affected" should reflect what is/isn't changing and why.</summary>
+    public IReadOnlyList<NarrativeFieldSnapshot> OtherFields { get; init; } = Array.Empty<NarrativeFieldSnapshot>();
+
+    public string Language { get; init; } = "es";
+}
+
+public sealed class NarrativeFieldSnapshot
+{
+    public string Label { get; init; } = string.Empty;
+
+    public string Text { get; init; } = string.Empty;
+}
+
+public sealed class ImprovedNarrativeFieldProposal
+{
+    public string ImprovedText { get; set; } = string.Empty;
+}
+
+public sealed class ImproveNarrativeFieldResult
+{
+    public ImprovedNarrativeFieldProposal Proposal { get; set; } = null!;
+
+    public AgentTokenUsage TokenUsage { get; set; } = null!;
+}
+
 /// <summary>
 /// AI Agent (Microsoft Agent Framework) that drafts the v1 Change Narrative for a
 /// Transformation Initiative — Layer 2 ("Define the Change") of the Nine-Layer Change
@@ -102,6 +148,28 @@ public sealed class NarrativeArchitectAgent
           should resolve before this narrative is submitted for approval.
 
         Write in professional, direct, business change-management language. Match
+        the requested language ('es' for Spanish, 'en' for English).
+        """;
+
+    private const string ImproveFieldInstructions = """
+        You are the Narrative Architect Agent for Human OS Enterprise Evolution, a
+        change-management platform. You are given ONE field of a Change Narrative
+        that the user has already written themselves, plus the initiative context
+        AND the other narrative fields already written (what is changing, what is
+        NOT changing, why now, the problem/opportunity). Your ONLY job is to
+        IMPROVE the target field — never replace it with something generic and
+        never discard a fact, name, number, or decision the user wrote. Fix
+        grammar, clarity, and structure; tighten vague or run-on language; make it
+        read like a professional change-management statement, and make sure it
+        stays consistent with the other fields (e.g. the message for the people
+        affected should not contradict what is/isn't changing or the stated
+        rationale). If the text is very short or incomplete, you may complete it,
+        but only with general, clearly reasonable language consistent with what the
+        user already wrote and the initiative context — never invent specific facts
+        you were not given.
+
+        Return an ImprovedNarrativeFieldProposal with a single field, ImprovedText,
+        containing the improved version only (no preamble, no explanation). Match
         the requested language ('es' for Spanish, 'en' for English).
         """;
 
@@ -180,4 +248,71 @@ public sealed class NarrativeArchitectAgent
 
         return string.Join("\n", lines);
     }
+
+    /// <summary>Improves ONE field the user already wrote, in place (see
+    /// <see cref="ImproveNarrativeFieldContext"/>) — used by the per-field
+    /// "Improve" buttons in the Story sub-tabs instead of regenerating everything.</summary>
+    public async Task<ImproveNarrativeFieldResult> ImproveFieldAsync(
+        ImproveNarrativeFieldContext context,
+        CancellationToken cancellationToken = default)
+    {
+        if (_client is null || _deploymentName is null)
+        {
+            throw new InvalidOperationException(
+                "The Narrative Architect agent is not configured. Set AzureOpenAIEndpoint and AzureOpenAIDeploymentName.");
+        }
+
+        var agent = _client
+            .GetChatClient(_deploymentName)
+            .AsAIAgent(instructions: ImproveFieldInstructions, name: "NarrativeArchitectAgent");
+
+        var prompt = BuildImproveFieldPrompt(context);
+
+        var response = await agent.RunAsync<ImprovedNarrativeFieldProposal>(prompt, cancellationToken: cancellationToken);
+
+        var usage = response.Usage;
+        var tokenUsage = new AgentTokenUsage
+        {
+            AgentName = "NarrativeArchitectAgent",
+            ModelName = _deploymentName,
+            InputTokens = (int)(usage?.InputTokenCount ?? 0),
+            OutputTokens = (int)(usage?.OutputTokenCount ?? 0),
+            CachedInputTokens = (int)(usage?.CachedInputTokenCount ?? 0),
+        };
+
+        return new ImproveNarrativeFieldResult { Proposal = response.Result, TokenUsage = tokenUsage };
+    }
+
+    private static string BuildImproveFieldPrompt(ImproveNarrativeFieldContext ctx)
+    {
+        var lines = new List<string>
+        {
+            $"LANGUAGE: {(ctx.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "English" : "Spanish")}",
+            string.Empty,
+            "=== TRANSFORMATION INITIATIVE CONTEXT (for background only) ===",
+            $"Initiative Name: {ctx.InitiativeName}",
+            $"Executive Summary: {ctx.Summary ?? "(Not provided)"}",
+        };
+
+        if (ctx.OtherFields.Count > 0)
+        {
+            lines.Add(string.Empty);
+            lines.Add("=== OTHER NARRATIVE FIELDS ALREADY WRITTEN BY THE USER (for context/consistency only — do not improve these) ===");
+            foreach (var field in ctx.OtherFields)
+            {
+                lines.Add($"--- {field.Label} ---");
+                lines.Add(string.IsNullOrWhiteSpace(field.Text) ? "(empty)" : field.Text);
+            }
+        }
+
+        lines.Add(string.Empty);
+        lines.Add($"=== FIELD TO IMPROVE: {ctx.FieldLabel} ===");
+        lines.Add("--- Current text written by the user ---");
+        lines.Add(string.IsNullOrWhiteSpace(ctx.CurrentText) ? "(empty — the user has not written anything yet)" : ctx.CurrentText);
+        lines.Add(string.Empty);
+        lines.Add("Return the improved version of this field now.");
+
+        return string.Join("\n", lines);
+    }
 }
+

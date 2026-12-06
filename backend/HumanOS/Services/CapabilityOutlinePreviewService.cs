@@ -76,6 +76,20 @@ public sealed class CapabilityOutlineNodeDto
     /// thumbnails per section, not just the AI-written text description
     /// already folded into <see cref="Content"/>.</summary>
     public List<string>? ImageDataUrls { get; set; }
+
+    /// <summary>True (default) for genuine learner-facing teaching content.
+    /// False for content that is still a REAL, verbatim node (per the
+    /// pipeline's 100% completeness mandate — never silently dropped, see
+    /// <see cref="HumanOS.Agents.Studio.DirectEngram.IsDidacticContent"/>)
+    /// but that the model flagged as authoring guidance, metadata, or other
+    /// non-lesson filler; the designer sees this flag + <see cref="NonDidacticReason"/>
+    /// and decides for themselves whether to keep, repurpose, or remove it.</summary>
+    public bool IsDidacticContent { get; set; } = true;
+
+    /// <summary>Required whenever <see cref="IsDidacticContent"/> is false —
+    /// the model's own short explanation for why this node isn't real
+    /// teaching content.</summary>
+    public string? NonDidacticReason { get; set; }
 }
 
 /// <summary>One proposed CHAPTER (becomes a graph "level") in a
@@ -177,6 +191,15 @@ public sealed class CapabilityOutlinePreviewResult
 
     /// <summary>Document-wide sum of every chapter's <see cref="CapabilityOutlineChapterDto.TotalTokens"/>.</summary>
     public int TotalTokens { get; set; }
+
+    /// <summary>(2026-11-26) Set only when <see cref="Source"/> is
+    /// <see cref="CapabilityOutlineSource.DirectGenerated"/> — the
+    /// verbatim-fidelity/coverage report from <see cref="HumanOS.Agents.Studio.TocExtractionAgent.ExtractDirectAsync"/>,
+    /// so the designer's UI can show "course complete, N/N engrams
+    /// verified" (or flag which ones need manual review) instead of just
+    /// trusting the chapter/engram COUNT, which says nothing about whether
+    /// the actual source text was faithfully captured.</summary>
+    public HumanOS.Agents.Studio.DirectExtractionCoverageReport? CoverageReport { get; set; }
 }
 
 /// <summary>
@@ -194,6 +217,23 @@ public static class CapabilityOutlinePreviewService
     /// must find before it's considered a usable "Detected" result rather
     /// than falling through to Tier 2 (AI inference from scratch).</summary>
     private const int MinChaptersForDetected = 2;
+
+    /// <summary>(2026-11-25) Max number of headings the deterministic
+    /// "Markdown" tier (<see cref="TryDetectMarkdownHeadingChapter"/>,
+    /// explicit "## Heading" ATX lines only) will trust before treating
+    /// the result as unreliable and falling through to the Chapter-aware
+    /// tiers below (Direct/Tier 1/Tier 2) instead. That tier returns a
+    /// SINGLE flat chapter (no grouping at all) — a genuine author-
+    /// written document rarely has more than a handful of top-level "##"
+    /// headings, so a count this high is a sign the document is a
+    /// large/inconsistently-structured export rather than one deliberately
+    /// authored with a flat "## Heading" outline, and deserves real
+    /// Capítulo/Engram grouping instead of a long ungrouped list. (The
+    /// separate, fuzzier "Author headings" tier — no "#" markup, an LLM
+    /// guessing which short lines are headings — was removed outright
+    /// rather than threshold-tuned: see the comment left at its former
+    /// call site in <see cref="PreviewAsync"/>.)</summary>
+    private const int MaxHeadingsForDeterministicTrust = 12;
 
     /// <summary>(2026-10-29) Max source document size for the single-call
     /// "Direct" tier (see <see cref="CapabilityOutlineSource.DirectGenerated"/>)
@@ -329,11 +369,46 @@ public static class CapabilityOutlinePreviewService
         new HumanOS.Services.DocumentClassification.Classifiers.ResearchPaperClassifier()
     ]);
 
+    /// <summary>Thin wrapper around <see cref="PreviewCoreAsync"/> (2026-11-25):
+    /// applies a mechanical, deterministic "Capítulo N — " numbering
+    /// prefix to every detected chapter's own Title, regardless of which
+    /// tier produced the result — this is purely a navigation aid for the
+    /// learner/wizard UI, never something the LLM itself should decide
+    /// (asking a model to invent its own numbering risks it renumbering
+    /// inconsistently, skipping a number, or second-guessing/rewriting the
+    /// chapter's real verbatim title at the same time). The chapter's own
+    /// Title (copied verbatim from the source, or written by the model
+    /// only when the source truly had none) is always preserved in full
+    /// right after the prefix.</summary>
     public static async Task<CapabilityOutlinePreviewResult> PreviewAsync(
         string documentText,
         TocExtractionAgent tocExtraction,
         CancellationToken cancellationToken = default,
-        DocumentType? documentType = null)
+        DocumentType? documentType = null,
+        string languageCode = "es")
+    {
+        languageCode = languageCode.Trim().ToLowerInvariant() == "en" ? "en" : "es";
+        var result = await PreviewCoreAsync(documentText, tocExtraction, cancellationToken, documentType, languageCode);
+
+        for (var i = 0; i < result.Chapters.Count; i++)
+        {
+            var chapter = result.Chapters[i];
+            var prefix = languageCode == "en" ? $"Chapter {i + 1} — " : $"Capítulo {i + 1} — ";
+            if (!chapter.Title.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                chapter.Title = prefix + chapter.Title;
+            }
+        }
+
+        return result;
+    }
+
+    private static async Task<CapabilityOutlinePreviewResult> PreviewCoreAsync(
+        string documentText,
+        TocExtractionAgent tocExtraction,
+        CancellationToken cancellationToken = default,
+        DocumentType? documentType = null,
+        string languageCode = "es")
     {
         // Document Type Detection (2026-08-17, Paso 3a/3b) — if the caller
         // already knows/confirmed a type, use it as-is (never re-classify
@@ -343,67 +418,52 @@ public static class CapabilityOutlinePreviewService
         var classification = documentType is null ? ClassificationEngine.Classify(documentText) : null;
         var effectiveType = documentType ?? classification!.PrimaryType;
 
-        // ---- Tier "Markdown" (2026-11-14): the document's own text ALREADY
-        // carries explicit "## Heading" lines — the author's real,
-        // already-decided engram boundaries. This MUST run before every
-        // other tier, including "Direct" below: the Direct tier hands the
-        // whole document to an LLM and asks it to invent its own
-        // chapters/engrams/content from scratch, which — even when the
-        // source already has perfectly clear headings — can silently
-        // reword content and pick different boundaries than the ones the
-        // author explicitly wrote (reported 2026-11-14: pasted text with
-        // 4 "## ..." headings came back as a different number of engrams
-        // with reworded paragraphs, "no respeto las subsecciones invento
-        // todo"). When explicit headings are present, trust them exactly
-        // instead of asking any LLM to re-derive structure it was already
-        // given.
-        var markdownChapter = TryDetectMarkdownHeadingChapter(documentText);
-        if (markdownChapter is not null)
-        {
-            var markdownSizes = AnnotateSizes(documentText, [markdownChapter]);
-            return new CapabilityOutlinePreviewResult
-            {
-                Source = CapabilityOutlineSource.Detected,
-                Chapters = [markdownChapter],
-                DetectedDocumentType = effectiveType.ToString(),
-                DetectedDocumentTypeConfidence = classification?.Confidence,
-                TotalCharacters = markdownSizes.TotalCharacters,
-                TotalTokens = markdownSizes.TotalTokens
-            };
-        }
+        // ---- Tier "Markdown" — REMOVED (2026-11-25). Ran a purely
+        // mechanical regex (TryDetectMarkdownHeadingChapter) over the raw
+        // document text for explicit "## Heading" lines and, when found,
+        // trusted them UNCONDITIONALLY as the final engram boundaries —
+        // dumping them all as flat nodes under ONE titleless chapter, no
+        // real chapter grouping at all (same flaw as the removed "Author
+        // headings" tier below). This reliably misfired on PDFs: our OWN
+        // image-description pipeline (PdfImageDescriptionAgent) writes ITS
+        // structured output using the exact same "## Heading" Markdown
+        // syntax for a single described image/table/form (e.g. "## Owner",
+        // "## Risk / concerns" for one form's own fields) — headings WE
+        // synthesized to organize one image's content, never something a
+        // human author deliberately wrote as a course-wide engram
+        // boundary. Reported 2026-11-25: a form/table page's image
+        // description produced one flat titleless chapter with every
+        // field as its own disconnected node, and because this tier is
+        // deterministic (no LLM), clicking "Regenerar propuesta" kept
+        // reproducing the exact same broken result every time ("no me
+        // deja regenerar nada") — removed outright, same call as "esto es
+        // muy complejo ... queremos que el LLM haga el trabajo", so the
+        // Chapter-aware tiers below (which already reason about images,
+        // index blurbs, and form-field grouping) always get a chance to
+        // do that reasoning instead of being pre-empted by a brittle regex.
 
-        // ---- Tier "Author headings" (2026-11-14): same idea as the
-        // Markdown tier above, for the (far more common) case where the
-        // author's own headings have no "#" markup at all — just a short
-        // standalone title line immediately followed by its own content
-        // (e.g. "Learning Objectives", "What an LLM Learns"). Regex can't
-        // reliably tell such a line apart from an ordinary short sentence,
-        // so a dedicated, narrow LLM call (see
-        // <see cref="TocExtractionAgent.DetectAuthorHeadingsAsync"/>) is
-        // used ONLY to spot and echo back the author's already-existing
-        // headings verbatim — it never writes new content or decides
-        // engram sizing, which is what lets the "Direct" tier below
-        // silently invent its own structure even when one already exists.
-        // Only short enough documents are checked here (same size reason
-        // as "Direct" below: this is still one extra model round trip).
-        if (documentText.Length <= DirectGenerationMaxCharacters && tocExtraction.IsHeadingDetectionConfigured)
-        {
-            var authorHeadings = await tocExtraction.DetectAuthorHeadingsAsync(documentText, cancellationToken);
-            var authorChapter = BuildChapterFromHeadingList(documentText, authorHeadings);
-            if (authorChapter is not null)
-            {
-                var authorSizes = AnnotateSizes(documentText, [authorChapter]);
-                return new CapabilityOutlinePreviewResult
-                {
-                    Source = CapabilityOutlineSource.Detected,
-                    Chapters = [authorChapter],
-                    DetectedDocumentType = effectiveType.ToString(),
-                    DetectedDocumentTypeConfidence = classification?.Confidence,
-                    TotalCharacters = authorSizes.TotalCharacters,
-                    TotalTokens = authorSizes.TotalTokens
-                };
-            }
-        }
+        // ---- Tier "Author headings" — REMOVED (2026-11-25). Used a
+        // narrow LLM call (TocExtractionAgent.DetectAuthorHeadingsAsync)
+        // to spot short standalone title-like lines with no "#" markup,
+        // then dumped ALL of them as flat nodes under ONE titleless
+        // chapter (BuildChapterFromHeadingList) with no real chapter
+        // grouping at all. For a genuinely well-authored short document
+        // this was mostly harmless, but for a poorly/inconsistently
+        // structured source (e.g. a slide/framework export whose
+        // recurring per-page labels — "Encabezado del documento", "Pie de
+        // página", "Identificación de la página" — read exactly like a
+        // short standalone title line) it reliably misfired, confidently
+        // returning a long flat list of "headings" built from page
+        // boilerplate instead of real chapters, and pre-empting the
+        // Chapter-aware tiers below that would have produced a correct
+        // Capítulo -> Engram structure. Reported 2026-11-25: "no uses el
+        // determinístico no funciona cuando los cursos están tan mal
+        // elaborados" — removed outright rather than threshold-tuned,
+        // since a badly-structured source is exactly the case this tier
+        // could never tell apart from a well-structured one. The "Direct"/
+        // Tier 1/Tier 2 tiers below always run an LLM over the real
+        // document content and reason about genuine chapter/engram
+        // boundaries instead of pattern-matching short lines.
 
         // ---- Tier "Direct" (2026-10-29): small enough to fit one context
         // window — skip ALL deterministic/regex-based detection below and
@@ -423,7 +483,7 @@ public static class CapabilityOutlinePreviewService
         // configured.
         if (documentText.Length <= DirectGenerationMaxCharacters && tocExtraction.IsDirectExtractionConfigured)
         {
-            var direct = await tocExtraction.ExtractDirectAsync(documentText, cancellationToken);
+            var direct = await tocExtraction.ExtractDirectAsync(documentText, cancellationToken, languageCode);
             var directChapters = direct.Chapters
                 .Where(c => c.Engrams.Count > 0)
                 .Select(c => new CapabilityOutlineChapterDto
@@ -436,7 +496,9 @@ public static class CapabilityOutlinePreviewService
                         Capability = e.Capability,
                         Content = e.Content,
                         TotalCharacters = e.Content.Length,
-                        TotalTokens = TokenEncoding.Encode(e.Content).Count
+                        TotalTokens = TokenEncoding.Encode(e.Content).Count,
+                        IsDidacticContent = e.IsDidacticContent,
+                        NonDidacticReason = e.NonDidacticReason
                     })
                 })
                 .ToList();
@@ -458,7 +520,8 @@ public static class CapabilityOutlinePreviewService
                     DetectedDocumentType = effectiveType.ToString(),
                     DetectedDocumentTypeConfidence = classification?.Confidence,
                     TotalCharacters = directTotalCharacters,
-                    TotalTokens = directTotalTokens
+                    TotalTokens = directTotalTokens,
+                    CoverageReport = direct.CoverageReport
                 };
             }
         }
@@ -539,7 +602,7 @@ public static class CapabilityOutlinePreviewService
                     // lumping the whole module (including throwaway
                     // "Learning Objectives"/"Opening Conversation"
                     // scaffolding) into one oversized single node (2026-11-10).
-                    nodes = await SplitModuleIntoEngramNodesAsync(documentText, module, tier0.Modules, tocExtraction, cancellationToken)
+                    nodes = await SplitModuleIntoEngramNodesAsync(documentText, module, tier0.Modules, tocExtraction, languageCode, cancellationToken)
                         ?? [new CapabilityOutlineNodeDto { Title = BuildModuleTitle(module), StartMarker = MarkerAt(documentText, module.StartOffset) }];
                 }
 
@@ -576,7 +639,8 @@ public static class CapabilityOutlinePreviewService
         }
 
         // ---- Tier 1: LLM boundary detection over the document's own headings ----
-        var toc = await tocExtraction.ExtractAsync(documentText, strictSyllabusMode: true, cancellationToken);
+        var toc = await tocExtraction.ExtractAsync(
+            documentText, strictSyllabusMode: true, cancellationToken, languageCode);
         var locatedChapters = toc.Chapters
             .Where(c => !string.IsNullOrWhiteSpace(c.StartMarker) && documentText.Contains(c.StartMarker, StringComparison.Ordinal))
             .ToList();
@@ -610,7 +674,7 @@ public static class CapabilityOutlinePreviewService
         // ---- Tier 2: no real index at all — propose one from scratch ----
         if (tocExtraction.IsInferenceConfigured)
         {
-            var inferred = await tocExtraction.InferOutlineAsync(documentText, cancellationToken);
+            var inferred = await tocExtraction.InferOutlineAsync(documentText, cancellationToken, languageCode);
             var chapters = inferred.Chapters
                 .Where(c => c.Nodes.Count > 0)
                 .Select(c => new CapabilityOutlineChapterDto
@@ -680,7 +744,7 @@ public static class CapabilityOutlinePreviewService
 
         var expansion = await ideaToDocument.ExpandAsync(capabilityName, description, languageCode, strictSyllabusMode, cancellationToken);
 
-        var result = await PreviewAsync(expansion.DocumentText, tocExtraction, cancellationToken, documentType);
+        var result = await PreviewAsync(expansion.DocumentText, tocExtraction, cancellationToken, documentType, languageCode);
         result.ExpandedDocumentText = expansion.DocumentText;
         return result;
     }
@@ -929,8 +993,38 @@ public static class CapabilityOutlinePreviewService
     /// the existing Direct/Tier 0.5/Tier 0/Tier 1/Tier 2 tiers.</summary>
     private static CapabilityOutlineChapterDto? TryDetectMarkdownHeadingChapter(string documentText)
     {
+        // (2026-11-25) Our OWN image-description pipeline writes its
+        // structured output using the exact same "## Heading" Markdown
+        // syntax (see PdfImageDescriptionAgent's instructions — "# Título",
+        // "## Field Name", etc.) for every "[Descripción de imagen —
+        // página N]" block it folds into the page's text. Those are
+        // headings WE synthesized to organize one image's own content,
+        // never something the document's real author deliberately wrote
+        // as a course-wide engram boundary — so a document containing any
+        // such block can never be trusted by this purely-mechanical regex
+        // tier (reported 2026-11-25: a form/table page described this way
+        // produced one flat titleless chapter with "Owner", "Risk /
+        // concerns", etc. each as their own disconnected node). Defer to
+        // the Chapter-aware tiers below instead, which already handle
+        // image-description blocks (and form-field grouping) correctly.
+        if (documentText.Contains("[Descripción de imagen", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         var nodes = TryDetectMarkdownHeadingEngrams(documentText, documentText, moduleStart: 0);
         if (nodes is null)
+        {
+            return null;
+        }
+
+        // See MaxHeadingsForDeterministicTrust: this tier only ever
+        // returns ONE flat, titleless chapter — a document with this many
+        // "## Heading" lines is more likely a slide/template export whose
+        // repeating per-page labels matched the regex than a genuinely
+        // flat document, so defer to the Chapter-aware tiers below
+        // instead of trusting a long ungrouped list.
+        if (nodes.Count > MaxHeadingsForDeterministicTrust)
         {
             return null;
         }
@@ -942,61 +1036,9 @@ public static class CapabilityOutlinePreviewService
         };
     }
 
-    /// <summary>Builds a single chapter wrapping one node per heading in
-    /// <paramref name="headings"/> (already LLM-detected and verified by
-    /// <see cref="TocExtractionAgent.DetectAuthorHeadingsAsync"/> to occur
-    /// verbatim in the text) — locates each heading's offset via ordinal
-    /// search (skipping any that, despite the earlier check, still can't
-    /// be found), de-duplicates, and orders nodes by where they actually
-    /// occur rather than trusting the model's own ordering. Content isn't
-    /// set here — <see cref="AnnotateSizes"/> fills each node's Content by
-    /// slicing from its StartMarker to the next node's offset. Returns
-    /// null when fewer than <see cref="MinMarkdownHeadingsForDeterministicSplit"/>
-    /// headings resolve to a real location, so the caller falls through to
-    /// the LLM-driven "Direct" tier instead.</summary>
-    private static CapabilityOutlineChapterDto? BuildChapterFromHeadingList(string documentText, IReadOnlyList<string> headings)
-    {
-        var located = new List<(string Title, int Offset)>();
-        var searchFrom = 0;
-        foreach (var heading in headings)
-        {
-            var trimmed = heading?.Trim();
-            if (string.IsNullOrEmpty(trimmed))
-            {
-                continue;
-            }
-
-            var offset = documentText.IndexOf(trimmed, searchFrom, StringComparison.Ordinal);
-            if (offset < 0)
-            {
-                offset = documentText.IndexOf(trimmed, StringComparison.Ordinal);
-            }
-            if (offset < 0)
-            {
-                continue; // couldn't relocate it — drop rather than guess.
-            }
-
-            located.Add((trimmed, offset));
-            searchFrom = offset + 1;
-        }
-
-        var distinct = located
-            .GroupBy(l => l.Offset)
-            .Select(g => g.First())
-            .OrderBy(l => l.Offset)
-            .ToList();
-
-        if (distinct.Count < MinMarkdownHeadingsForDeterministicSplit)
-        {
-            return null;
-        }
-
-        var nodes = distinct
-            .Select(l => new CapabilityOutlineNodeDto { Title = l.Title, StartMarker = MarkerAt(documentText, l.Offset) })
-            .ToList();
-
-        return new CapabilityOutlineChapterDto { Title = string.Empty, Nodes = nodes };
-    }
+    // BuildChapterFromHeadingList (the "Author headings" tier's chapter
+    // builder) was removed 2026-11-25 along with its only call site in
+    // PreviewAsync — see the comment left at that call site for why.
 
     /// <summary>Matches a Markdown ATX heading line (2-4 "#" — "#" alone is
     /// reserved for the document/module's own title, never an engram
@@ -1059,6 +1101,7 @@ public static class CapabilityOutlinePreviewService
         SyllabusModule module,
         List<SyllabusModule> allModules,
         TocExtractionAgent tocExtraction,
+        string languageCode,
         CancellationToken cancellationToken)
     {
         if (!tocExtraction.IsEngramSplitConfigured)
@@ -1100,7 +1143,7 @@ public static class CapabilityOutlinePreviewService
         List<InferredOutlineNode> engrams;
         try
         {
-            engrams = await tocExtraction.SplitModuleIntoEngramsAsync(moduleText, cancellationToken);
+            engrams = await tocExtraction.SplitModuleIntoEngramsAsync(moduleText, cancellationToken, languageCode);
         }
         catch
         {

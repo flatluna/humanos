@@ -31,5 +31,11 @@ public enum StructuredLearningIllustrationPurpose
     /// alongside the Teaching illustration so the student sees the actual
     /// source figure the professor is narrating, not just an AI
     /// approximation of it (2026-11-03).</summary>
-    SourceDocument = 5
+    SourceDocument = 5,
+
+    /// <summary>One Apply Your Knowledge card's illustration (2026-11-30) —
+    /// always a diagram/sketch/people-drawing style, generated in the
+    /// SECOND pass after Teaching, see
+    /// <see cref="HumanOS.Services.StructuredLearningPedagogyService.GenerateApplyYourKnowledgeStepAsync"/>.</summary>
+    ApplyYourKnowledgeCard = 6
 }

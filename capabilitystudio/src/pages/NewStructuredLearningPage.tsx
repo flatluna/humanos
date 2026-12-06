@@ -11,8 +11,6 @@ import {
   GraduationCap,
   MessageSquareText,
   RefreshCw,
-  Wand2,
-  ListTree,
   Sparkles,
   Trash2,
   Settings,
@@ -23,6 +21,9 @@ import {
   ClipboardCheck,
   Download,
   X,
+  AlertTriangle,
+  PencilLine,
+  Wrench,
 } from 'lucide-react';
 import {
   startStructuredLearningExtraction,
@@ -35,19 +36,24 @@ import {
   DEFAULT_STUDIO_TENANT_ID,
   previewCapabilityOutline,
   refineOutlineTitles,
+  generateOutlinePreviewPdf,
+  optimizeOutline,
   type CapabilityOutlineChapter,
   type CapabilityOutlineNode,
   type CapabilityOutlineSource,
+  type CapabilityOutlineCoverageReport,
   type DocumentTypeName,
+  type OptimizeOutlineResponse,
 } from '../lib/api/pdfPipelineApi';
 import { getSubjects, type Subject } from '../lib/api/subjectsApi';
 import { getStructuredLearningTopics, type StructuredLearningTopic } from '../lib/api/structuredLearningTopicsApi';
-import { getSkills, type SkillDto } from '../lib/api/skillsApi';
+import { getSkills, replaceSkillDocument, type SkillDto } from '../lib/api/skillsApi';
 import StepIndicator from '../components/StepIndicator';
 import TypeOptionCard from '../components/TypeOptionCard';
 import FileDropzone from '../components/FileDropzone';
 import SearchableCombobox from '../components/SearchableCombobox';
 import { useAuth } from '../auth/AuthContext';
+import EngramImprovementModal from '../components/EngramImprovementModal';
 
 const STEPS_KEY = 'newStructuredLearning.steps';
 
@@ -69,20 +75,6 @@ interface ProcessDocumentStructureRaw {
   }>;
 }
 
-/** Document Type Detection Engine (2026-08-17) — the 8 structural types the
- * backend classifier can recommend, shown as override options once a
- * recommendation comes back from previewCapabilityOutline. */
-const DOCUMENT_TYPE_OPTIONS: DocumentTypeName[] = [
-  'Contract',
-  'Law',
-  'Policy',
-  'Procedure',
-  'AcademicWithIndex',
-  'AcademicNarrative',
-  'ResearchPaper',
-  'Unknown',
-];
-
 function getCategoryBadgeText(category: string): string {
   switch (category) {
     case 'job-skills':
@@ -98,6 +90,16 @@ function getCategoryBadgeText(category: string): string {
   }
 }
 
+/** (2026-11-26) Pulls the real filename out of a `Content-Disposition:
+ * inline; filename="whatever.pdf"` header value. Returns null when the
+ * header is missing/unparseable (e.g. CORS stripped it) so the caller can
+ * fall back to its own best guess instead of showing `null`. */
+function extractFileNameFromContentDisposition(headerValue: string | null): string | null {
+  if (!headerValue) return null;
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)"?/i.exec(headerValue);
+  return match ? decodeURIComponent(match[1].replace(/"$/, '')) : null;
+}
+
 /**
  * Studio's THIRD course-creation method (2026-08-10), Step 2 only so far:
  * new, standalone page — mirrors NewCapabilityPage.tsx's exact 5 steps
@@ -111,10 +113,16 @@ export default function NewStructuredLearningPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const effectiveTenantId = user?.tenantId ?? DEFAULT_STUDIO_TENANT_ID;
+  // Tec de Monterrey demo partnership (2026-11-30): greets professors from
+  // this tenant at the top of the course-authoring wizard so they know this
+  // flow is their own content-creation tool, not a generic internal page.
+  const isTecDeMonterrey = /tecnol[oó]gico de monterrey|\bitesm\b/i.test(user?.tenantName ?? '');
 
   const [step, setStep] = useState(1);
 
   const [documentName, setDocumentName] = useState('');
+  const [authorName, setAuthorName] = useState('');
+  const [contentOwnershipDisclosureAccepted, setContentOwnershipDisclosureAccepted] = useState(false);
   const [languageCode, setLanguageCode] = useState<'es' | 'en'>('es');
 
   // Step 1 config (2026-08-14): domain/subject + career-skill linking and
@@ -142,7 +150,7 @@ export default function NewStructuredLearningPage() {
   // No longer selectable in the UI (removed 2026-11-03, confusing for
   // authors); fixed at L200 (intermediate) as a sensible default.
   const courseLevel: 'L100' | 'L200' | 'L300' = 'L200';
-  const [maxDeepDiveCardsPerNode, setMaxDeepDiveCardsPerNode] = useState<number>(1);
+  const [maxDeepDiveCardsPerNode] = useState<number>(1);
   // Designer-controlled Learn-step illustration toggle (2026-10-30) — scened
   // (multi image+audio per lecture) is visually richer but up to 6x slower
   // to generate; defaults OFF for new courses so generation stays fast.
@@ -159,13 +167,16 @@ export default function NewStructuredLearningPage() {
   // designer can turn on/off per course, plus the Static/Dynamic
   // Recall+Assessment generation-cost lever.
   const [showQaProfessorStep, setShowQaProfessorStep] = useState(true);
-  const [showDeepDiveAgentChat, setShowDeepDiveAgentChat] = useState(true);
+  // Deep Dive is hidden from generation (2026-11-30, replaced by "Apply Your
+  // Knowledge") and its UI toggle was removed from this wizard, so default
+  // these to off rather than the old true default.
+  const [showDeepDiveAgentChat] = useState(false);
   // Cost levers (2026-10-06): designer-only, NOT student-facing — lets
   // the designer offer only the cheap text chat (no realtime voice option
   // at all) to save the voice session cost. Defaults true (existing
   // behavior: voice offered alongside text) for backward compatibility.
   const [enableQaProfessorVoice, setEnableQaProfessorVoice] = useState(true);
-  const [enableDeepDiveAgentVoice, setEnableDeepDiveAgentVoice] = useState(true);
+  const [enableDeepDiveAgentVoice] = useState(false);
   const [recallGenerationMode, setRecallGenerationMode] = useState<StructuredLearningGenerationMode>('Dynamic');
   const [assessmentGenerationMode, setAssessmentGenerationMode] = useState<StructuredLearningGenerationMode>('Dynamic');
 
@@ -196,6 +207,20 @@ export default function NewStructuredLearningPage() {
 
   const [searchParams] = useSearchParams();
   const [autoLoadedPdfStatus, setAutoLoadedPdfStatus] = useState<string | null>(null);
+  // (2026-11-26) "Replace document" guardrail: only set when the PDF currently
+  // loaded really came from THIS skill's own Data Lake document (not the
+  // process-generated "enriched PDF" path, which belongs to a different
+  // entity) — gates whether picking a new file here should ask the designer
+  // to confirm replacing (and deleting) that stored document.
+  const [skillIdForDocumentReplace, setSkillIdForDocumentReplace] = useState<string | null>(null);
+  const [documentLoadedFromDataLake, setDocumentLoadedFromDataLake] = useState(false);
+  const [replacingDocument, setReplacingDocument] = useState(false);
+  // (2026-11-26) The file picked in Step 8's dropzone while a confirmation
+  // modal is pending — holds it until the designer explicitly approves or
+  // cancels the Data Lake replacement, instead of blocking with a native
+  // window.confirm().
+  const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
+  const [replaceDocumentError, setReplaceDocumentError] = useState<string | null>(null);
 
   const [careerCategory, setCareerCategory] = useState<string>('');
   const [targetSkill, setTargetSkill] = useState<string>('');
@@ -240,19 +265,31 @@ export default function NewStructuredLearningPage() {
         // Prefer the HR-reviewed "enriched PDF" (title/summary/index/content/images,
         // generated at Step 5 "Approve & Save Process to Database") over the raw
         // uploaded source document, when this course comes from a saved process.
-        const pdfSourceUrl = urlProcessDocumentId && urlOrganizationId
-          ? `http://localhost:7071/api/process-documents/${urlProcessDocumentId}/enriched-pdf?organizationId=${encodeURIComponent(urlOrganizationId)}`
-          : `http://localhost:7071/api/skills/${urlSkillId}/document`;
+        const isRawSkillDocument = !(urlProcessDocumentId && urlOrganizationId);
+        const pdfSourceUrl = isRawSkillDocument
+          ? `http://localhost:7071/api/skills/${urlSkillId}/document`
+          : `http://localhost:7071/api/process-documents/${urlProcessDocumentId}/enriched-pdf?organizationId=${encodeURIComponent(urlOrganizationId)}`;
         setAutoLoadedPdfStatus(`Cargando documento PDF desde el Data Lake para "${urlName || 'Skill'}"...`);
         fetch(pdfSourceUrl)
           .then(async (res) => {
             if (!res.ok) throw new Error('No PDF found');
             const blob = await res.blob();
             if (blob && blob.size > 0) {
-              const pdfFile = new File([blob], urlDocFileName, { type: 'application/pdf' });
+              // (2026-11-26) Trust the backend's real, CURRENT filename
+              // (Content-Disposition header — set from skill.DocumentFileName,
+              // always up to date after a replace) over the URL's own
+              // `docFileName` query param, which is a STALE snapshot frozen
+              // at whatever moment this link was generated/bookmarked and
+              // never updates after the document is replaced in the Data Lake.
+              const actualFileName = extractFileNameFromContentDisposition(res.headers.get('content-disposition')) ?? urlDocFileName;
+              const pdfFile = new File([blob], actualFileName, { type: 'application/pdf' });
               setFile(pdfFile);
               setSourceType('pdf');
-              setAutoLoadedPdfStatus(`PDF "${urlDocFileName}" cargado automáticamente desde el Data Lake.`);
+              setAutoLoadedPdfStatus(`PDF "${actualFileName}" cargado automáticamente desde el Data Lake.`);
+              if (isRawSkillDocument) {
+                setSkillIdForDocumentReplace(urlSkillId);
+                setDocumentLoadedFromDataLake(true);
+              }
             } else {
               setAutoLoadedPdfStatus(null);
             }
@@ -427,7 +464,6 @@ export default function NewStructuredLearningPage() {
   // via a dropdown; re-fetches the outline using that type's dedicated
   // splitting strategy when changed).
   const [detectedDocumentType, setDetectedDocumentType] = useState<DocumentTypeName | null>(null);
-  const [detectedDocumentTypeConfidence, setDetectedDocumentTypeConfidence] = useState<number | null>(null);
   const [confirmedDocumentType, setConfirmedDocumentType] = useState<DocumentTypeName | null>(null);
 
   // Opt-in "Generar contenido con IA" (2026-08-17) — for sections flagged
@@ -442,18 +478,83 @@ export default function NewStructuredLearningPage() {
   // before approving and paying for real generation.
   const [outlineTotalCharacters, setOutlineTotalCharacters] = useState<number | null>(null);
   const [outlineTotalTokens, setOutlineTotalTokens] = useState<number | null>(null);
+  const [outlineCoverageReport, setOutlineCoverageReport] = useState<CapabilityOutlineCoverageReport | null>(null);
+  // (2026-11-26) "Descargar PDF del índice" button state — lets the
+  // designer read 100% of the extracted content end-to-end before
+  // approving the outline and moving on to real course generation.
+  const [downloadingOutlinePdf, setDownloadingOutlinePdf] = useState(false);
+  const [downloadOutlinePdfError, setDownloadOutlinePdfError] = useState<string | null>(null);
+  // (2026-11-26) See loadOutlinePreview's own doc comment — guards against
+  // an older, slower-to-resolve preview call overwriting a newer one.
+  const outlinePreviewRequestTokenRef = useRef(0);
   const [refiningTitles, setRefiningTitles] = useState(false);
   const [refineTitlesError, setRefineTitlesError] = useState<string | null>(null);
   const [refineTitlesInstruction, setRefineTitlesInstruction] = useState('');
+  const [editingEngram, setEditingEngram] = useState<{ chapterIndex: number; nodeIndex: number } | null>(() => {
+    const saved = sessionStorage.getItem('humanos.editingEngram');
+    if (!saved) return null;
+    try {
+      return JSON.parse(saved) as { chapterIndex: number; nodeIndex: number };
+    } catch {
+      sessionStorage.removeItem('humanos.editingEngram');
+      return null;
+    }
+  });
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const canAdvanceFromStep1 =
-    courseType === 'enterprise'
+    (courseType === 'enterprise'
       ? documentName.trim().length > 0 && targetSkill.trim().length > 0
-      : documentName.trim().length > 0 && !!subjectId && !!topicId;
+      : documentName.trim().length > 0 && !!subjectId && !!topicId) &&
+    contentOwnershipDisclosureAccepted;
   const canAdvanceFromStep8 = sourceType === 'pdf' ? !!file : ideaText.trim().length > 0;
+
+  /** Handles picking a new PDF in Step 8's dropzone. When the currently
+   * loaded document really is this Skill's own Data Lake document (not
+   * just a local draft), replacing it is a DESTRUCTIVE, cross-session
+   * action — it permanently deletes the old stored PDF for this
+   * Capability — so it opens a confirmation modal instead of happening
+   * silently. Picking a file with nothing stored yet (a brand-new
+   * capability, or a text/idea-based draft) just updates the local
+   * wizard state as before. */
+  function handleReplaceFile(newFile: File | null) {
+    if (!newFile || !skillIdForDocumentReplace || !documentLoadedFromDataLake) {
+      setFile(newFile);
+      return;
+    }
+    setReplaceDocumentError(null);
+    setPendingReplaceFile(newFile);
+  }
+
+  function cancelReplaceDocument() {
+    setPendingReplaceFile(null);
+  }
+
+  async function confirmReplaceDocument() {
+    const newFile = pendingReplaceFile;
+    if (!newFile || !skillIdForDocumentReplace) return;
+
+    setPendingReplaceFile(null);
+    setFile(newFile);
+    setReplacingDocument(true);
+    setAutoLoadedPdfStatus(null);
+    setReplaceDocumentError(null);
+    try {
+      await replaceSkillDocument(skillIdForDocumentReplace, newFile);
+      setAutoLoadedPdfStatus(`PDF "${newFile.name}" reemplazado en el Data Lake — el documento anterior fue eliminado.`);
+    } catch (err) {
+      setAutoLoadedPdfStatus(null);
+      setReplaceDocumentError(
+        err instanceof Error
+          ? `No se pudo reemplazar el documento en el Data Lake: ${err.message}`
+          : 'No se pudo reemplazar el documento en el Data Lake.',
+      );
+    } finally {
+      setReplacingDocument(false);
+    }
+  }
 
   /** Runs the cheap detection-only outline preview — same generic
    * endpoint the Graph/Traditional wizards use. Passes documentType when
@@ -461,6 +562,13 @@ export default function NewStructuredLearningPage() {
    * Step 5 dropdown) so the backend uses that type's dedicated
    * chapter-splitting strategy instead of re-classifying. */
   async function loadOutlinePreview(overrideDocumentType?: DocumentTypeName) {
+    // (2026-11-26) Guard against two overlapping calls (e.g. a double
+    // click on "Regenerar" or a React effect re-firing while a request is
+    // still in flight) applying their results out of order — each call
+    // gets its own token, and only the LATEST call's result is ever
+    // written to state, even if an older call's request happens to
+    // resolve last.
+    const requestToken = ++outlinePreviewRequestTokenRef.current;
     setOutlineLoading(true);
     setOutlineError(null);
     setExpandedDocumentText(null);
@@ -468,7 +576,12 @@ export default function NewStructuredLearningPage() {
       let result;
       if (sourceType === 'pdf' && file) {
         const contentBase64 = await readFileAsBase64(file);
-        result = await previewCapabilityOutline({ fileName: file.name, contentBase64, documentType: overrideDocumentType });
+        result = await previewCapabilityOutline({
+          fileName: file.name,
+          contentBase64,
+          languageCode,
+          documentType: overrideDocumentType,
+        });
       } else if (sourceType === 'text' && ideaText.trim()) {
         result = await previewCapabilityOutline({
           text: ideaText.trim(),
@@ -484,10 +597,15 @@ export default function NewStructuredLearningPage() {
         return;
       }
 
+      if (requestToken !== outlinePreviewRequestTokenRef.current) {
+        // A newer call started while this one was in flight — discard
+        // this (now stale) result entirely.
+        return;
+      }
+
       setOutlineSource(result.Source);
       if (result.DetectedDocumentType) {
         setDetectedDocumentType(result.DetectedDocumentType);
-        setDetectedDocumentTypeConfidence(result.DetectedDocumentTypeConfidence);
         setConfirmedDocumentType((previous) => previous ?? result.DetectedDocumentType);
       } else if (overrideDocumentType) {
         setConfirmedDocumentType(overrideDocumentType);
@@ -497,17 +615,24 @@ export default function NewStructuredLearningPage() {
         setOutlineError(result.RejectionReason ?? t('newStructuredLearning.outlineNotFound'));
         setOutlineTotalCharacters(null);
         setOutlineTotalTokens(null);
+        setOutlineCoverageReport(null);
       } else {
         setOutline(result.Chapters);
         setOutlineTotalCharacters(result.TotalCharacters);
         setOutlineTotalTokens(result.TotalTokens);
+        setOutlineCoverageReport(result.CoverageReport ?? null);
       }
     } catch (err) {
+      if (requestToken !== outlinePreviewRequestTokenRef.current) {
+        return; // a newer call superseded this one — don't clobber its state with our error
+      }
       setOutline(null);
       setOutlineSource(null);
       setOutlineError(err instanceof Error ? err.message : t('newStructuredLearning.outlineLoadError'));
     } finally {
-      setOutlineLoading(false);
+      if (requestToken === outlinePreviewRequestTokenRef.current) {
+        setOutlineLoading(false);
+      }
     }
   }
 
@@ -604,6 +729,66 @@ export default function NewStructuredLearningPage() {
   }
 
 
+  /** "Course Structure Optimizer" (2026-12-01) — `optimizerScope === 'Course'`
+   * for the whole outline, or a chapter index number to scope the proposal
+   * to one chapter's "Optimizar capítulo" button. Null means the panel is
+   * closed. The agent only ever proposes groupings/split-points; it never
+   * rewrites content — see optimizeOutline's doc comment. */
+  const [optimizerScope, setOptimizerScope] = useState<'Course' | number | null>(null);
+  const [optimizerTargetCount, setOptimizerTargetCount] = useState(20);
+  const [optimizerPreserveChapters, setOptimizerPreserveChapters] = useState(true);
+  const [optimizerAllowConsolidation, setOptimizerAllowConsolidation] = useState(false);
+  const [optimizerAllowExpansion, setOptimizerAllowExpansion] = useState(false);
+  const [optimizerGranularity, setOptimizerGranularity] = useState<'Detailed' | 'Balanced' | 'Condensed'>('Balanced');
+  const [optimizerLoading, setOptimizerLoading] = useState(false);
+  const [optimizerError, setOptimizerError] = useState<string | null>(null);
+  const [optimizerProposal, setOptimizerProposal] = useState<OptimizeOutlineResponse | null>(null);
+
+  function openOptimizer(scope: 'Course' | number) {
+    setOptimizerScope(scope);
+    setOptimizerProposal(null);
+    setOptimizerError(null);
+    const currentEngramCount =
+      scope === 'Course'
+        ? (outline ?? []).reduce((sum, c) => sum + c.Nodes.length, 0)
+        : (outline?.[scope]?.Nodes.length ?? 0);
+    setOptimizerTargetCount(Math.max(1, currentEngramCount));
+  }
+
+  async function handleGenerateOptimizationProposal() {
+    if (!outline || outline.length === 0 || optimizerScope === null) return;
+    setOptimizerLoading(true);
+    setOptimizerError(null);
+    setOptimizerProposal(null);
+    try {
+      const result = await optimizeOutline({
+        scope: optimizerScope === 'Course' ? 'Course' : 'Chapter',
+        chapterIndex: typeof optimizerScope === 'number' ? optimizerScope : undefined,
+        targetEngramCount: optimizerTargetCount,
+        preserveChapters: optimizerPreserveChapters,
+        allowChapterConsolidation: optimizerAllowConsolidation,
+        allowChapterExpansion: optimizerAllowExpansion,
+        granularity: optimizerGranularity,
+        languageCode,
+        chapters: outline,
+      });
+      setOptimizerProposal(result);
+    } catch (err) {
+      setOptimizerError(err instanceof Error ? err.message : t('newStructuredLearning.optimizerError'));
+    } finally {
+      setOptimizerLoading(false);
+    }
+  }
+
+  function handleApplyOptimizationProposal() {
+    if (!optimizerProposal?.ProposedChapters) return;
+    setOutline(optimizerProposal.ProposedChapters);
+    setOutlineTotalCharacters(optimizerProposal.ProposedChapters.reduce((sum, c) => sum + c.TotalCharacters, 0));
+    setOutlineTotalTokens(optimizerProposal.ProposedChapters.reduce((sum, c) => sum + c.TotalTokens, 0));
+    setOptimizerScope(null);
+    setOptimizerProposal(null);
+  }
+
   /** Opt-in "Mejorar títulos con IA" (2026-08-17) — the only LLM call in
    * this otherwise-free Paso 5 flow, only when the designer clicks it.
    * One batched call regardless of chapter/node count. */
@@ -612,12 +797,42 @@ export default function NewStructuredLearningPage() {
     setRefiningTitles(true);
     setRefineTitlesError(null);
     try {
-      const refined = await refineOutlineTitles(confirmedDocumentType ?? detectedDocumentType, outline, refineTitlesInstruction);
+      const refined = await refineOutlineTitles(
+        confirmedDocumentType ?? detectedDocumentType,
+        outline,
+        refineTitlesInstruction,
+        languageCode,
+      );
       setOutline(refined);
     } catch (err) {
       setRefineTitlesError(err instanceof Error ? err.message : t('newStructuredLearning.refineTitlesError'));
     } finally {
       setRefiningTitles(false);
+    }
+  }
+
+  async function handleDownloadOutlinePdf() {
+    if (!outline || outline.length === 0) return;
+    setDownloadingOutlinePdf(true);
+    setDownloadOutlinePdfError(null);
+    try {
+      const blob = await generateOutlinePreviewPdf(
+        documentName.trim() || (languageCode === 'en' ? 'Course' : 'Curso'),
+        outline,
+        languageCode,
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${(documentName.trim() || 'curso').replace(/[^a-z0-9-_ ]/gi, '-')}-indice-revision.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDownloadOutlinePdfError(err instanceof Error ? err.message : t('newStructuredLearning.downloadOutlinePdfError'));
+    } finally {
+      setDownloadingOutlinePdf(false);
     }
   }
 
@@ -633,6 +848,11 @@ export default function NewStructuredLearningPage() {
       return;
     }
 
+    if (!contentOwnershipDisclosureAccepted) {
+      setSubmitError(t('newStructuredLearning.errorMissingDisclosure'));
+      return;
+    }
+
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -642,6 +862,8 @@ export default function NewStructuredLearningPage() {
         createdByEmail: user?.email ?? null,
         isGlobal,
         documentName: documentName.trim(),
+        authorName: authorName.trim() || null,
+        contentOwnershipDisclosureAccepted,
         languageCode,
         strictSyllabusMode,
         approvedOutline: outline,
@@ -728,6 +950,23 @@ export default function NewStructuredLearningPage() {
           >
             <X className="h-5 w-5" />
           </button>
+        </div>
+      )}
+      {isTecDeMonterrey && (
+        <div className="mb-6 flex items-center gap-4 rounded-2xl border border-brand-500/20 bg-gradient-to-r from-brand-500/10 via-transparent to-transparent p-4">
+          <img
+            src="/TecDeMonterreyLogo.png"
+            alt="Tecnológico de Monterrey"
+            className="h-12 w-12 shrink-0 rounded-full bg-[#fff] p-0.5"
+          />
+          <div>
+            <p className="font-bold text-white">
+              Bienvenido, profesor del Tecnológico de Monterrey
+            </p>
+            <p className="text-sm text-slate-300">
+              Esta es tu herramienta para crear contenido de tus cursos: sube un PDF y EngramsIQ genera la lección estructurada por ti.
+            </p>
+          </div>
         </div>
       )}
       <h1 className="mb-8 whitespace-nowrap bg-gradient-to-r from-emerald-300 via-sky-400 to-violet-400 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent sm:text-3xl">
@@ -846,6 +1085,8 @@ export default function NewStructuredLearningPage() {
                 <SearchableCombobox
                   value={targetSkill}
                   disabled={lockedFromEnterprise}
+                  emphasized={lockedFromEnterprise && Boolean(targetSkill)}
+                  leadingIcon={<Briefcase className="h-4 w-4" />}
                   onChange={(val) => setTargetSkill(val)}
                   onSelect={(option) => {
                     const skill = allCompanySkills.find((s) => s.SkillId === option.id || s.Name === option.label);
@@ -869,10 +1110,11 @@ export default function NewStructuredLearningPage() {
               </Field>
 
               {(careerCategory || lockedFromEnterprise) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 px-3.5 py-2.5 text-xs text-slate-300">
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-xl bg-white/5 px-3.5 py-2.5 text-center text-xs text-slate-300">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <span className="font-medium text-white">{t('newStructuredLearning.assignedCategoryLabel')}</span>
-                    <span className="rounded-full bg-brand-500/20 px-2.5 py-0.5 font-medium text-brand-300 border border-brand-500/30">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-gradient-to-r from-indigo-500/20 to-cyan-500/20 px-2.5 py-1 font-semibold text-cyan-200 shadow-sm shadow-cyan-500/10">
+                      {careerCategory === 'job-skills' ? <Wrench className="h-3.5 w-3.5 text-cyan-300" /> : <Building2 className="h-3.5 w-3.5 text-cyan-300" />}
                       {getCategoryBadgeText(careerCategory)}
                     </span>
                     {ownerDepartment && (
@@ -948,6 +1190,26 @@ export default function NewStructuredLearningPage() {
               className="input"
             />
           </Field>
+
+          <Field label={t('newStructuredLearning.authorNameLabel')}>
+            <input
+              type="text"
+              value={authorName}
+              onChange={(e) => setAuthorName(e.target.value)}
+              placeholder={t('newStructuredLearning.authorNamePlaceholder')}
+              className="input"
+            />
+          </Field>
+
+          <label className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-slate-300">
+            <input
+              type="checkbox"
+              checked={contentOwnershipDisclosureAccepted}
+              onChange={(e) => setContentOwnershipDisclosureAccepted(e.target.checked)}
+              className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-white/20 bg-white/[0.02]"
+            />
+            <span>{t('newStructuredLearning.contentOwnershipDisclosureLabel')}</span>
+          </label>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t('newStructuredLearning.contentLanguageLabel')}>
@@ -1191,21 +1453,11 @@ export default function NewStructuredLearningPage() {
 
           {courseDesignTab === 'learn' && (
             <div className="space-y-6 animate-fade-in">
-              <Field label={t('newCapability.maxDeepDiveCardsLabel')} hint={t('newCapability.maxDeepDiveCardsHint')}>
-                <input
-                  type="number"
-                  min={1}
-                  max={3}
-                  step={1}
-                  value={maxDeepDiveCardsPerNode}
-                  onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    setMaxDeepDiveCardsPerNode(Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(3, parsed)));
-                  }}
-                  className="input"
-                />
-              </Field>
-
+              {/* Deep Dive card/agent-chat options removed (2026-11-30): generation
+                  already hardcodes includeDeepDiveStep=false (replaced by "Apply Your
+                  Knowledge"), so these controls did nothing — see
+                  StructuredLearningPedagogyService.cs. State vars kept and still sent
+                  in the payload for backend compatibility, just no longer offered here. */}
               <Field label={t('newStructuredLearning.showQaProfessorStepLabel')} hint={t('newStructuredLearning.showQaProfessorStepHint')}>
                 <label className="flex items-center gap-2 text-sm text-slate-300">
                   <input
@@ -1225,28 +1477,6 @@ export default function NewStructuredLearningPage() {
                     className="h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-white/[0.02] accent-accent-500 checked:!border-accent-500 checked:!bg-accent-500 focus:ring-2 focus:ring-accent-400/50 disabled:opacity-40"
                   />
                   {t('newStructuredLearning.enableQaProfessorVoiceToggle')}
-                </label>
-              </Field>
-
-              <Field label={t('newStructuredLearning.showDeepDiveAgentChatLabel')} hint={t('newStructuredLearning.showDeepDiveAgentChatHint')}>
-                <label className="flex items-center gap-2 text-sm text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={showDeepDiveAgentChat}
-                    onChange={(e) => setShowDeepDiveAgentChat(e.target.checked)}
-                    className="h-4 w-4 shrink-0 rounded border-white/20 bg-white/[0.02] accent-brand-500 checked:!border-brand-500 checked:!bg-brand-500 focus:ring-2 focus:ring-brand-400/50"
-                  />
-                  {t('newStructuredLearning.showDeepDiveAgentChatToggle')}
-                </label>
-                <label className={`mt-2 flex items-center gap-2 pl-6 text-xs ${showDeepDiveAgentChat ? 'text-slate-400' : 'text-slate-600'}`}>
-                  <input
-                    type="checkbox"
-                    checked={enableDeepDiveAgentVoice}
-                    disabled={!showDeepDiveAgentChat}
-                    onChange={(e) => setEnableDeepDiveAgentVoice(e.target.checked)}
-                    className="h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-white/[0.02] accent-accent-500 checked:!border-accent-500 checked:!bg-accent-500 focus:ring-2 focus:ring-accent-400/50 disabled:opacity-40"
-                  />
-                  {t('newStructuredLearning.enableDeepDiveAgentVoiceToggle')}
                 </label>
               </Field>
             </div>
@@ -1494,7 +1724,21 @@ export default function NewStructuredLearningPage() {
             </div>
           )}
 
-          {sourceType === 'pdf' && <FileDropzone file={file} onFileSelected={setFile} />}
+          {replacingDocument && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs font-medium text-amber-300">
+              <RefreshCw className="h-4 w-4 shrink-0 animate-spin" />
+              Reemplazando el documento en el Data Lake…
+            </div>
+          )}
+
+          {replaceDocumentError && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-medium text-rose-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {replaceDocumentError}
+            </div>
+          )}
+
+          {sourceType === 'pdf' && <FileDropzone file={file} onFileSelected={handleReplaceFile} />}
 
           {sourceType === 'text' && (
             <Field label={t('newStructuredLearning.ideaLabel')}>
@@ -1538,6 +1782,9 @@ export default function NewStructuredLearningPage() {
 
           <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <SummaryRow label={t('newStructuredLearning.summaryDocumentName')} value={documentName} />
+            {authorName.trim() && (
+              <SummaryRow label={t('newStructuredLearning.authorNameLabel')} value={authorName.trim()} />
+            )}
             <SummaryRow
               label={t('newStructuredLearning.summaryCourseType')}
               value={courseType === 'enterprise' ? t('newStructuredLearning.courseTypeEnterprise') : t('newStructuredLearning.courseTypeAcademic')}
@@ -1569,8 +1816,15 @@ export default function NewStructuredLearningPage() {
             />
             <SummaryRow
               label={t('newStructuredLearning.summarySource')}
-              value={sourceType === 'pdf' ? t('newStructuredLearning.sourcePdf') : t('newStructuredLearning.sourceText')}
+              value={
+                sourceType === 'pdf'
+                  ? `${t('newStructuredLearning.sourcePdf')}${file ? ` — ${file.name}` : ''}`
+                  : t('newStructuredLearning.sourceText')
+              }
             />
+            {sourceType === 'pdf' && autoLoadedPdfStatus && (
+              <p className="pt-1 text-xs text-emerald-300/80">{autoLoadedPdfStatus}</p>
+            )}
             <SummaryRow
               label={t('newStructuredLearning.summaryPerplexitySearch')}
               value={usePerplexitySearch ? t('common.yes') : t('common.no')}
@@ -1584,7 +1838,21 @@ export default function NewStructuredLearningPage() {
       {step === 6 && (
         <div className="animate-fade-in space-y-6">
           <div>
-            <h2 className="text-2xl font-bold text-white">{t('newStructuredLearning.step10Title')}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-2xl font-bold text-white">{t('newStructuredLearning.step10Title')}</h2>
+              <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-400">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-brand-300" />
+                <span className="font-medium text-slate-300">
+                  {sourceType === 'pdf' ? t('newStructuredLearning.sourcePdf') : t('newStructuredLearning.sourceText')}
+                </span>
+                {sourceType === 'pdf' && file && (
+                  <>
+                    <span className="text-slate-600">/</span>
+                    <span className="truncate" title={file.name}>{file.name}</span>
+                  </>
+                )}
+              </div>
+            </div>
             <p className="mt-1 text-slate-400">{t('newStructuredLearning.step10Subtitle')}</p>
           </div>
 
@@ -1601,65 +1869,94 @@ export default function NewStructuredLearningPage() {
 
           {!outlineLoading && outline && outline.length > 0 && (
             <>
-              {detectedDocumentType && (
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-2 text-slate-300">
-                    <span className="font-medium text-white">{t('newStructuredLearning.documentTypeLabel')}:</span>
-                    <select
-                      value={confirmedDocumentType ?? detectedDocumentType}
-                      onChange={(e) => {
-                        const nextType = e.target.value as DocumentTypeName;
-                        setConfirmedDocumentType(nextType);
-                        void loadOutlinePreview(nextType);
-                      }}
-                      className="rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-xs text-white"
-                    >
-                      {DOCUMENT_TYPE_OPTIONS.map((option) => (
-                        <option key={option} value={option} className="bg-slate-800 text-white">
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                    {detectedDocumentTypeConfidence !== null && (
-                      <span className="text-slate-500">
-                        ({Math.round(detectedDocumentTypeConfidence * 100)}% {t('newStructuredLearning.documentTypeConfidence')})
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div
-                className={`flex items-center gap-2 rounded-xl border p-3 text-xs font-medium ${
-                  outlineSource === 'InferredByAI'
-                    ? 'border-amber-500/20 bg-amber-500/5 text-amber-300'
-                    : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-300'
-                }`}
-              >
-                {outlineSource === 'InferredByAI' ? <Wand2 className="h-4 w-4 shrink-0" /> : <ListTree className="h-4 w-4 shrink-0" />}
-                {outlineSource === 'InferredByAI'
-                  ? t('newStructuredLearning.outlineSourceInferred')
-                  : t('newStructuredLearning.outlineSourceDetected')}
-              </div>
-
               {outlineTotalTokens !== null && (
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-400">
                   {t('newStructuredLearning.documentSizeLabel')}: {outlineTotalCharacters?.toLocaleString()}{' '}
                   {t('newStructuredLearning.documentSizeCharacters')} · {outlineTotalTokens.toLocaleString()}{' '}
                   {t('newStructuredLearning.documentSizeTokens')}
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-4">
+              {outlineCoverageReport && (
+                <div
+                  className={`rounded-xl border p-3 text-xs font-medium ${
+                    outlineCoverageReport.IsComplete
+                      ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-300'
+                      : 'border-amber-500/20 bg-amber-500/5 text-amber-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-bold">
+                    <span>{outlineCoverageReport.IsComplete ? '✅' : '⚠️'}</span>
+                    <span>
+                      {outlineCoverageReport.IsComplete
+                        ? t('newStructuredLearning.coverageGuardrailCompleteTitle')
+                        : t('newStructuredLearning.coverageGuardrailIncompleteTitle', { count: outlineCoverageReport.UnverifiedEngrams })}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-slate-300">
+                    {t('newStructuredLearning.coverageGuardrailSummary', {
+                      total: outlineCoverageReport.TotalEngrams,
+                      verbatim: outlineCoverageReport.VerbatimEngrams,
+                      corrected: outlineCoverageReport.CorrectedEngrams,
+                      unverified: outlineCoverageReport.UnverifiedEngrams,
+                      coverage: Math.round(outlineCoverageReport.CoverageRatio * 100),
+                    })}
+                  </div>
+                  {outlineCoverageReport.RecoveredEngrams > 0 && (
+                    <div className="mt-1 text-emerald-300">
+                      {t('newStructuredLearning.coverageGuardrailRecovered', {
+                        count: outlineCoverageReport.RecoveredEngrams,
+                      })}
+                    </div>
+                  )}
+                  {outlineCoverageReport.MissingSegments.length > 0 && (
+                    <div className="mt-2 space-y-1.5 border-t border-amber-500/20 pt-2">
+                      <div className="font-bold text-amber-200">
+                        {t('newStructuredLearning.coverageGuardrailMissingTitle', {
+                          count: outlineCoverageReport.MissingSegments.length,
+                        })}
+                      </div>
+                      {outlineCoverageReport.MissingSegments.map((segment, index) => (
+                        <div key={index} className="rounded-lg bg-black/20 p-2 text-[11px] leading-relaxed">
+                          <div className="text-slate-300">"{segment.Snippet}" ({segment.WordCount} {t('newStructuredLearning.coverageGuardrailWords')})</div>
+                          <div className="mt-0.5 text-amber-300">{t('newStructuredLearning.coverageGuardrailReasonLabel')}: {segment.Reason}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => loadOutlinePreview()}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200"
+                  disabled={outlineLoading}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/30 transition hover:bg-amber-400 hover:shadow-amber-400/40 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-5 w-5" />
                   {t('newStructuredLearning.outlineRegenerate')}
                 </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadOutlinePdf}
+                  disabled={downloadingOutlinePdf || outlineLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-5 py-3 text-sm font-bold text-emerald-300 shadow-lg shadow-emerald-500/10 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {downloadingOutlinePdf ? <RefreshCw className="h-5 w-5 animate-spin" /> : <FileText className="h-5 w-5" />}
+                  {t('newStructuredLearning.downloadOutlinePdf')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openOptimizer('Course')}
+                  disabled={outlineLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border border-brand-400/30 bg-brand-500/10 px-5 py-3 text-sm font-bold text-brand-300 shadow-lg shadow-brand-500/10 transition hover:bg-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Wrench className="h-5 w-5" />
+                  {t('newStructuredLearning.optimizeCourseButton')}
+                </button>
               </div>
+              {downloadOutlinePdfError && <div className="text-xs text-red-300">{downloadOutlinePdfError}</div>}
               <div className="flex flex-col gap-2">
                 <textarea
                   value={refineTitlesInstruction}
@@ -1737,6 +2034,14 @@ export default function NewStructuredLearningPage() {
                       <span className="shrink-0 text-xs text-slate-500">{chapter.TotalTokens.toLocaleString()} tok</span>
                       <button
                         type="button"
+                        onClick={() => openOptimizer(chapterIndex)}
+                        title={t('newStructuredLearning.optimizeChapterButton')}
+                        className="shrink-0 text-slate-500 hover:text-brand-300"
+                      >
+                        <Wrench className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => deleteChapter(chapterIndex)}
                         title={t('newStructuredLearning.deleteChapterButton')}
                         className="shrink-0 text-slate-500 hover:text-red-400"
@@ -1763,6 +2068,14 @@ export default function NewStructuredLearningPage() {
                                   ⚠️
                                 </span>
                               )}
+                              {node.IsDidacticContent === false && (
+                                <span
+                                  className="shrink-0 rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] text-orange-300"
+                                  title={`${t('newStructuredLearning.nonDidacticBadge')}${node.NonDidacticReason ? ` — ${node.NonDidacticReason}` : ''}`}
+                                >
+                                  ⚠️ {t('newStructuredLearning.nonDidacticBadgeShort')}
+                                </span>
+                              )}
                               {node.ImageDataUrls && node.ImageDataUrls.length > 0 && (
                                 <span
                                   className="shrink-0 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300"
@@ -1782,6 +2095,18 @@ export default function NewStructuredLearningPage() {
                               )}
                               <button
                                 type="button"
+                                onClick={() => {
+                                  const selection = { chapterIndex, nodeIndex };
+                                  sessionStorage.setItem('humanos.editingEngram', JSON.stringify(selection));
+                                  setEditingEngram(selection);
+                                }}
+                                title={languageCode === 'en' ? 'Edit or improve Engram' : 'Editar o mejorar Engram'}
+                                className="shrink-0 rounded-md p-1 text-brand-300 hover:bg-brand-500/10 hover:text-brand-200"
+                              >
+                                <PencilLine className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => deleteNode(chapterIndex, nodeIndex)}
                                 title={t('newStructuredLearning.deleteNodeButton')}
                                 className="shrink-0 text-slate-500 hover:text-red-400"
@@ -1794,6 +2119,12 @@ export default function NewStructuredLearningPage() {
                                 <p className="mb-1 text-[11px] text-slate-500">
                                   Texto extraído del proceso en HumanOS para esta sección — revísalo y corrígelo antes de aprobar; esto es lo que se usará para generar la clase (en vez de que la IA lo invente).
                                 </p>
+                                {node.IsDidacticContent === false && (
+                                  <p className="mb-2 rounded-lg border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-[11px] text-orange-300">
+                                    ⚠️ {t('newStructuredLearning.nonDidacticContentNote')}
+                                    {node.NonDidacticReason ? ` ${node.NonDidacticReason}` : ''}
+                                  </p>
+                                )}
                                 {node.ImageDataUrls && node.ImageDataUrls.length > 0 && (
                                   <div className="mb-2 flex flex-wrap gap-2">
                                     {node.ImageDataUrls.map((dataUrl, imgIndex) => (
@@ -1856,6 +2187,312 @@ export default function NewStructuredLearningPage() {
             nextLabel={submitting ? t('newStructuredLearning.starting') : t('newStructuredLearning.extractSections')}
             nextIcon={Sparkles}
           />
+        </div>
+      )}
+
+      {editingEngram && outline?.[editingEngram.chapterIndex] && (
+        <EngramImprovementModal
+          courseName={documentName.trim()}
+          courseSummary={[
+            searchParams.get('description')?.trim(),
+            documentName.trim(),
+            outline.map((chapter) => chapter.Title).join(' → '),
+          ].filter(Boolean).join('\n')}
+          chapter={outline[editingEngram.chapterIndex]}
+          chapterIndex={editingEngram.chapterIndex}
+          selectedEngramIndex={editingEngram.nodeIndex}
+          languageCode={languageCode}
+          onClose={() => {
+            sessionStorage.removeItem('humanos.editingEngram');
+            setEditingEngram(null);
+          }}
+          onSaveManual={(content) => {
+            updateNodeContent(editingEngram.chapterIndex, editingEngram.nodeIndex, content);
+            sessionStorage.removeItem('humanos.editingEngram');
+            setEditingEngram(null);
+          }}
+          onApplyProposal={(content, images) => {
+            setOutline((current) =>
+              current?.map((chapter, chapterIndex) =>
+                chapterIndex !== editingEngram.chapterIndex
+                  ? chapter
+                  : {
+                      ...chapter,
+                      Nodes: chapter.Nodes.map((node, nodeIndex) =>
+                        nodeIndex !== editingEngram.nodeIndex
+                          ? node
+                          : {
+                              ...node,
+                              Content: content,
+                              ImageDataUrls: [
+                                ...(node.ImageDataUrls ?? []),
+                                ...images.map((image) => image.ImageDataUrl),
+                              ],
+                            },
+                      ),
+                    },
+              ) ?? null,
+            );
+            sessionStorage.removeItem('humanos.editingEngram');
+            setEditingEngram(null);
+          }}
+        />
+      )}
+
+      {pendingReplaceFile && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          onClick={cancelReplaceDocument}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-amber-400/30 bg-gradient-to-b from-slate-900 to-slate-950 p-6 shadow-2xl shadow-amber-500/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300">
+                <RefreshCw className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">¿Reemplazar el documento?</h3>
+                <p className="text-xs text-slate-400">Se actualizará el Data Lake de esta capacidad</p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">
+              <p>
+                Vas a reemplazar el documento actual con{' '}
+                <span className="font-semibold text-emerald-300">"{pendingReplaceFile.name}"</span>.
+              </p>
+              <div className="flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-xs text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>El documento anterior se eliminará permanentemente del Data Lake y no podrá recuperarse.</span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={cancelReplaceDocument}
+                className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmReplaceDocument}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/30 transition hover:scale-[1.02]"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Sí, reemplazar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {optimizerScope !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setOptimizerScope(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-brand-400/30 bg-gradient-to-b from-slate-900 to-slate-950 p-6 shadow-2xl shadow-brand-500/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-400/15 text-brand-300">
+                  <Wrench className="h-5 w-5" />
+                </div>
+                <h3 className="text-lg font-bold text-white">
+                  {optimizerScope === 'Course'
+                    ? t('newStructuredLearning.optimizeCourseButton')
+                    : t('newStructuredLearning.optimizeChapterButton')}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setOptimizerScope(null)} className="text-slate-500 hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {!optimizerProposal && (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">
+                  <div className="font-semibold text-white">{t('newStructuredLearning.optimizerCurrentStructure')}</div>
+                  {optimizerScope === 'Course' ? (
+                    <div className="mt-1 text-slate-400">
+                      {t('newStructuredLearning.optimizerChaptersCount', { count: (outline ?? []).length })} ·{' '}
+                      {t('newStructuredLearning.optimizerEngramsCount', {
+                        count: (outline ?? []).reduce((sum, c) => sum + c.Nodes.length, 0),
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-slate-400">
+                      {t('newStructuredLearning.optimizerEngramsCount', {
+                        count: outline?.[optimizerScope]?.Nodes.length ?? 0,
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <Field label={t('newStructuredLearning.optimizerTargetEngramCount')}>
+                  <input
+                    type="number"
+                    min={1}
+                    value={optimizerTargetCount}
+                    onChange={(e) => setOptimizerTargetCount(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white"
+                  />
+                </Field>
+
+                {optimizerScope === 'Course' && (
+                  <div className="space-y-2 text-sm text-slate-300">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={optimizerPreserveChapters}
+                        onChange={(e) => setOptimizerPreserveChapters(e.target.checked)}
+                      />
+                      {t('newStructuredLearning.optimizerPreserveChapters')}
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={optimizerAllowConsolidation}
+                        onChange={(e) => setOptimizerAllowConsolidation(e.target.checked)}
+                      />
+                      {t('newStructuredLearning.optimizerAllowConsolidation')}
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={optimizerAllowExpansion}
+                        onChange={(e) => setOptimizerAllowExpansion(e.target.checked)}
+                      />
+                      {t('newStructuredLearning.optimizerAllowExpansion')}
+                    </label>
+                  </div>
+                )}
+
+                <Field label={t('newStructuredLearning.optimizerGranularity')}>
+                  <div className="flex gap-4 text-sm text-slate-300">
+                    {(['Detailed', 'Balanced', 'Condensed'] as const).map((g) => (
+                      <label key={g} className="flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          name="optimizerGranularity"
+                          checked={optimizerGranularity === g}
+                          onChange={() => setOptimizerGranularity(g)}
+                        />
+                        {t(`newStructuredLearning.optimizerGranularity${g}`)}
+                      </label>
+                    ))}
+                  </div>
+                </Field>
+
+                {optimizerError && <div className="text-xs text-red-300">{optimizerError}</div>}
+
+                <button
+                  type="button"
+                  onClick={handleGenerateOptimizationProposal}
+                  disabled={optimizerLoading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {optimizerLoading ? <RefreshCw className="h-5 w-5 animate-spin" /> : <Sparkles className="h-5 w-5" />}
+                  {t('newStructuredLearning.optimizerGenerateProposal')}
+                </button>
+              </div>
+            )}
+
+            {optimizerProposal && (
+              <div className="mt-5 space-y-4">
+                <div
+                  className={`rounded-xl border p-4 text-sm ${
+                    optimizerProposal.Decision === 'Rejected'
+                      ? 'border-red-500/30 bg-red-500/5 text-red-200'
+                      : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200'
+                  }`}
+                >
+                  <div className="font-bold">{optimizerProposal.Decision}</div>
+                  <div className="mt-2 text-sm leading-relaxed opacity-90">{optimizerProposal.Rationale}</div>
+                </div>
+
+                {optimizerProposal.ValidationErrors?.length > 0 && (
+                  <div className="rounded-xl border border-red-500/30 bg-red-950/20 p-4 text-sm text-red-200">
+                    <div className="font-semibold text-red-300">{t('newStructuredLearning.optimizerValidationErrors')}</div>
+                    <ul className="mt-2 list-disc space-y-1.5 pl-5 leading-relaxed">
+                      {optimizerProposal.ValidationErrors.map((err, idx) => (
+                        <li key={idx}>{err}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-brand-400/30 bg-brand-500/10 p-4 text-sm text-brand-200">
+                  <div className="font-semibold">{t('newStructuredLearning.optimizerRecommendedCount')}</div>
+                  <div className="mt-1 text-2xl font-bold text-white">{optimizerProposal.RecommendedEngramCount}</div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-sm text-slate-300">
+                  <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+                    <div className="text-xs text-slate-500">{t('newStructuredLearning.optimizerCurrentStructure')}</div>
+                    <div className="mt-1 font-semibold text-white">
+                      {optimizerProposal.CurrentChapterCount} cap. · {optimizerProposal.CurrentEngramCount} engrams
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+                    <div className="text-xs text-slate-500">{t('newStructuredLearning.optimizerProposedStructure')}</div>
+                    <div className="mt-1 font-semibold text-white">
+                      {optimizerProposal.ProposedChapterCount} cap. · {optimizerProposal.ProposedEngramCount} engrams
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <span className="rounded-full bg-white/[0.05] px-3 py-1 text-slate-300">
+                    {t('newStructuredLearning.optimizerCoveragePreserved')}: {optimizerProposal.CoveragePercent.toFixed(1)}%
+                  </span>
+                  <span className="rounded-full bg-white/[0.05] px-3 py-1 text-slate-300">
+                    {t('newStructuredLearning.optimizerContentModified')}: {optimizerProposal.ContentModified ? t('common.yes') : t('common.no')}
+                  </span>
+                  <span className="rounded-full bg-white/[0.05] px-3 py-1 text-slate-300">
+                    {t('newStructuredLearning.optimizerContentRemoved')}: {optimizerProposal.ContentRemoved ? t('common.yes') : t('common.no')}
+                  </span>
+                </div>
+
+                {optimizerProposal.ValidationErrors.length > 0 && (
+                  <div className="space-y-1 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200">
+                    {optimizerProposal.ValidationErrors.map((err, i) => (
+                      <div key={i}>⚠️ {err}</div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setOptimizerProposal(null)}
+                    className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
+                  >
+                    {t('newStructuredLearning.optimizerDiscard')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyOptimizationProposal}
+                    disabled={!optimizerProposal.ProposedChapters || optimizerProposal.Decision === 'Rejected'}
+                    className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-500 to-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    {t('newStructuredLearning.optimizerApply')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

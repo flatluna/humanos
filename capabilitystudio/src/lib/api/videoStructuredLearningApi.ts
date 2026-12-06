@@ -180,14 +180,18 @@ export function generateVideoStructuredLearningSourceFrame(
     prompt: string;
     referenceImageBase64?: string | null;
     caption?: string | null;
+    authorName?: string | null;
+    useWebSearch?: boolean;
   }
-): Promise<{ IllustrationId: string }> {
-  return apiPost<{ IllustrationId: string }>(
+): Promise<{ IllustrationId: string; WebSearchCitations: string[] }> {
+  return apiPost<{ IllustrationId: string; WebSearchCitations: string[] }>(
     `/studio/structured-learning/sections/${sectionId}/source-frames/generate`,
     {
       Prompt: options.prompt,
       ReferenceImageBase64: options.referenceImageBase64 ?? null,
       Caption: options.caption ?? null,
+      AuthorName: options.authorName ?? null,
+      UseWebSearch: options.useWebSearch ?? false,
     }
   );
 }
@@ -200,8 +204,8 @@ export function generateVideoStructuredLearningSourceFrame(
  * image with AlreadyExplained. */
 export function explainVideoStructuredLearningSourceFrame(
   illustrationId: string
-): Promise<{ ExplanationText: string; HasAudio: boolean; Citations: string[] }> {
-  return apiPost<{ ExplanationText: string; HasAudio: boolean; Citations: string[] }>(
+): Promise<{ ExplanationText: string; HasAudio: boolean; Citations: string[]; KnowledgeGraphUpdated: boolean }> {
+  return apiPost<{ ExplanationText: string; HasAudio: boolean; Citations: string[]; KnowledgeGraphUpdated: boolean }>(
     `/studio/structured-learning/source-frames/${illustrationId}/explain`,
     {}
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Activity, BarChart3, Bell, BookOpen, BookOpenCheck, Bot, Brain, Building2, Calendar, Clock, Coins, DollarSign, Download, FlaskConical, GraduationCap, Headphones, Image as ImageIcon, Layers3, Menu, LayoutDashboard, LogOut, PieChart, Settings, Sparkles, Target, TrendingUp, Users, Video, Wallet } from 'lucide-react';
+import { Activity, BarChart3, Bell, BookOpen, BookOpenCheck, Bot, Brain, Building2, Calendar, Clock, Coins, DollarSign, Download, FlaskConical, GraduationCap, Headphones, Image as ImageIcon, Layers3, Menu, LayoutDashboard, LogOut, Mic, PieChart, Settings, Sparkles, Target, TrendingUp, Users, Video, Wallet } from 'lucide-react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AuthGate } from './auth/AuthGate';
 import { useAuth } from './auth/AuthContext';
@@ -15,6 +15,8 @@ const navigation = {
     { label: 'Simulations', icon: FlaskConical, path: '/simulations' },
     { label: 'Business Case', icon: BarChart3, path: '/business-case' },
     { label: 'Family Skills', icon: Layers3, path: '/family-skills' },
+    { label: 'Costos por empresa', icon: Wallet, path: '/cost-overview' },
+    { label: 'Simulador de curso', icon: Sparkles, path: '/course-cost-simulator' },
   ],
   en: [
     { label: 'Overview', icon: LayoutDashboard, path: '/' },
@@ -24,6 +26,8 @@ const navigation = {
     { label: 'Simulations', icon: FlaskConical, path: '/simulations' },
     { label: 'Business Case', icon: BarChart3, path: '/business-case' },
     { label: 'Family Skills', icon: Layers3, path: '/family-skills' },
+    { label: 'Cost overview', icon: Wallet, path: '/cost-overview' },
+    { label: 'Course Cost Simulator', icon: Sparkles, path: '/course-cost-simulator' },
   ],
 } as const;
 
@@ -78,6 +82,8 @@ function App() {
             <Route path="/business-case" element={<BusinessCasePage isEnglish={isEnglish} />} />
             <Route path="/family-skills" element={<FamilySkillsAdminPage isEnglish={isEnglish} />} />
             <Route path="/family-skills/wizard" element={<FamilySkillsWizardPage isEnglish={isEnglish} />} />
+            <Route path="/cost-overview" element={<CostOverviewPage isEnglish={isEnglish} />} />
+            <Route path="/course-cost-simulator" element={<CourseCostSimulatorPage isEnglish={isEnglish} />} />
             <Route path="/tenants/:tenantId" element={<TenantDetailPage isEnglish={isEnglish} />} />
             <Route path="/tenants/:tenantId/people/:personId" element={<PersonDetailPage isEnglish={isEnglish} />} />
             <Route path="/tenants/:tenantId/people/:personId/brain/:courseId" element={<PersonBrainCourseDetailPage isEnglish={isEnglish} />} />
@@ -1166,11 +1172,48 @@ function SimulationsPage({ isEnglish }: { isEnglish: boolean }) {
     });
   const grandTotal = cumulative;
 
+  // Total authoring investment hero (2026-12-02) — shown first, before any
+  // step tab, so the admin sees the full $ cost of CREATING the scenario's
+  // courses at a glance. "Images" here is the TOTAL image count across the
+  // whole authoring pipeline — it is a blanket per-Engram average, so it
+  // already covers every image surface (Learn/e-learning illustrations,
+  // Deep Dive/Apply Your Knowledge, etc.), not just one of them.
+  const totalAuthoringImages = imagesPerEngram * totalEngrams;
+
   return <>
     <div className="main-title-row">
       <div>
         <p className="eyebrow">{isEnglish ? 'Business scenario simulator' : 'Simulador de escenarios de negocio'}</p>
         <h2>Simulations</h2>
+      </div>
+    </div>
+
+    <div className="cost-overview-hero" style={{ marginBottom: 20 }}>
+      <div className="cost-overview-hero-glow" />
+      <div className="cost-overview-hero-top">
+        <div>
+          <p className="eyebrow">{isEnglish ? 'Studio authoring cost (Step 1)' : 'Costo de autoría en Studio (Paso 1)'}</p>
+          <h1>💰 {isEnglish ? 'Total authoring investment' : 'Inversión total de autoría'}</h1>
+          <p className="cost-overview-hero-subtitle">
+            {isEnglish
+              ? 'Total $ to CREATE every course in this scenario (extraction, knowledge graph, facts, pedagogy and ALL generated images — Learn/e-learning illustrations, Deep Dive and Apply Your Knowledge cards included).'
+              : 'Costo total $ para CREAR todos los cursos de este escenario (extracción, grafo de conocimiento, facts, pedagogía y TODAS las imágenes generadas — incluye ilustraciones de Learn/e-learning, Deep Dive y tarjetas de Aplica tu Conocimiento).'}
+          </p>
+        </div>
+      </div>
+      <div className="cost-overview-hero-stats">
+        <div className="cost-overview-hero-stat">
+          <DollarSign size={22} />
+          <div><span>{isEnglish ? 'Total authoring investment' : 'Inversión total de autoría'}</span><strong>{formatUsd(totalAuthoringCost)}</strong></div>
+        </div>
+        <div className="cost-overview-hero-stat">
+          <ImageIcon size={22} />
+          <div><span>{isEnglish ? 'Images generated (Learn/e-learning + Apply Your Knowledge + Deep Dive)' : 'Imágenes generadas (Learn/e-learning + Aplica tu Conocimiento + Deep Dive)'}</span><strong>{formatNumber(totalAuthoringImages)}</strong></div>
+        </div>
+        <div className="cost-overview-hero-stat">
+          <Layers3 size={22} />
+          <div><span>{isEnglish ? 'Courses · Engrams' : 'Cursos · Engrams'}</span><strong>{formatNumber(totalCourses)} · {formatNumber(totalEngrams)}</strong></div>
+        </div>
       </div>
     </div>
 
@@ -3187,6 +3230,67 @@ function BusinessCasePage({ isEnglish }: { isEnglish: boolean }) {
 
 function BusinessCustomersPage({ isEnglish }: { isEnglish: boolean }) {
   const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [tenantCostCards, setTenantCostCards] = useState<Record<string, {
+    courseCount: number;
+    engramsCount: number;
+    inputTokens: number;
+    outputTokens: number;
+    imagesGeneratedCount: number;
+    imageCostUsd: number;
+    videosGeneratedCount: number;
+    estimatedCostUsd: number;
+    latestMonthCostUsd: number;
+    consumedCourseCount: number;
+    consumedEngramsCount: number;
+    consumedSessionsCount: number;
+    consumedVoiceSessionsCount: number;
+    consumedTokens: number;
+    consumptionCostUsd: number;
+    costSteps: Array<{
+      stepName: string;
+      models: string;
+      inputTokens: number;
+      outputTokens: number;
+      imagesGeneratedCount: number;
+      imageCostUsd: number;
+      estimatedCostUsd: number;
+    }>;
+    consumptionSteps: Array<{
+      stepType: string;
+      textCalls: number;
+      voiceSessions: number;
+      textToSpeechCalls: number;
+      durationSeconds: number;
+      inputTokens: number;
+      cachedInputTokens: number;
+      outputTokens: number;
+      audioCharacters: number;
+      estimatedCostUsd: number;
+      textInputTokens: number;
+      textCachedInputTokens: number;
+      textOutputTokens: number;
+      textCostUsd: number;
+      voiceAudioInputTokens: number;
+      voiceCachedAudioInputTokens: number;
+      voiceAudioOutputTokens: number;
+      voiceCostUsd: number;
+      imageCostUsd: number;
+      imageCount: number;
+    }>;
+    practicePhases: Array<{
+      phase: string;
+      count: number;
+      inputTokens: number;
+      cachedInputTokens: number;
+      outputTokens: number;
+      voiceDurationSeconds: number;
+      imagesGenerated: number;
+      estimatedCostUsd: number;
+    }>;
+    practiceCasesGenerated: number;
+    practiceAttemptsCompleted: number;
+  }>>({});
+  const [tenantCostLoading, setTenantCostLoading] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tenantToDelete, setTenantToDelete] = useState<Tenant | null>(null);
@@ -3194,6 +3298,8 @@ function BusinessCustomersPage({ isEnglish }: { isEnglish: boolean }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [lastDeletionSummary, setLastDeletionSummary] = useState<TenantDeletionSummary | null>(null);
+  const [collapsedTenantIds, setCollapsedTenantIds] = useState<Set<string>>(new Set());
+  const [tenantFilter, setTenantFilter] = useState('');
 
   const loadTenants = () => {
     setIsLoading(true);
@@ -3215,6 +3321,104 @@ function BusinessCustomersPage({ isEnglish }: { isEnglish: boolean }) {
   };
 
   useEffect(loadTenants, []);
+
+  useEffect(() => {
+    if (tenants.length === 0) {
+      setTenantCostCards({});
+      return;
+    }
+
+    let cancelled = false;
+    setTenantCostLoading(true);
+    Promise.all(tenants.map(async (tenant) => {
+      const [totalsResponse, monthlyResponse, consumptionResponse] = await Promise.all([
+        fetch(`/api/tenants/${tenant.tenantId}/course-totals`),
+        fetch(`/api/tenants/${tenant.tenantId}/monthly-costs`),
+        fetch(`/api/tenants/${tenant.tenantId}/course-consumption-totals`),
+      ]);
+      if (!totalsResponse.ok || !monthlyResponse.ok || !consumptionResponse.ok) {
+        throw new Error(`Unable to load course costs for ${tenant.name}.`);
+      }
+      const totals = await totalsResponse.json() as Record<string, unknown>;
+      const monthlyRows = await monthlyResponse.json() as Record<string, unknown>[];
+      const consumption = await consumptionResponse.json() as Record<string, unknown>;
+      const latestMonth = monthlyRows.at(-1);
+      return {
+        tenantId: tenant.tenantId,
+        courseCount: Number(totals.CourseCount ?? totals.courseCount ?? 0),
+        engramsCount: Number(totals.EngramsCount ?? totals.engramsCount ?? 0),
+        inputTokens: Number(totals.InputTokens ?? totals.inputTokens ?? 0),
+        outputTokens: Number(totals.OutputTokens ?? totals.outputTokens ?? 0),
+        imagesGeneratedCount: Number(totals.ImagesGeneratedCount ?? totals.imagesGeneratedCount ?? 0),
+        imageCostUsd: Number(totals.ImageCostUsd ?? totals.imageCostUsd ?? 0),
+        videosGeneratedCount: Number(totals.VideosGeneratedCount ?? totals.videosGeneratedCount ?? 0),
+        estimatedCostUsd: Number(totals.EstimatedCostUsd ?? totals.estimatedCostUsd ?? 0),
+        latestMonthCostUsd: Number(latestMonth?.EstimatedCostUsd ?? latestMonth?.estimatedCostUsd ?? 0),
+        consumedCourseCount: Number(consumption.CourseCount ?? consumption.courseCount ?? 0),
+        consumedEngramsCount: Number(consumption.EngramsVisitedCount ?? consumption.engramsVisitedCount ?? 0),
+        consumedSessionsCount: Number(consumption.SessionsCount ?? consumption.sessionsCount ?? 0),
+        consumedVoiceSessionsCount: Number(consumption.VoiceSessionCount ?? consumption.voiceSessionCount ?? 0),
+        consumedTokens: Number(consumption.TotalTokens ?? consumption.totalTokens ?? 0),
+        consumptionCostUsd: Number(consumption.EstimatedCostUsd ?? consumption.estimatedCostUsd ?? 0),
+        costSteps: ((totals.Steps ?? totals.steps ?? []) as Record<string, unknown>[]).map((step) => ({
+          stepName: String(step.StepName ?? step.stepName ?? ''),
+          models: String(step.Models ?? step.models ?? ''),
+          inputTokens: Number(step.InputTokens ?? step.inputTokens ?? 0),
+          outputTokens: Number(step.OutputTokens ?? step.outputTokens ?? 0),
+          imagesGeneratedCount: Number(step.ImagesGeneratedCount ?? step.imagesGeneratedCount ?? 0),
+          imageCostUsd: Number(step.ImageCostUsd ?? step.imageCostUsd ?? 0),
+          estimatedCostUsd: Number(step.EstimatedCostUsd ?? step.estimatedCostUsd ?? 0),
+        })),
+        consumptionSteps: ((consumption.StepTotals ?? consumption.stepTotals ?? []) as Record<string, unknown>[]).map((step) => ({
+          stepType: String(step.StepType ?? step.stepType ?? ''),
+          textCalls: Number(step.TextCalls ?? step.textCalls ?? 0),
+          voiceSessions: Number(step.VoiceSessions ?? step.voiceSessions ?? 0),
+          textToSpeechCalls: Number(step.TextToSpeechCalls ?? step.textToSpeechCalls ?? 0),
+          durationSeconds: Number(step.DurationSeconds ?? step.durationSeconds ?? 0),
+          inputTokens: Number(step.InputTokens ?? step.inputTokens ?? 0),
+          cachedInputTokens: Number(step.CachedInputTokens ?? step.cachedInputTokens ?? 0),
+          outputTokens: Number(step.OutputTokens ?? step.outputTokens ?? 0),
+          audioCharacters: Number(step.AudioCharacters ?? step.audioCharacters ?? 0),
+          estimatedCostUsd: Number(step.EstimatedCostUsd ?? step.estimatedCostUsd ?? 0),
+          textInputTokens: Number(step.TextInputTokens ?? step.textInputTokens ?? 0),
+          textCachedInputTokens: Number(step.TextCachedInputTokens ?? step.textCachedInputTokens ?? 0),
+          textOutputTokens: Number(step.TextOutputTokens ?? step.textOutputTokens ?? 0),
+          textCostUsd: Number(step.TextCostUsd ?? step.textCostUsd ?? 0),
+          voiceAudioInputTokens: Number(step.VoiceAudioInputTokens ?? step.voiceAudioInputTokens ?? 0),
+          voiceCachedAudioInputTokens: Number(step.VoiceCachedAudioInputTokens ?? step.voiceCachedAudioInputTokens ?? 0),
+          voiceAudioOutputTokens: Number(step.VoiceAudioOutputTokens ?? step.voiceAudioOutputTokens ?? 0),
+          voiceCostUsd: Number(step.VoiceCostUsd ?? step.voiceCostUsd ?? 0),
+          imageCount: Number(step.ImageCount ?? step.imageCount ?? 0),
+          imageCostUsd: Number(step.ImageCostUsd ?? step.imageCostUsd ?? 0),
+        })),
+        practicePhases: ((consumption.PracticePhases ?? consumption.practicePhases ?? []) as Record<string, unknown>[]).map((phase) => ({
+          phase: String(phase.Phase ?? phase.phase ?? ''),
+          count: Number(phase.Count ?? phase.count ?? 0),
+          inputTokens: Number(phase.InputTokens ?? phase.inputTokens ?? 0),
+          cachedInputTokens: Number(phase.CachedInputTokens ?? phase.cachedInputTokens ?? 0),
+          outputTokens: Number(phase.OutputTokens ?? phase.outputTokens ?? 0),
+          voiceDurationSeconds: Number(phase.VoiceDurationSeconds ?? phase.voiceDurationSeconds ?? 0),
+          imagesGenerated: Number(phase.ImagesGenerated ?? phase.imagesGenerated ?? 0),
+          estimatedCostUsd: Number(phase.EstimatedCostUsd ?? phase.estimatedCostUsd ?? 0),
+        })),
+        practiceCasesGenerated: Number(consumption.PracticeCasesGenerated ?? consumption.practiceCasesGenerated ?? 0),
+        practiceAttemptsCompleted: Number(consumption.PracticeAttemptsCompleted ?? consumption.practiceAttemptsCompleted ?? 0),
+      };
+    }))
+      .then((rows) => {
+        if (!cancelled) {
+          setTenantCostCards(Object.fromEntries(rows.map((row) => [row.tenantId, row])));
+          setCollapsedTenantIds(new Set(tenants.map((tenant) => tenant.tenantId)));
+        }
+      })
+      .catch((costError: Error) => {
+        if (!cancelled) setError(costError.message);
+      })
+      .finally(() => {
+        if (!cancelled) setTenantCostLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [tenants]);
 
   const closeDeleteDialog = () => {
     setTenantToDelete(null);
@@ -3250,21 +3454,212 @@ function BusinessCustomersPage({ isEnglish }: { isEnglish: boolean }) {
   };
 
   return <>
-    <div className="main-title-row"><div><p className="eyebrow">{isEnglish ? 'Customer directory' : 'Directorio de clientes'}</p><h2>{isEnglish ? 'Business Customers' : 'Clientes empresariales'}</h2></div><button className="login-button" type="button"><Building2 size={16} /> {isEnglish ? 'Add customer' : 'Agregar cliente'}</button></div>
+    {tenantCostLoading ? <div className="modal-overlay cost-summary-loading-overlay" role="status" aria-live="polite">
+      <div className="cost-summary-loading-modal">
+        <div className="cost-summary-loading-spinner" aria-hidden="true" />
+        <p className="eyebrow">{isEnglish ? 'Company cost dashboard' : 'Dashboard de costos empresariales'}</p>
+        <h2>{isEnglish ? 'Reconciling totals…' : 'Reconciliando totales…'}</h2>
+        <p>{isEnglish ? 'Calculating authoring, learning consumption, tokens and every visible component for each company.' : 'Calculando creación, consumo de aprendizaje, tokens y cada componente visible para todas las empresas.'}</p>
+        <div className="cost-summary-loading-bar"><span /></div>
+      </div>
+    </div> : null}
+    <div className="main-title-row"><div><p className="eyebrow">{isEnglish ? 'Course cost dashboard' : 'Dashboard de costos de cursos'}</p><h2>{isEnglish ? 'Business Customers' : 'Clientes empresariales'}</h2></div><button className="login-button" type="button"><Building2 size={16} /> {isEnglish ? 'Add customer' : 'Agregar cliente'}</button></div>
+    <div className="business-tenant-filter">
+      <label htmlFor="business-tenant-filter-input">{isEnglish ? 'Find company' : 'Buscar empresa'}</label>
+      <input
+        id="business-tenant-filter-input"
+        type="search"
+        value={tenantFilter}
+        onChange={(event) => setTenantFilter(event.target.value)}
+        placeholder={isEnglish ? 'Type a company name…' : 'Escribe el nombre de la empresa…'}
+      />
+      {tenantFilter ? <button type="button" className="btn-ghost" onClick={() => setTenantFilter('')}>{isEnglish ? 'Clear' : 'Limpiar'}</button> : null}
+    </div>
+    {!isLoading && tenants.length > 0 ? (
+      <div className="business-cost-summary tenant-section-gap">
+        <div><span>{isEnglish ? 'Companies' : 'Empresas'}</span><strong>{tenants.length}</strong></div>
+        <div><span>{isEnglish ? 'Courses created' : 'Cursos creados'}</span><strong>{formatNumber(Object.values(tenantCostCards).reduce((sum, card) => sum + card.courseCount, 0))}</strong></div>
+        <div><span>{isEnglish ? 'Engrams' : 'Engrams'}</span><strong>{formatNumber(Object.values(tenantCostCards).reduce((sum, card) => sum + card.engramsCount, 0))}</strong></div>
+        <div className="business-cost-summary-total"><span>{isEnglish ? 'Total course cost' : 'Costo total de cursos'}</span><strong>{tenantCostLoading ? '…' : formatUsd(Object.values(tenantCostCards).reduce((sum, card) => sum + card.estimatedCostUsd, 0))}</strong></div>
+        <div><span>{isEnglish ? 'Courses taken' : 'Cursos tomados'}</span><strong>{formatNumber(Object.values(tenantCostCards).reduce((sum, card) => sum + card.consumedCourseCount, 0))}</strong></div>
+        <div className="business-cost-summary-total"><span>{isEnglish ? 'Course consumption cost' : 'Costo por cursos tomados'}</span><strong>{tenantCostLoading ? '…' : formatUsd(Object.values(tenantCostCards).reduce((sum, card) => sum + card.consumptionCostUsd, 0))}</strong></div>
+      </div>
+    ) : null}
     {lastDeletionSummary ? <div className="deletion-receipt">
       <strong>{isEnglish ? `Deleted tenant "${lastDeletionSummary.tenantName}"` : `Tenant "${lastDeletionSummary.tenantName}" eliminado`}</strong>
       <p>{isEnglish ? `${lastDeletionSummary.totalRowsDeleted} rows and ${lastDeletionSummary.deletedBlobCount} files removed.` : `${lastDeletionSummary.totalRowsDeleted} filas y ${lastDeletionSummary.deletedBlobCount} archivos eliminados.`}</p>
       <ul className="deletion-receipt-list">{Object.entries(lastDeletionSummary.deletedRowsByTable).filter(([, count]) => count > 0).map(([table, count]) => <li key={table}><span>{table}</span><span>{count}</span></li>)}</ul>
       <button type="button" className="btn-ghost" onClick={() => setLastDeletionSummary(null)}>{isEnglish ? 'Dismiss' : 'Cerrar'}</button>
     </div> : null}
-    {isLoading ? <div className="data-message">{isEnglish ? 'Loading customers from SQL...' : 'Cargando clientes desde SQL...'}</div> : error ? <div className="data-message error">{isEnglish ? 'Could not load customers from the database.' : 'No se pudieron cargar los clientes desde la base de datos.'}</div> : tenants.length === 0 ? <div className="data-message">{isEnglish ? 'No business customers found.' : 'No se encontraron clientes empresariales.'}</div> : <div className="customer-grid">{tenants.map((tenant) => <article className="customer-card" key={tenant.tenantId}><div className="customer-card-icon"><Building2 size={21} /></div><div><h3>{tenant.name}</h3><p className="customer-label">{isEnglish ? 'Tenant ID' : 'ID del tenant'}</p><code>{tenant.tenantId}</code></div><span className="customer-status">{tenant.isActive ? (isEnglish ? 'Active' : 'Activo') : (isEnglish ? 'Inactive' : 'Inactivo')}</span><div className="customer-card-actions"><Link to={`/tenants/${tenant.tenantId}`} className="btn-ghost">{isEnglish ? 'Open' : 'Abrir'}</Link><button type="button" className="btn-danger-outline" onClick={() => setTenantToDelete(tenant)}>{isEnglish ? 'Delete' : 'Eliminar'}</button></div></article>)}</div>}
+    {isLoading ? <div className="data-message">{isEnglish ? 'Loading customers from SQL...' : 'Cargando clientes desde SQL...'}</div> : error ? <div className="data-message error">{isEnglish ? 'Could not load the customer dashboard.' : 'No se pudo cargar el dashboard de clientes.'}</div> : tenants.length === 0 ? <div className="data-message">{isEnglish ? 'No business customers found.' : 'No se encontraron clientes empresariales.'}</div> : <div className="customer-grid business-cost-grid">{tenants.filter((tenant) => tenant.name.toLocaleLowerCase().includes(tenantFilter.trim().toLocaleLowerCase())).map((tenant) => {
+      const costs = tenantCostCards[tenant.tenantId];
+      const isExpanded = !collapsedTenantIds.has(tenant.tenantId);
+      const toggleExpanded = () => setCollapsedTenantIds((current) => {
+        const next = new Set(current);
+        if (next.has(tenant.tenantId)) next.delete(tenant.tenantId);
+        else next.add(tenant.tenantId);
+        return next;
+      });
+      return (
+        <article className={`customer-card business-cost-card${isExpanded ? '' : ' business-cost-card-collapsed'}`} key={tenant.tenantId}>
+          <div className="customer-card-icon"><Building2 size={21} /></div>
+          <div className="business-cost-card-heading">
+            <h3>{tenant.name}</h3>
+            <span className="customer-status">{tenant.isActive ? (isEnglish ? 'Active' : 'Activo') : (isEnglish ? 'Inactive' : 'Inactivo')}</span>
+          </div>
+          <button
+            type="button"
+            className="business-cost-expand-button"
+            aria-expanded={isExpanded}
+            aria-controls={`tenant-cost-${tenant.tenantId}`}
+            onClick={toggleExpanded}
+          >
+            <span>{isEnglish ? 'Creation' : 'Creación'} <strong>{costs ? formatUsd(costs.estimatedCostUsd) : '—'}</strong></span>
+            <span>{isEnglish ? 'Consumption' : 'Consumo'} <strong>{costs ? formatUsd(costs.consumptionCostUsd) : '—'}</strong></span>
+            <b aria-hidden="true">{isExpanded ? '−' : '+'}</b>
+          </button>
+          <div id={`tenant-cost-${tenant.tenantId}`} className="business-cost-card-content" hidden={!isExpanded}>
+          <div className="business-cost-card-total">
+            <span>{isEnglish ? 'Course cost' : 'Costo de cursos'}</span>
+            <strong>{costs ? formatUsd(costs.estimatedCostUsd) : (tenantCostLoading ? '…' : '—')}</strong>
+            <small>{isEnglish ? `${formatUsd(costs?.latestMonthCostUsd ?? 0)} latest month` : `${formatUsd(costs?.latestMonthCostUsd ?? 0)} último mes`}</small>
+          </div>
+          <div className="business-cost-card-consumption">
+            <div><span>{isEnglish ? 'Courses taken' : 'Cursos tomados'}</span><strong>{costs ? formatNumber(costs.consumedCourseCount) : '—'}</strong></div>
+            <div><span>{isEnglish ? 'Consumption cost' : 'Costo de consumo'}</span><strong>{costs ? formatUsd(costs.consumptionCostUsd) : '—'}</strong></div>
+            <div><span>{isEnglish ? 'Sessions / voice' : 'Sesiones / voz'}</span><strong>{costs ? `${formatNumber(costs.consumedSessionsCount)} / ${formatNumber(costs.consumedVoiceSessionsCount)}` : '—'}</strong></div>
+            <div><span>{isEnglish ? 'Consumed tokens' : 'Tokens consumidos'}</span><strong>{costs ? formatNumber(costs.consumedTokens) : '—'}</strong></div>
+          </div>
+          <div className="business-cost-metrics">
+            <div><span>{isEnglish ? 'Courses' : 'Cursos'}</span><strong>{costs ? formatNumber(costs.courseCount) : '—'}</strong></div>
+            <div><span>{isEnglish ? 'Engrams' : 'Engrams'}</span><strong>{costs ? formatNumber(costs.engramsCount) : '—'}</strong></div>
+            <div><span>{isEnglish ? 'Tokens' : 'Tokens'}</span><strong>{costs ? formatNumber(costs.inputTokens + costs.outputTokens) : '—'}</strong></div>
+            <div><span>{isEnglish ? 'Images / videos' : 'Imágenes / videos'}</span><strong>{costs ? `${formatNumber(costs.imagesGeneratedCount)} / ${formatNumber(costs.videosGeneratedCount)}` : '—'}</strong></div>
+          </div>
+          <div className="business-authoring-breakdown">
+            <div className="business-authoring-breakdown-title">
+              <span>{isEnglish ? 'Authoring cost composition' : 'Composición del costo de creación'}</span>
+              <strong>{costs ? formatUsd(costs.estimatedCostUsd) : '—'}</strong>
+            </div>
+            <div className="business-image-kpi">
+              <span>{isEnglish ? 'Images generated while creating courses' : 'Imágenes creadas durante la generación de cursos'}</span>
+              <strong>{formatNumber(costs?.imagesGeneratedCount ?? 0)}</strong>
+              <small>{formatUsd(costs?.imageCostUsd ?? 0)}</small>
+            </div>
+            {costs?.costSteps.map((step, index) => {
+              const color = COST_RANK_COLORS[index % COST_RANK_COLORS.length];
+              const percentage = costs.estimatedCostUsd > 0 ? (step.estimatedCostUsd / costs.estimatedCostUsd) * 100 : 0;
+              const stepLabel = step.stepName === 'Pedagogy'
+                ? (isEnglish ? 'Learn / course pedagogy creation' : 'Learn / creación pedagógica')
+                : step.stepName;
+              return (
+                <div className="business-authoring-step" key={step.stepName}>
+                  <div className="business-authoring-step-heading">
+                    <span><i style={{ background: color }} />{stepLabel}</span>
+                    <strong>{formatUsd(step.estimatedCostUsd)}</strong>
+                  </div>
+                  <div className="business-authoring-track">
+                    <div style={{ width: `${percentage}%`, background: color }} />
+                  </div>
+                  <small>{formatNumber(step.inputTokens + step.outputTokens)} tokens{step.imagesGeneratedCount > 0 ? ` · ${step.imagesGeneratedCount} ${isEnglish ? 'images generated' : 'imágenes creadas'} · ${formatUsd(step.imageCostUsd ?? 0)}` : ''}{step.models ? ` · ${step.models}` : ''}</small>
+                </div>
+              );
+            })}
+            <div className="business-authoring-reconciled">
+              <span>{isEnglish ? 'Sum of visible components' : 'Suma de componentes visibles'}</span>
+              <strong>{formatUsd(costs?.costSteps.reduce((sum, step) => sum + step.estimatedCostUsd, 0) ?? 0)}</strong>
+            </div>
+          </div>
+          <div className="business-consumption-breakdown">
+            <div className="business-authoring-breakdown-title">
+              <span>{isEnglish ? 'Course consumption by learning step' : 'Consumo por paso del aprendizaje'}</span>
+              <strong>{costs ? formatUsd(costs.consumptionCostUsd) : '—'}</strong>
+            </div>
+            {(costs?.consumptionSteps ?? []).filter((step) => step.estimatedCostUsd > 0 || step.textCalls > 0 || step.voiceSessions > 0 || step.textToSpeechCalls > 0).map((step, index) => {
+              const labels: Record<string, { en: string; es: string }> = {
+                Hypothesis: { en: 'Before you start', es: 'Antes de iniciar' },
+                Teaching: { en: 'Learning', es: 'Aprendizaje' },
+                DeepDive: { en: 'Deep Dive questions', es: 'Preguntas Deep Dive' },
+                Production: { en: 'Your role', es: 'Tu puesto' },
+                Recall: { en: 'Recall', es: 'Evocación' },
+                Assessment: { en: 'Assessment', es: 'Evaluación' },
+                Practice: { en: 'Practice', es: 'Práctica' },
+                ImageQa: { en: 'Tutor chat about an image (interaction, not generation)', es: 'Chat con tutor sobre una imagen (interacción, no creación)' },
+                AiAgentChat: { en: 'AI agent chat', es: 'Chat con agente IA' },
+              };
+              const color = COST_RANK_COLORS[(index + 2) % COST_RANK_COLORS.length];
+              const otherCost = Math.max(0, step.estimatedCostUsd - step.textCostUsd - step.voiceCostUsd);
+              return (
+                <div className="business-consumption-step" key={step.stepType}>
+                  <div className="business-consumption-step-heading">
+                    <span><i style={{ background: color }} />{isEnglish ? labels[step.stepType]?.en ?? step.stepType : labels[step.stepType]?.es ?? step.stepType}</span>
+                    <strong>{formatUsdPrecise(step.estimatedCostUsd)}</strong>
+                  </div>
+                  <div className="business-consumption-channels">
+                    <div className="business-consumption-channel text">
+                      <span>{isEnglish ? 'Text / AI' : 'Texto / IA'}</span>
+                      <strong>{step.textCalls} {isEnglish ? 'calls' : 'llamadas'} · {formatUsdPrecise(step.textCostUsd)}</strong>
+                      <small>{formatNumber(step.textInputTokens)} in · {formatNumber(step.textOutputTokens)} out · {formatNumber(step.textCachedInputTokens)} cached</small>
+                    </div>
+                    <div className="business-consumption-channel voice">
+                      <span>{isEnglish ? 'Realtime voice' : 'Voz realtime'}</span>
+                      <strong>{step.voiceSessions} {isEnglish ? 'sessions' : 'sesiones'} · {formatSeconds(step.durationSeconds * 1000)} · {formatUsdPrecise(step.voiceCostUsd)}</strong>
+                      <small>{formatNumber(step.voiceAudioInputTokens)} audio in · {formatNumber(step.voiceAudioOutputTokens)} audio out · {formatNumber(step.voiceCachedAudioInputTokens)} cached</small>
+                    </div>
+                    {otherCost > 0 || step.textToSpeechCalls > 0 ? <div className="business-consumption-channel other">
+                      <span>{step.stepType === 'Production' ? (isEnglish ? 'Narration / generation' : 'Narración / generación') : (isEnglish ? 'Other AI operations' : 'Otras operaciones IA')}</span>
+                      <strong>{formatUsdPrecise(otherCost)}</strong>
+                      <small>{step.textToSpeechCalls > 0 ? `${step.textToSpeechCalls} TTS · ${formatNumber(step.audioCharacters)} chars` : `${formatNumber(step.inputTokens)} in · ${formatNumber(step.outputTokens)} out · ${formatNumber(step.cachedInputTokens)} cached`}</small>
+                    </div> : null}
+                    {step.imageCount > 0 ? <div className="business-consumption-channel image">
+                      <span>{isEnglish ? 'Images generated' : 'Imágenes creadas'}</span>
+                      <strong>{step.imageCount} {isEnglish ? 'images' : 'imágenes'} · {formatUsd(step.imageCostUsd ?? 0)}</strong>
+                      <small>{isEnglish ? 'Created during this learning step' : 'Creadas durante este paso del aprendizaje'}</small>
+                    </div> : step.stepType === 'Teaching' ? <div className="business-consumption-channel image">
+                      <span>{isEnglish ? 'Images generated while learning' : 'Imágenes creadas durante aprendizaje'}</span>
+                      <strong>0 {isEnglish ? 'new images' : 'imágenes nuevas'} · $0.0000</strong>
+                      <small>{isEnglish ? 'Learn reuses images created during authoring; that cost is included in creation.' : 'Learn reutiliza las imágenes creadas al diseñar el curso; ese costo está incluido en creación.'}</small>
+                    </div> : null}
+                  </div>
+                </div>
+              );
+            })}
+            {costs && (costs.practicePhases ?? []).some((phase) => phase.count > 0 || phase.estimatedCostUsd > 0) ? <div className="business-practice-detail">
+              <div className="business-practice-detail-title">{isEnglish ? 'Practice execution phases' : 'Fases de ejecución de Practice'}</div>
+              <div className="business-practice-summary">
+                <div><span>{isEnglish ? 'Practices generated' : 'Prácticas generadas'}</span><strong>{costs.practiceCasesGenerated}</strong></div>
+                <div><span>{isEnglish ? 'Practices completed by learners' : 'Prácticas realizadas por alumnos'}</span><strong>{costs.practiceAttemptsCompleted}</strong></div>
+                <div><span>{isEnglish ? 'Practice images generated' : 'Imágenes creadas para Practice'}</span><strong>{costs.consumptionSteps.find((step) => step.stepType === 'Practice')?.imageCount ?? 0}</strong><small>{formatUsd(costs.consumptionSteps.find((step) => step.stepType === 'Practice')?.imageCostUsd ?? 0)}</small></div>
+              </div>
+              {(costs.practicePhases ?? []).filter((phase) => phase.count > 0 || phase.estimatedCostUsd > 0).map((phase) => (
+                <div className="business-practice-phase" key={phase.phase}>
+                  <span>{phase.phase === 'CreatePractice' ? (isEnglish ? 'Practice design generation' : 'Generación del diseño') : phase.phase === 'RealtimeVoice' ? (isEnglish ? 'Voice scenarios' : 'Escenarios de voz') : phase.phase === 'SubmitEvidence' ? (isEnglish ? 'Evidence submissions' : 'Evidencias enviadas') : phase.phase === 'GlobalFeedback' ? (isEnglish ? 'AI result evaluations' : 'Evaluaciones IA del resultado') : (isEnglish ? 'AI improvements' : 'Mejoras con IA')}</span>
+                  <strong>{phase.phase === 'CreatePractice' || phase.phase === 'GlobalFeedback' ? `${phase.count} ${isEnglish ? 'AI calls' : 'llamadas IA'}` : phase.phase === 'RealtimeVoice' ? `${phase.count} ${isEnglish ? 'voice session' : 'sesión de voz'}` : `${phase.count}`} · {formatUsd(phase.estimatedCostUsd)}</strong>
+                  <small>{formatNumber(phase.inputTokens)} {isEnglish ? 'input' : 'entrada'} · {formatNumber(phase.outputTokens)} {isEnglish ? 'output' : 'salida'} · {formatNumber(phase.cachedInputTokens)} {isEnglish ? 'cached' : 'caché'}{phase.voiceDurationSeconds > 0 ? ` · ${formatSeconds(phase.voiceDurationSeconds * 1000)} ${isEnglish ? 'duration' : 'duración'}` : ''}{phase.imagesGenerated > 0 ? ` · ${phase.imagesGenerated} ${isEnglish ? 'images' : 'imágenes'}` : ''}</small>
+                </div>
+              ))}
+            </div> : null}
+            <div className="business-authoring-reconciled">
+              <span>{isEnglish ? 'Sum of step consumption' : 'Suma del consumo por pasos'}</span>
+              <strong>{formatUsdPrecise((costs?.consumptionSteps ?? []).reduce((sum, step) => sum + step.estimatedCostUsd, 0))}</strong>
+            </div>
+          </div>
+          <p className="business-privacy-note">{isEnglish ? 'Company aggregate from persisted runtime usage. No learner names or individual course records.' : 'Agregado empresarial desde los registros de uso persistidos. Sin nombres de alumnos ni datos individuales.'}</p>
+          <div className="customer-card-actions">
+            <Link to={`/tenants/${tenant.tenantId}`} className="btn-ghost">{isEnglish ? 'Open company dashboard' : 'Abrir dashboard de empresa'}</Link>
+            <button type="button" className="btn-danger-outline" onClick={() => setTenantToDelete(tenant)}>{isEnglish ? 'Delete' : 'Eliminar'}</button>
+          </div>
+          </div>
+        </article>
+      );
+    })}</div>}
     {tenantToDelete ? <div className="modal-overlay" onClick={closeDeleteDialog}>
       <div className="modal-card modal-danger" onClick={(e) => e.stopPropagation()}>
         <div className="modal-danger-icon">⚠️</div>
         <h2>{isEnglish ? 'Irreversible deletion' : 'Borrado irreversible'}</h2>
         <p className="modal-body-text">{isEnglish
-          ? `This will PERMANENTLY delete tenant "${tenantToDelete.name}": all its people, departments, job roles, skills, enrollments, learning progress, gamification data, invitations, and Film/Video Productions (including files). Global/shared courses are NEVER deleted.`
-          : `Esto eliminará PERMANENTEMENTE al tenant "${tenantToDelete.name}": todas sus personas, departamentos, puestos, habilidades, inscripciones, progreso de aprendizaje, datos de gamificación, invitaciones y Film/Video Productions (incluyendo archivos). Los cursos globales/compartidos NUNCA se eliminan.`}</p>
+          ? `This will PERMANENTLY delete tenant "${tenantToDelete.name}": all people, departments, roles, skills, enrollments, progress, gamification, invitations, Film/Video Productions and every Structured Learning course/Engram owned by this tenant, including generated media, sessions and AI usage logs. Enrollments from other tenants into these owned courses will also be removed. Shared Capability, CapabilityGraph and Program catalogs are preserved.`
+          : `Esto eliminará PERMANENTEMENTE al tenant "${tenantToDelete.name}": todas sus personas, departamentos, puestos, habilidades, inscripciones, progreso, gamificación, invitaciones, Film/Video Productions y todos los cursos/Engrams de Structured Learning que pertenezcan al tenant, incluyendo medios generados, sesiones y logs de uso de IA. También se eliminarán las inscripciones de otros tenants a esos cursos. Se conservan los catálogos compartidos de Capability, CapabilityGraph y Program.`}</p>
         <label className="modal-confirm-label">
           {isEnglish ? "Type the tenant's slug to confirm:" : 'Escribe el slug del tenant para confirmar:'} <code>{tenantToDelete.slug}</code>
         </label>
@@ -3363,6 +3758,8 @@ type TenantCourseConsumptionUsage = {
   inputTokens: number;
   outputTokens: number;
   durationSeconds: number;
+  callCount: number;
+  estimatedCostUsd: number;
 };
 
 type TenantCourseConsumptionTotals = {
@@ -3380,6 +3777,97 @@ type TenantCourseConsumptionTotals = {
   recall: { attemptsCount: number; masteredCount: number; failedCount: number };
   assessment: { roundsCount: number; passedRounds: number; failedRounds: number; questionsCount: number; incorrectAnswers: number };
   usageByChannel: TenantCourseConsumptionUsage[];
+  courses: Array<{
+    structuredLearningDocumentId: string;
+    documentName: string;
+    engramCount: number;
+    engramsVisitedCount: number;
+    sessionsCount: number;
+    voiceSessionCount: number;
+    totalTimeSeconds: number;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+    usageByChannel: TenantCourseConsumptionUsage[];
+  }>;
+  textProfessor: {
+    sessionCount: number;
+    textCallCount: number;
+    learnCallCount: number;
+    deepDiveCallCount: number;
+    inputTokens: number;
+    cachedInputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+    models: string[];
+  };
+  voiceProfessor: {
+    sessionCount: number;
+    learnSessionCount: number;
+    deepDiveSessionCount: number;
+    durationSeconds: number;
+    audioInputTokens: number;
+    cachedAudioInputTokens: number;
+    audioOutputTokens: number;
+    textInputTokens: number;
+    cachedTextInputTokens: number;
+    textOutputTokens: number;
+    realtimeModelCostUsd: number;
+    transcriptionCostUsd: number;
+    estimatedCostUsd: number;
+    models: string[];
+  };
+  stepTotals: Array<{
+    stepType: string;
+    textCalls: number;
+    voiceSessions: number;
+    textToSpeechCalls: number;
+    imageCount: number;
+    inputTokens: number;
+    cachedInputTokens: number;
+    outputTokens: number;
+    visibleOutputTokens: number;
+    internalOutputTokens: number;
+    audioCharacters: number;
+    durationSeconds: number;
+    estimatedCostUsd: number;
+    textInputTokens: number;
+    textCachedInputTokens: number;
+    textOutputTokens: number;
+    textCostUsd: number;
+    voiceAudioInputTokens: number;
+    voiceCachedAudioInputTokens: number;
+    voiceAudioOutputTokens: number;
+    voiceCostUsd: number;
+  }>;
+  practicePhases: Array<{
+    phase: string;
+    count: number;
+    inputTokens: number;
+    cachedInputTokens: number;
+    outputTokens: number;
+    voiceDurationSeconds: number;
+    imagesGenerated: number;
+    estimatedCostUsd: number;
+  }>;
+  practiceCasesGenerated: number;
+  practiceAttemptsCompleted: number;
+  recentCalls: TenantBillableCall[];
+};
+
+type TenantBillableCall = {
+  createdDate: string;
+  documentName: string;
+  stepType: string;
+  channel: string;
+  modelName: string | null;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  visibleOutputTokens: number;
+  internalOutputTokens: number;
+  durationSeconds: number;
+  estimatedCostUsd: number;
 };
 
 type TenantMonthlyCost = {
@@ -3725,6 +4213,8 @@ function TenantDetailPage({ isEnglish }: { isEnglish: boolean }) {
         const rawUsage = (row.UsageByChannel ?? row.usageByChannel ?? []) as Record<string, unknown>[];
         const rawRecall = (row.Recall ?? row.recall ?? {}) as Record<string, unknown>;
         const rawAssessment = (row.Assessment ?? row.assessment ?? {}) as Record<string, unknown>;
+        const rawTextProfessor = (row.TextProfessor ?? row.textProfessor ?? {}) as Record<string, unknown>;
+        const rawVoiceProfessor = (row.VoiceProfessor ?? row.voiceProfessor ?? {}) as Record<string, unknown>;
         setCourseConsumptionTotals({
           courseCount: Number(row.CourseCount ?? row.courseCount ?? 0),
           engramsVisitedCount: Number(row.EngramsVisitedCount ?? row.engramsVisitedCount ?? 0),
@@ -3755,6 +4245,106 @@ function TenantDetailPage({ isEnglish }: { isEnglish: boolean }) {
             inputTokens: Number(u.InputTokens ?? u.inputTokens ?? 0),
             outputTokens: Number(u.OutputTokens ?? u.outputTokens ?? 0),
             durationSeconds: Number(u.DurationSeconds ?? u.durationSeconds ?? 0),
+            callCount: Number(u.CallCount ?? u.callCount ?? 0),
+            estimatedCostUsd: Number(u.EstimatedCostUsd ?? u.estimatedCostUsd ?? 0),
+          })),
+          courses: ((row.Courses ?? row.courses ?? []) as Record<string, unknown>[]).map((course) => ({
+            structuredLearningDocumentId: String(course.StructuredLearningDocumentId ?? course.structuredLearningDocumentId ?? ''),
+            documentName: String(course.DocumentName ?? course.documentName ?? ''),
+            engramCount: Number(course.EngramCount ?? course.engramCount ?? course.EngramsVisitedCount ?? course.engramsVisitedCount ?? 0),
+            engramsVisitedCount: Number(course.EngramsVisitedCount ?? course.engramsVisitedCount ?? 0),
+            sessionsCount: Number(course.SessionsCount ?? course.sessionsCount ?? 0),
+            voiceSessionCount: Number(course.VoiceSessionCount ?? course.voiceSessionCount ?? 0),
+            totalTimeSeconds: Number(course.TotalTimeSeconds ?? course.totalTimeSeconds ?? 0),
+            inputTokens: Number(course.InputTokens ?? course.inputTokens ?? 0),
+            outputTokens: Number(course.OutputTokens ?? course.outputTokens ?? 0),
+            estimatedCostUsd: Number(course.EstimatedCostUsd ?? course.estimatedCostUsd ?? 0),
+            usageByChannel: ((course.UsageByChannel ?? course.usageByChannel ?? []) as Record<string, unknown>[]).map((u) => ({
+              channel: String(u.Channel ?? u.channel ?? ''),
+              modelName: (u.ModelName ?? u.modelName ?? null) as string | null,
+              inputTokens: Number(u.InputTokens ?? u.inputTokens ?? 0),
+              outputTokens: Number(u.OutputTokens ?? u.outputTokens ?? 0),
+              durationSeconds: Number(u.DurationSeconds ?? u.durationSeconds ?? 0),
+              callCount: Number(u.CallCount ?? u.callCount ?? 0),
+              estimatedCostUsd: Number(u.EstimatedCostUsd ?? u.estimatedCostUsd ?? 0),
+            })),
+          })),
+          textProfessor: {
+            sessionCount: Number(rawTextProfessor.SessionCount ?? rawTextProfessor.sessionCount ?? 0),
+            textCallCount: Number(rawTextProfessor.TextCallCount ?? rawTextProfessor.textCallCount ?? 0),
+            learnCallCount: Number(rawTextProfessor.LearnCallCount ?? rawTextProfessor.learnCallCount ?? 0),
+            deepDiveCallCount: Number(rawTextProfessor.DeepDiveCallCount ?? rawTextProfessor.deepDiveCallCount ?? 0),
+            inputTokens: Number(rawTextProfessor.InputTokens ?? rawTextProfessor.inputTokens ?? 0),
+            cachedInputTokens: Number(rawTextProfessor.CachedInputTokens ?? rawTextProfessor.cachedInputTokens ?? 0),
+            outputTokens: Number(rawTextProfessor.OutputTokens ?? rawTextProfessor.outputTokens ?? 0),
+            estimatedCostUsd: Number(rawTextProfessor.EstimatedCostUsd ?? rawTextProfessor.estimatedCostUsd ?? 0),
+            models: ((rawTextProfessor.Models ?? rawTextProfessor.models ?? []) as unknown[]).map(String),
+          },
+          voiceProfessor: {
+            sessionCount: Number(rawVoiceProfessor.SessionCount ?? rawVoiceProfessor.sessionCount ?? 0),
+            learnSessionCount: Number(rawVoiceProfessor.LearnSessionCount ?? rawVoiceProfessor.learnSessionCount ?? 0),
+            deepDiveSessionCount: Number(rawVoiceProfessor.DeepDiveSessionCount ?? rawVoiceProfessor.deepDiveSessionCount ?? 0),
+            durationSeconds: Number(rawVoiceProfessor.DurationSeconds ?? rawVoiceProfessor.durationSeconds ?? 0),
+            audioInputTokens: Number(rawVoiceProfessor.AudioInputTokens ?? rawVoiceProfessor.audioInputTokens ?? 0),
+            cachedAudioInputTokens: Number(rawVoiceProfessor.CachedAudioInputTokens ?? rawVoiceProfessor.cachedAudioInputTokens ?? 0),
+            audioOutputTokens: Number(rawVoiceProfessor.AudioOutputTokens ?? rawVoiceProfessor.audioOutputTokens ?? 0),
+            textInputTokens: Number(rawVoiceProfessor.TextInputTokens ?? rawVoiceProfessor.textInputTokens ?? 0),
+            cachedTextInputTokens: Number(rawVoiceProfessor.CachedTextInputTokens ?? rawVoiceProfessor.cachedTextInputTokens ?? 0),
+            textOutputTokens: Number(rawVoiceProfessor.TextOutputTokens ?? rawVoiceProfessor.textOutputTokens ?? 0),
+            realtimeModelCostUsd: Number(rawVoiceProfessor.RealtimeModelCostUsd ?? rawVoiceProfessor.realtimeModelCostUsd ?? 0),
+            transcriptionCostUsd: Number(rawVoiceProfessor.TranscriptionCostUsd ?? rawVoiceProfessor.transcriptionCostUsd ?? 0),
+            estimatedCostUsd: Number(rawVoiceProfessor.EstimatedCostUsd ?? rawVoiceProfessor.estimatedCostUsd ?? 0),
+            models: ((rawVoiceProfessor.Models ?? rawVoiceProfessor.models ?? []) as unknown[]).map(String),
+          },
+          stepTotals: ((row.StepTotals ?? row.stepTotals ?? []) as Record<string, unknown>[]).map((step) => ({
+            stepType: String(step.StepType ?? step.stepType ?? ''),
+            textCalls: Number(step.TextCalls ?? step.textCalls ?? 0),
+            voiceSessions: Number(step.VoiceSessions ?? step.voiceSessions ?? 0),
+            textToSpeechCalls: Number(step.TextToSpeechCalls ?? step.textToSpeechCalls ?? 0),
+            imageCount: Number(step.ImageCount ?? step.imageCount ?? 0),
+            inputTokens: Number(step.InputTokens ?? step.inputTokens ?? 0),
+            cachedInputTokens: Number(step.CachedInputTokens ?? step.cachedInputTokens ?? 0),
+            outputTokens: Number(step.OutputTokens ?? step.outputTokens ?? 0),
+            visibleOutputTokens: Number(step.VisibleOutputTokens ?? step.visibleOutputTokens ?? 0),
+            internalOutputTokens: Number(step.InternalOutputTokens ?? step.internalOutputTokens ?? 0),
+            audioCharacters: Number(step.AudioCharacters ?? step.audioCharacters ?? 0),
+            durationSeconds: Number(step.DurationSeconds ?? step.durationSeconds ?? 0),
+            estimatedCostUsd: Number(step.EstimatedCostUsd ?? step.estimatedCostUsd ?? 0),
+            textInputTokens: Number(step.TextInputTokens ?? step.textInputTokens ?? 0),
+            textCachedInputTokens: Number(step.TextCachedInputTokens ?? step.textCachedInputTokens ?? 0),
+            textOutputTokens: Number(step.TextOutputTokens ?? step.textOutputTokens ?? 0),
+            textCostUsd: Number(step.TextCostUsd ?? step.textCostUsd ?? 0),
+            voiceAudioInputTokens: Number(step.VoiceAudioInputTokens ?? step.voiceAudioInputTokens ?? 0),
+            voiceCachedAudioInputTokens: Number(step.VoiceCachedAudioInputTokens ?? step.voiceCachedAudioInputTokens ?? 0),
+            voiceAudioOutputTokens: Number(step.VoiceAudioOutputTokens ?? step.voiceAudioOutputTokens ?? 0),
+            voiceCostUsd: Number(step.VoiceCostUsd ?? step.voiceCostUsd ?? 0),
+            imageCostUsd: Number(step.ImageCostUsd ?? step.imageCostUsd ?? 0),
+          })),
+          practicePhases: ((row.PracticePhases ?? row.practicePhases ?? []) as Record<string, unknown>[]).map((phase) => ({
+            phase: String(phase.Phase ?? phase.phase ?? ''),
+            count: Number(phase.Count ?? phase.count ?? 0),
+            inputTokens: Number(phase.InputTokens ?? phase.inputTokens ?? 0),
+            cachedInputTokens: Number(phase.CachedInputTokens ?? phase.cachedInputTokens ?? 0),
+            outputTokens: Number(phase.OutputTokens ?? phase.outputTokens ?? 0),
+            voiceDurationSeconds: Number(phase.VoiceDurationSeconds ?? phase.voiceDurationSeconds ?? 0),
+            imagesGenerated: Number(phase.ImagesGenerated ?? phase.imagesGenerated ?? 0),
+            estimatedCostUsd: Number(phase.EstimatedCostUsd ?? phase.estimatedCostUsd ?? 0),
+          })),
+          practiceCasesGenerated: Number(row.PracticeCasesGenerated ?? row.practiceCasesGenerated ?? 0),
+          practiceAttemptsCompleted: Number(row.PracticeAttemptsCompleted ?? row.practiceAttemptsCompleted ?? 0),
+          recentCalls: ((row.RecentCalls ?? row.recentCalls ?? []) as Record<string, unknown>[]).map((call) => ({
+            createdDate: String(call.CreatedDate ?? call.createdDate ?? ''),
+            documentName: String(call.DocumentName ?? call.documentName ?? ''),
+            stepType: String(call.StepType ?? call.stepType ?? ''),
+            channel: String(call.Channel ?? call.channel ?? ''),
+            modelName: (call.ModelName ?? call.modelName ?? null) as string | null,
+            inputTokens: Number(call.InputTokens ?? call.inputTokens ?? 0),
+            cachedInputTokens: Number(call.CachedInputTokens ?? call.cachedInputTokens ?? 0),
+            outputTokens: Number(call.OutputTokens ?? call.outputTokens ?? 0),
+            visibleOutputTokens: Number(call.VisibleOutputTokens ?? call.visibleOutputTokens ?? 0),
+            internalOutputTokens: Number(call.InternalOutputTokens ?? call.internalOutputTokens ?? 0),
+            durationSeconds: Number(call.DurationSeconds ?? call.durationSeconds ?? 0),
+            estimatedCostUsd: Number(call.EstimatedCostUsd ?? call.estimatedCostUsd ?? 0),
           })),
         });
       })
@@ -5514,9 +6104,105 @@ function TenantCourseConsumptionTotalsView({ totals, isEnglish }: { totals: Tena
   const voiceUsage = totals.usageByChannel.filter((u) => u.channel === 'Voice');
   const voiceCostShare = voiceUsage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const voiceDurationSeconds = voiceUsage.reduce((sum, u) => sum + u.durationSeconds, 0);
+  const textCallTotal = totals.stepTotals.reduce((sum, step) => sum + step.textCalls, 0);
+  const voiceSessionTotal = totals.stepTotals.reduce((sum, step) => sum + step.voiceSessions, 0);
+  const ttsCallTotal = totals.stepTotals.reduce((sum, step) => sum + step.textToSpeechCalls, 0);
+  const inputTotal = totals.stepTotals.reduce((sum, step) => sum + step.inputTokens, 0);
+  const cachedTotal = totals.stepTotals.reduce((sum, step) => sum + step.cachedInputTokens, 0);
+  const outputTotal = totals.stepTotals.reduce((sum, step) => sum + step.outputTokens, 0);
+  const visibleTotal = totals.stepTotals.reduce((sum, step) => sum + step.visibleOutputTokens, 0);
+  const internalTotal = totals.stepTotals.reduce((sum, step) => sum + step.internalOutputTokens, 0);
+  const stepCostTotal = totals.stepTotals.reduce((sum, step) => sum + step.estimatedCostUsd, 0);
+  const practiceCaseTotal = totals.practicePhases.find((phase) => phase.phase === 'CreatePractice')?.count ?? 0;
+  const practiceEventTotal = totals.practicePhases.reduce((sum, phase) => sum + phase.count, 0);
+
+  // Channel-split totals across ALL learning steps (not just Teaching/Deep Dive) — the
+  // Text/Voice usage panels below report on the whole course journey (Before you start,
+  // Learn, Deep Dive, Your role, Recall, Assessment, Practice, Ask about image, AI Agent chat).
+  const textInputAll = totals.stepTotals.reduce((sum, step) => sum + step.textInputTokens, 0);
+  const textCachedAll = totals.stepTotals.reduce((sum, step) => sum + step.textCachedInputTokens, 0);
+  const textOutputAll = totals.stepTotals.reduce((sum, step) => sum + step.textOutputTokens, 0);
+  const textCostAll = totals.stepTotals.reduce((sum, step) => sum + step.textCostUsd, 0);
+  const voiceAudioInputAll = totals.stepTotals.reduce((sum, step) => sum + step.voiceAudioInputTokens, 0);
+  const voiceCachedAudioAll = totals.stepTotals.reduce((sum, step) => sum + step.voiceCachedAudioInputTokens, 0);
+  const voiceAudioOutputAll = totals.stepTotals.reduce((sum, step) => sum + step.voiceAudioOutputTokens, 0);
+  const voiceCostAll = totals.stepTotals.reduce((sum, step) => sum + step.voiceCostUsd, 0);
+  const voiceDurationAll = totals.stepTotals.reduce((sum, step) => sum + step.durationSeconds, 0);
+  const stepByType = new Map(totals.stepTotals.map((step) => [step.stepType, step]));
 
   return (
     <>
+      <section className="consumption-professor-grid tenant-section-gap">
+        <article className="usage-panel pro-usage-panel">
+          <div className="usage-panel-title"><Bot size={18} /> {isEnglish ? 'Text usage — all learning steps' : 'Uso de texto — todos los pasos del curso'}</div>
+          <p className="pro-usage-scope-note">{isEnglish ? 'Grand total across every step (Before you start, Learn, Deep Dive, Your role, Recall, Assessment, Practice, Ask about image, AI Agent chat).' : 'Gran total de todos los pasos (Antes de iniciar, Aprender, Profundización, Tu puesto, Evocación, Evaluación, Practice, Preguntar sobre imagen, Chat con agente IA).'}</p>
+          <div className="pro-stat-grid">
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #ec4899, #f472b6)' }}><Bot size={16} /><p>{isEnglish ? 'Text calls' : 'Llamadas de texto'}</p><h3>{textCallTotal}</h3></div>
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #06b6d4, #67e8f9)' }}><Coins size={16} /><p>Input</p><h3>{formatNumber(textInputAll)}</h3></div>
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #10b981, #6ee7b7)' }}><Coins size={16} /><p>Cached</p><h3>{formatNumber(textCachedAll)}</h3></div>
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #f59e0b, #fcd34d)' }}><Coins size={16} /><p>Output</p><h3>{formatNumber(textOutputAll)}</h3></div>
+            <div className="pro-stat-card pro-stat-card-total" style={{ background: 'linear-gradient(135deg, #7e22ce, #ec4899)' }}><DollarSign size={16} /><p>{isEnglish ? 'Total text cost' : 'Costo total texto'}</p><h3>{formatUsdPrecise(textCostAll)}</h3></div>
+          </div>
+          <p className="pro-step-grid-title">{isEnglish ? 'Text usage by step' : 'Uso de texto por paso'}</p>
+          <div className="pro-step-grid">
+            {ALL_STEP_ORDER.map((stepType, index) => {
+              const step = stepByType.get(stepType);
+              const hasUsage = !!step && step.textCalls > 0;
+              const color = COST_RANK_COLORS[index % COST_RANK_COLORS.length];
+              const label = isEnglish ? ALL_STEP_LABELS[stepType]?.en ?? stepType : ALL_STEP_LABELS[stepType]?.es ?? stepType;
+              return (
+                <div key={stepType} className={`pro-step-chip${hasUsage ? '' : ' pro-step-chip-empty'}`} style={hasUsage ? { borderColor: color } : undefined}>
+                  <span className="pro-step-chip-label">{label}</span>
+                  {hasUsage ? (
+                    <>
+                      <strong style={{ color }}>{step!.textCalls} {isEnglish ? 'calls' : 'llamadas'}</strong>
+                      <span className="pro-step-chip-detail">{formatNumber(step!.textInputTokens)} / {formatNumber(step!.textOutputTokens)} tok · {formatUsdPrecise(step!.textCostUsd)}</span>
+                    </>
+                  ) : (
+                    <span className="pro-step-chip-detail">{isEnglish ? 'No text usage' : 'Sin uso de texto'}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="customer-label">{isEnglish ? 'Models' : 'Modelos'}: {totals.textProfessor.models.join(', ') || '—'}</p>
+        </article>
+        <article className="usage-panel pro-usage-panel">
+          <div className="usage-panel-title"><Headphones size={18} /> {isEnglish ? 'Voice usage — all learning steps' : 'Uso de voz — todos los pasos del curso'}</div>
+          <p className="pro-usage-scope-note">{isEnglish ? 'Grand total across every step (Before you start, Learn, Deep Dive, Your role, Recall, Assessment, Practice, Ask about image, AI Agent chat).' : 'Gran total de todos los pasos (Antes de iniciar, Aprender, Profundización, Tu puesto, Evocación, Evaluación, Practice, Preguntar sobre imagen, Chat con agente IA).'}</p>
+          <div className="pro-stat-grid">
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #6366f1, #818cf8)' }}><Headphones size={16} /><p>{isEnglish ? 'Sessions / duration' : 'Sesiones / duración'}</p><h3>{voiceSessionTotal} · {formatSeconds(voiceDurationAll * 1000)}</h3></div>
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #ec4899, #f472b6)' }}><Coins size={16} /><p>{isEnglish ? 'Audio in/out' : 'Audio entrada/salida'}</p><h3>{formatNumber(voiceAudioInputAll)} / {formatNumber(voiceAudioOutputAll)}</h3></div>
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #10b981, #6ee7b7)' }}><Coins size={16} /><p>{isEnglish ? 'Cached audio' : 'Caché audio'}</p><h3>{formatNumber(voiceCachedAudioAll)}</h3></div>
+            <div className="pro-stat-card" style={{ background: 'linear-gradient(135deg, #0ea5e9, #7dd3fc)' }}><Mic size={16} /><p>Whisper</p><h3>{formatUsdPrecise(totals.voiceProfessor.transcriptionCostUsd)}</h3></div>
+            <div className="pro-stat-card pro-stat-card-total" style={{ background: 'linear-gradient(135deg, #7e22ce, #ec4899)' }}><DollarSign size={16} /><p>{isEnglish ? 'Total voice cost' : 'Costo total voz'}</p><h3>{formatUsdPrecise(voiceCostAll)}</h3></div>
+          </div>
+          <p className="pro-step-grid-title">{isEnglish ? 'Voice usage by step' : 'Uso de voz por paso'}</p>
+          <div className="pro-step-grid">
+            {ALL_STEP_ORDER.map((stepType, index) => {
+              const step = stepByType.get(stepType);
+              const hasUsage = !!step && step.voiceSessions > 0;
+              const color = COST_RANK_COLORS[index % COST_RANK_COLORS.length];
+              const label = isEnglish ? ALL_STEP_LABELS[stepType]?.en ?? stepType : ALL_STEP_LABELS[stepType]?.es ?? stepType;
+              return (
+                <div key={stepType} className={`pro-step-chip${hasUsage ? '' : ' pro-step-chip-empty'}`} style={hasUsage ? { borderColor: color } : undefined}>
+                  <span className="pro-step-chip-label">{label}</span>
+                  {hasUsage ? (
+                    <>
+                      <strong style={{ color }}>{step!.voiceSessions} {isEnglish ? 'sessions' : 'sesiones'} · {formatSeconds(step!.durationSeconds * 1000)}</strong>
+                      <span className="pro-step-chip-detail">{formatNumber(step!.voiceAudioInputTokens)} / {formatNumber(step!.voiceAudioOutputTokens)} tok · {formatUsdPrecise(step!.voiceCostUsd)}</span>
+                    </>
+                  ) : (
+                    <span className="pro-step-chip-detail">{isEnglish ? 'No voice usage' : 'Sin uso de voz'}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="customer-label">{isEnglish ? 'Models' : 'Modelos'}: {totals.voiceProfessor.models.join(', ') || '—'}</p>
+        </article>
+      </section>
+
       <div className="cost-hero tenant-section-gap">
         <div className="cost-hero-stat"><BookOpenCheck size={18} /><span>{totals.courseCount} {isEnglish ? 'courses with activity' : 'cursos con actividad'}</span></div>
         <div className="cost-hero-stat"><Layers3 size={18} /><span>{totals.engramsVisitedCount} {isEnglish ? 'engrams visited' : 'engramas visitados'}</span></div>
@@ -5526,6 +6212,20 @@ function TenantCourseConsumptionTotalsView({ totals, isEnglish }: { totals: Tena
         <div className="cost-hero-stat"><Coins size={18} /><span>{formatNumber(totals.totalTokens)} {isEnglish ? 'tokens' : 'tokens'}</span></div>
         <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(totals.estimatedCostUsd)} ({isEnglish ? 'est.' : 'estimado'})</span></div>
       </div>
+      <section className="consumption-grand-total tenant-section-gap">
+        <p className="eyebrow">{isEnglish ? 'Grand total — all consumed courses and Engrams' : 'Gran total — todos los cursos y Engrams consumidos'}</p>
+        <div className="consumption-grand-total-grid">
+          <div><span>{isEnglish ? 'Courses / Engrams' : 'Cursos / Engrams'}</span><strong>{totals.courseCount} / {totals.engramsVisitedCount}</strong></div>
+          <div><span>{isEnglish ? 'Sessions' : 'Sesiones'}</span><strong>{totals.sessionsCount}</strong></div>
+          <div><span>{isEnglish ? 'Text / voice / TTS calls' : 'Llamadas texto / voz / TTS'}</span><strong>{textCallTotal} / {voiceSessionTotal} / {ttsCallTotal}</strong></div>
+          <div><span>{isEnglish ? 'Input / output tokens' : 'Tokens entrada / salida'}</span><strong>{formatNumber(inputTotal)} / {formatNumber(outputTotal)}</strong></div>
+          <div><span>{isEnglish ? 'Cached tokens' : 'Tokens caché'}</span><strong>{formatNumber(cachedTotal)}</strong></div>
+          <div><span>{isEnglish ? 'Visible / internal output' : 'Salida visible / interna'}</span><strong>{formatNumber(visibleTotal)} / {formatNumber(internalTotal)}</strong></div>
+          <div><span>{isEnglish ? 'Practice cases / events' : 'Casos / eventos Practice'}</span><strong>{practiceCaseTotal} / {practiceEventTotal}</strong></div>
+          <div className="consumption-grand-total-cost"><span>{isEnglish ? 'Grand total cost' : 'Costo total general'}</span><strong>{formatUsdPrecise(stepCostTotal)}</strong></div>
+        </div>
+        <p className="business-privacy-note">{isEnglish ? 'Totals are aggregated from Grow runtime logs. Session count uses completed voice calls, while tokens still include observer records from each call.' : 'Totales agregados desde los logs runtime de Grow. Las sesiones cuentan llamadas de voz completadas; los tokens conservan los registros del observer.'}</p>
+      </section>
 
       <div className="stat-card-grid tenant-section-gap">
         <div className="stat-card"><p className="customer-label">{isEnglish ? 'Recall attempts' : 'Intentos de Recall'}</p><h3>{totals.recall.attemptsCount}</h3></div>
@@ -5549,9 +6249,11 @@ function TenantCourseConsumptionTotalsView({ totals, isEnglish }: { totals: Tena
             <tr>
               <th>{isEnglish ? 'Channel' : 'Canal'}</th>
               <th>{isEnglish ? 'Model' : 'Modelo'}</th>
+              <th>{isEnglish ? 'Calls' : 'Llamadas'}</th>
               <th>{isEnglish ? 'Tokens in' : 'Tokens entrada'}</th>
               <th>{isEnglish ? 'Tokens out' : 'Tokens salida'}</th>
               <th>{isEnglish ? 'Duration' : 'Duración'}</th>
+              <th>{isEnglish ? 'Est. cost' : 'Costo est.'}</th>
             </tr>
           </thead>
           <tbody>
@@ -5559,14 +6261,151 @@ function TenantCourseConsumptionTotalsView({ totals, isEnglish }: { totals: Tena
               <tr key={`${usage.channel}-${usage.modelName}-${index}`}>
                 <td>{usage.channel || '—'}</td>
                 <td>{usage.modelName || '—'}</td>
+                <td>{formatNumber(usage.callCount)}</td>
                 <td>{formatNumber(usage.inputTokens)}</td>
                 <td>{formatNumber(usage.outputTokens)}</td>
                 <td>{formatSeconds(usage.durationSeconds * 1000)}</td>
+                <td><strong>{formatUsdPrecise(usage.estimatedCostUsd)}</strong></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      <section className="tenant-section-gap">
+        <div className="section-heading-row">
+          <div>
+            <p className="eyebrow">{isEnglish ? 'All consumed Engrams' : 'Todos los Engrams consumidos'}</p>
+            <h3>{isEnglish ? 'Cost audit by learning submodule' : 'Auditoría de costo por submódulo'}</h3>
+          </div>
+        </div>
+        <div className="cost-leaderboard cost-leaderboard-compact">
+          {totals.stepTotals.filter((step) => step.estimatedCostUsd > 0 || step.textCalls + step.voiceSessions + step.textToSpeechCalls + step.imageCount > 0).map((step, index) => {
+            const color = COST_RANK_COLORS[index % COST_RANK_COLORS.length];
+            const barWidthPct = stepCostTotal > 0 ? Math.max(2, (step.estimatedCostUsd / stepCostTotal) * 100) : 0;
+            return (
+              <div className="cost-leaderboard-row cost-leaderboard-row-static" key={step.stepType}>
+                <div className="cost-leaderboard-rank" style={{ background: color }}>{step.stepType.slice(0, 2).toUpperCase()}</div>
+                <div className="cost-leaderboard-main">
+                  <div className="cost-leaderboard-name-row"><strong>{step.stepType}</strong></div>
+                  <div className="cost-leaderboard-bar-track">
+                    <div className="cost-leaderboard-bar-fill" style={{ width: `${barWidthPct}%`, background: `linear-gradient(90deg, ${color}, ${color}aa)` }} />
+                  </div>
+                  <div className="cost-leaderboard-legend">
+                    <span>{isEnglish ? 'Text' : 'Texto'} {step.textCalls}</span>
+                    <span>{isEnglish ? 'Voice' : 'Voz'} {step.voiceSessions}</span>
+                    <span>TTS {step.textToSpeechCalls}</span>
+                    <span>{isEnglish ? 'Images' : 'Imágenes'} {step.imageCount}</span>
+                  </div>
+                </div>
+                <div className="cost-leaderboard-metrics">
+                  <div><span>Input</span><strong>{formatNumber(step.inputTokens)}</strong></div>
+                  <div><span>Cached</span><strong>{formatNumber(step.cachedInputTokens)}</strong></div>
+                  <div><span>Output</span><strong>{formatNumber(step.outputTokens)}</strong></div>
+                  <div><span>{isEnglish ? 'Visible / internal' : 'Visible / interno'}</span><strong>{formatNumber(step.visibleOutputTokens)} / {formatNumber(step.internalOutputTokens)}</strong></div>
+                </div>
+                <div className="cost-leaderboard-cost" style={{ color }}>{formatUsdPrecise(step.estimatedCostUsd)}</div>
+              </div>
+            );
+          })}
+          <div className="cost-leaderboard-grand-total">
+            <span>{isEnglish ? 'Grand total — all submodules' : 'Gran total — todos los submódulos'}</span>
+            <strong>{textCallTotal} {isEnglish ? 'text' : 'texto'} · {voiceSessionTotal} {isEnglish ? 'voice' : 'voz'} · {ttsCallTotal} TTS · {formatNumber(inputTotal)} / {formatNumber(outputTotal)} tokens</strong>
+            <strong className="cost-leaderboard-grand-total-cost">{formatUsdPrecise(stepCostTotal)}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section className="tenant-section-gap">
+        <div className="section-heading-row"><div><p className="eyebrow">Practice</p><h3>{isEnglish ? 'Practice cost by execution phase' : 'Costo de Practice por fase de ejecución'}</h3></div></div>
+        <div className="cost-leaderboard cost-leaderboard-compact">
+          {totals.practicePhases.map((phase, index) => {
+            const color = COST_RANK_COLORS[(index + 3) % COST_RANK_COLORS.length];
+            const practiceCostTotal = totals.practicePhases.reduce((sum, p) => sum + p.estimatedCostUsd, 0);
+            const barWidthPct = practiceCostTotal > 0 ? Math.max(2, (phase.estimatedCostUsd / practiceCostTotal) * 100) : 0;
+            return (
+              <div className="cost-leaderboard-row cost-leaderboard-row-static" key={phase.phase}>
+                <div className="cost-leaderboard-rank" style={{ background: color }}>{phase.phase.slice(0, 2).toUpperCase()}</div>
+                <div className="cost-leaderboard-main">
+                  <div className="cost-leaderboard-name-row"><strong>{phase.phase}</strong><span className="status-pill">{phase.count} {isEnglish ? 'events' : 'eventos'}</span></div>
+                  <div className="cost-leaderboard-bar-track">
+                    <div className="cost-leaderboard-bar-fill" style={{ width: `${barWidthPct}%`, background: `linear-gradient(90deg, ${color}, ${color}aa)` }} />
+                  </div>
+                  <div className="cost-leaderboard-legend">
+                    <span>Input {formatNumber(phase.inputTokens)}</span>
+                    <span>Cached {formatNumber(phase.cachedInputTokens)}</span>
+                    <span>Output {formatNumber(phase.outputTokens)}</span>
+                    {phase.voiceDurationSeconds > 0 && <span>{isEnglish ? 'Voice' : 'Voz'} {formatSeconds(phase.voiceDurationSeconds * 1000)}</span>}
+                    {phase.imagesGenerated > 0 && <span>{isEnglish ? 'Images' : 'Imágenes'} {phase.imagesGenerated}</span>}
+                  </div>
+                </div>
+                <div className="cost-leaderboard-cost" style={{ color }}>{formatUsdPrecise(phase.estimatedCostUsd)}</div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="tenant-section-gap">
+        <div className="section-heading-row">
+          <div>
+            <p className="eyebrow">{isEnglish ? 'Billing ledger drill-down' : 'Detalle del log de facturación'}</p>
+            <h3>{isEnglish ? 'Recent billable calls' : 'Llamadas facturables recientes'}</h3>
+          </div>
+        </div>
+        {totals.recentCalls.length === 0 ? (
+          <div className="data-message">{isEnglish ? 'No billable calls logged yet.' : 'Aún no hay llamadas facturables registradas.'}</div>
+        ) : (
+          Object.entries(
+            totals.recentCalls.reduce<Record<string, TenantBillableCall[]>>((groups, call) => {
+              (groups[call.stepType] ??= []).push(call);
+              return groups;
+            }, {})
+          ).map(([stepType, calls]) => (
+            <details className="business-course-usage-details tenant-section-gap-sm" key={stepType}>
+              <summary>
+                <strong>{stepType}</strong> · {calls.length} {isEnglish ? 'calls' : 'llamadas'} · {formatUsdPrecise(calls.reduce((sum, c) => sum + c.estimatedCostUsd, 0))}
+              </summary>
+              <div className="cost-table-wrap">
+                <table className="cost-table">
+                  <thead>
+                    <tr>
+                      <th>{isEnglish ? 'When' : 'Cuándo'}</th>
+                      <th>{isEnglish ? 'Course' : 'Curso'}</th>
+                      <th>{isEnglish ? 'Channel' : 'Canal'}</th>
+                      <th>{isEnglish ? 'Model' : 'Modelo'}</th>
+                      <th>Input</th>
+                      <th>Cached</th>
+                      <th>Output</th>
+                      <th>{isEnglish ? 'Visible' : 'Visible'}</th>
+                      <th>{isEnglish ? 'Internal' : 'Interno'}</th>
+                      <th>{isEnglish ? 'Duration' : 'Duración'}</th>
+                      <th>{isEnglish ? 'Cost' : 'Costo'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calls.map((call, index) => (
+                      <tr key={`${call.createdDate}-${index}`}>
+                        <td>{call.createdDate ? new Date(call.createdDate).toLocaleString(isEnglish ? 'en-US' : 'es-MX') : '—'}</td>
+                        <td>{call.documentName || '—'}</td>
+                        <td>{call.channel}</td>
+                        <td>{call.modelName || '—'}</td>
+                        <td>{formatNumber(call.inputTokens)}</td>
+                        <td>{formatNumber(call.cachedInputTokens)}</td>
+                        <td>{formatNumber(call.outputTokens)}</td>
+                        <td>{formatNumber(call.visibleOutputTokens)}</td>
+                        <td>{formatNumber(call.internalOutputTokens)}</td>
+                        <td>{call.durationSeconds > 0 ? formatSeconds(call.durationSeconds * 1000) : '—'}</td>
+                        <td><strong>{formatUsdPrecise(call.estimatedCostUsd)}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          ))
+        )}
+      </section>
     </>
   );
 }
@@ -5608,8 +6447,10 @@ type PlatformCoursesGeneratedMonth = {
   yearMonth: string;
   coursesCreatedCount: number;
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
   imagesGeneratedCount: number;
+  imageCostUsd: number;
   videosGeneratedCount: number;
   estimatedCostUsd: number;
 };
@@ -5620,8 +6461,13 @@ type PlatformCoursesTakenMonth = {
   voiceSessionCount: number;
   voiceDurationSeconds: number;
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
   textToSpeechCharacterCount: number;
+  imagesGeneratedCount: number;
+  textCallCount: number;
+  practiceCasesGenerated: number;
+  practiceAttemptsCompleted: number;
   estimatedCostUsd: number;
 };
 
@@ -5634,9 +6480,40 @@ type PlatformAgentMonth = {
   channel: string;
   callCount: number;
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
+  voiceDurationSeconds: number;
+  imagesGeneratedCount: number;
   estimatedCostUsd: number;
 };
+
+function downloadPlatformAgentCsv(rows: PlatformAgentMonth[]) {
+  const header = ['Month', 'Step', 'Model', 'Channel', 'Calls', 'Input tokens', 'Cached tokens', 'Output tokens', 'Voice seconds', 'Images', 'Cost USD'];
+  const body = rows.map((row) => [
+    row.yearMonth,
+    row.stepType,
+    row.modelName,
+    row.channel,
+    row.callCount,
+    row.inputTokens,
+    row.cachedInputTokens,
+    row.outputTokens,
+    row.voiceDurationSeconds,
+    row.imagesGeneratedCount,
+    row.estimatedCostUsd.toFixed(8),
+  ]);
+  const csv = [header, ...body]
+    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `course-consumption-detail-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
 
 type PlatformLabsMonth = {
   yearMonth: string;
@@ -5733,10 +6610,11 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
 
   return (
     <>
-      <div className="main-title-row">
+      <div className="main-title-row usage-dashboard-title">
         <div>
           <p className="eyebrow">{isEnglish ? 'Platform-wide' : 'Toda la plataforma'}</p>
-          <h2>{isEnglish ? 'Usage dashboard' : 'Dashboard de uso'}</h2>
+          <h2>{isEnglish ? 'AI investment cockpit' : 'Cabina de inversión en IA'}</h2>
+          <p>{isEnglish ? 'Creation, learner consumption, voice, images and Practice — reconciled from persisted billing ledgers.' : 'Creación, consumo de alumnos, voz, imágenes y Practice — reconciliado desde los registros persistidos.'}</p>
         </div>
         <div className="usage-dashboard-filterbar">
           <label>
@@ -5787,7 +6665,7 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
               <div className="cost-hero-stat"><Coins size={18} /><span>{formatNumber(totalInputTokens)} {isEnglish ? 'tokens in' : 'tokens in'}</span></div>
               <div className="cost-hero-stat"><Coins size={18} /><span>{formatNumber(totalOutputTokens)} {isEnglish ? 'tokens out' : 'tokens out'}</span></div>
               <div className="cost-hero-stat"><Headphones size={18} /><span>{formatSeconds(totalVoiceSeconds * 1000)} {isEnglish ? 'realtime voice' : 'voz en tiempo real'}</span></div>
-              <div className="cost-hero-stat"><ImageIcon size={18} /><span>{totalImages} {isEnglish ? 'images' : 'imágenes'}</span></div>
+              <div className="cost-hero-stat"><ImageIcon size={18} /><span>{totalImages} {isEnglish ? 'images' : 'imágenes'} · {formatUsd(cg.reduce((s, m) => s + (m.imageCostUsd ?? 0), 0))}</span></div>
               <div className="cost-hero-stat"><Video size={18} /><span>{totalVideos} {isEnglish ? 'videos' : 'videos'}</span></div>
               <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(totalGlobalCostUsd)} {isEnglish ? 'total est. cost' : 'costo total estimado'}</span></div>
             </div>
@@ -5807,14 +6685,15 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
             <div className="cost-hero">
               <div className="cost-hero-stat"><BookOpen size={18} /><span>{coursesGenerated.reduce((s, m) => s + m.coursesCreatedCount, 0)} {isEnglish ? 'courses' : 'cursos'}</span></div>
               <div className="cost-hero-stat"><Coins size={18} /><span>{formatNumber(coursesGenerated.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0))} {isEnglish ? 'tokens' : 'tokens'}</span></div>
-              <div className="cost-hero-stat"><ImageIcon size={18} /><span>{coursesGenerated.reduce((s, m) => s + m.imagesGeneratedCount, 0)} {isEnglish ? 'images' : 'imágenes'}</span></div>
+              <div className="cost-hero-stat"><Sparkles size={18} /><span>{formatNumber(coursesGenerated.reduce((s, m) => s + m.cachedInputTokens, 0))} {isEnglish ? 'cached' : 'caché'}</span></div>
+              <div className="cost-hero-stat"><ImageIcon size={18} /><span>{coursesGenerated.reduce((s, m) => s + m.imagesGeneratedCount, 0)} {isEnglish ? 'images' : 'imágenes'} · {formatUsd(coursesGenerated.reduce((s, m) => s + (m.imageCostUsd ?? 0), 0))}</span></div>
               <div className="cost-hero-stat"><Video size={18} /><span>{coursesGenerated.reduce((s, m) => s + m.videosGeneratedCount, 0)} {isEnglish ? 'videos' : 'videos'}</span></div>
               <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(coursesGenerated.reduce((s, m) => s + m.estimatedCostUsd, 0))}</span></div>
             </div>
             <MonthlyMetricChart data={coursesGenerated.map((m) => ({ yearMonth: m.yearMonth, value: m.estimatedCostUsd }))} formatValue={formatUsd} />
             <UsageMonthlyTable
-              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Courses' : 'Cursos', 'Tokens in', 'Tokens out', isEnglish ? 'Images' : 'Imágenes', isEnglish ? 'Videos' : 'Videos', isEnglish ? 'Est. cost' : 'Costo est.']}
-              rows={coursesGenerated.map((m) => [m.yearMonth, m.coursesCreatedCount, formatNumber(m.inputTokens), formatNumber(m.outputTokens), m.imagesGeneratedCount, m.videosGeneratedCount, formatUsd(m.estimatedCostUsd)])}
+              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Courses' : 'Cursos', 'Input', 'Cached', 'Output', isEnglish ? 'Images + cost' : 'Imágenes + costo', isEnglish ? 'Videos' : 'Videos', isEnglish ? 'Est. cost' : 'Costo est.']}
+              rows={coursesGenerated.map((m) => [m.yearMonth, m.coursesCreatedCount, formatNumber(m.inputTokens), formatNumber(m.cachedInputTokens), formatNumber(m.outputTokens), `${m.imagesGeneratedCount} · ${formatUsd(m.imageCostUsd ?? 0)}`, m.videosGeneratedCount, formatUsd(m.estimatedCostUsd)])}
             />
           </>
         )}
@@ -5831,14 +6710,19 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
           <>
             <div className="cost-hero">
               <div className="cost-hero-stat"><Activity size={18} /><span>{coursesTaken.reduce((s, m) => s + m.sessionsCount, 0)} {isEnglish ? 'times engrams were opened' : 'veces se abrieron engramas'}</span></div>
-              <div className="cost-hero-stat"><Headphones size={18} /><span>{coursesTaken.reduce((s, m) => s + m.voiceSessionCount, 0)} {isEnglish ? 'voice sessions' : 'sesiones de voz'}</span></div>
+              <div className="cost-hero-stat"><Headphones size={18} /><span>{coursesTaken.reduce((s, m) => s + m.voiceSessionCount, 0)} {isEnglish ? 'voice sessions' : 'sesiones de voz'} · {formatSeconds(coursesTaken.reduce((s, m) => s + m.voiceDurationSeconds, 0) * 1000)}</span></div>
+              <div className="cost-hero-stat"><Bot size={18} /><span>{coursesTaken.reduce((s, m) => s + m.textCallCount, 0)} {isEnglish ? 'text calls' : 'llamadas texto'}</span></div>
               <div className="cost-hero-stat"><Coins size={18} /><span>{formatNumber(coursesTaken.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0))} {isEnglish ? 'tokens' : 'tokens'}</span></div>
+              <div className="cost-hero-stat"><Sparkles size={18} /><span>{formatNumber(coursesTaken.reduce((s, m) => s + m.cachedInputTokens, 0))} {isEnglish ? 'cached' : 'caché'}</span></div>
+              <div className="cost-hero-stat"><ImageIcon size={18} /><span>{coursesTaken.reduce((s, m) => s + m.imagesGeneratedCount, 0)} {isEnglish ? 'new images' : 'imágenes nuevas'}</span></div>
+              <div className="cost-hero-stat"><FlaskConical size={18} /><span>{coursesTaken.reduce((s, m) => s + m.practiceCasesGenerated, 0)} {isEnglish ? 'practices generated' : 'prácticas generadas'}</span></div>
+              <div className="cost-hero-stat"><GraduationCap size={18} /><span>{coursesTaken.reduce((s, m) => s + m.practiceAttemptsCompleted, 0)} {isEnglish ? 'practices completed' : 'prácticas realizadas'}</span></div>
               <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(coursesTaken.reduce((s, m) => s + m.estimatedCostUsd, 0))}</span></div>
             </div>
             <MonthlyMetricChart data={coursesTaken.map((m) => ({ yearMonth: m.yearMonth, value: m.estimatedCostUsd }))} formatValue={formatUsd} />
             <UsageMonthlyTable
-              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Sessions' : 'Sesiones', isEnglish ? 'Voice sessions' : 'Sesiones voz', isEnglish ? 'Voice duration' : 'Duración voz', 'Tokens in', 'Tokens out', isEnglish ? 'TTS chars' : 'Caract. TTS', isEnglish ? 'Est. cost' : 'Costo est.']}
-              rows={coursesTaken.map((m) => [m.yearMonth, m.sessionsCount, m.voiceSessionCount, formatSeconds(m.voiceDurationSeconds * 1000), formatNumber(m.inputTokens), formatNumber(m.outputTokens), formatNumber(m.textToSpeechCharacterCount), formatUsd(m.estimatedCostUsd)])}
+              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Visits' : 'Visitas', isEnglish ? 'Text calls' : 'Llamadas texto', isEnglish ? 'Voice' : 'Voz', isEnglish ? 'Duration' : 'Duración', 'Input', 'Cached', 'Output', isEnglish ? 'New images' : 'Imágenes nuevas', 'TTS', isEnglish ? 'Cost' : 'Costo']}
+              rows={coursesTaken.map((m) => [m.yearMonth, m.sessionsCount, m.textCallCount, m.voiceSessionCount, formatSeconds(m.voiceDurationSeconds * 1000), formatNumber(m.inputTokens), formatNumber(m.cachedInputTokens), formatNumber(m.outputTokens), m.imagesGeneratedCount, formatNumber(m.textToSpeechCharacterCount), formatUsd(m.estimatedCostUsd)])}
             />
           </>
         )}
@@ -5869,23 +6753,41 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
 
       <UsagePanel
         icon={Sparkles}
-        title={isEnglish ? '4 · Agents usage (in-course)' : '4 · Uso de Agentes (cursos)'}
+        title={isEnglish ? '4 · Where course consumption is spent — included above' : '4 · Dónde se consume el gasto de los cursos — incluido arriba'}
         error={agentsError}
         loading={agents === null}
         isEnglish={isEnglish}
       >
         {agents && (
           <>
+            <div className="usage-included-note">{isEnglish ? 'Summary only — already included in “Courses taken”. Download the CSV for the technical model/channel ledger.' : 'Resumen solamente — ya incluido en “Toma de cursos”. Descarga el CSV para el detalle técnico por modelo y canal.'}</div>
             <div className="cost-hero">
               <div className="cost-hero-stat"><Bot size={18} /><span>{agents.reduce((s, m) => s + m.callCount, 0)} {isEnglish ? 'calls' : 'llamadas'}</span></div>
               <div className="cost-hero-stat"><Coins size={18} /><span>{formatNumber(agents.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0))} {isEnglish ? 'tokens' : 'tokens'}</span></div>
               <div className="cost-hero-stat"><Sparkles size={18} /><span>{formatUsd(agents.filter((m) => m.stepType === 'Production').reduce((s, m) => s + m.estimatedCostUsd, 0))} {isEnglish ? '"In your role"' : '"En tu rol"'}</span></div>
               <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(agents.reduce((s, m) => s + m.estimatedCostUsd, 0))}</span></div>
             </div>
-            <UsageMonthlyTable
-              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Step' : 'Paso', isEnglish ? 'Model' : 'Modelo', isEnglish ? 'Channel' : 'Canal', isEnglish ? 'Calls' : 'Llamadas', 'Tokens in', 'Tokens out', isEnglish ? 'Est. cost' : 'Costo est.']}
-              rows={agents.map((m) => [m.yearMonth, STEP_TYPE_LABELS[m.stepType]?.[isEnglish ? 'en' : 'es'] ?? m.stepType, m.modelName, m.channel, m.callCount, formatNumber(m.inputTokens), formatNumber(m.outputTokens), formatUsd(m.estimatedCostUsd)])}
-            />
+            <div className="usage-step-summary-grid">
+              {Object.entries(agents.reduce<Record<string, { cost: number; calls: number; voiceSeconds: number; images: number }>>((groups, row) => {
+                const group = groups[row.stepType] ?? { cost: 0, calls: 0, voiceSeconds: 0, images: 0 };
+                group.cost += row.estimatedCostUsd;
+                group.calls += row.callCount;
+                group.voiceSeconds += row.voiceDurationSeconds;
+                group.images += row.imagesGeneratedCount;
+                groups[row.stepType] = group;
+                return groups;
+              }, {})).sort(([, a], [, b]) => b.cost - a.cost).map(([stepType, summary], index) => (
+                <div className="usage-step-summary-card" key={stepType} style={{ '--step-color': COST_RANK_COLORS[index % COST_RANK_COLORS.length] } as React.CSSProperties}>
+                  <span>{STEP_TYPE_LABELS[stepType]?.[isEnglish ? 'en' : 'es'] ?? stepType}</span>
+                  <strong>{formatUsdPrecise(summary.cost)}</strong>
+                  <small>{summary.calls} {isEnglish ? 'calls' : 'llamadas'} · {summary.voiceSeconds > 0 ? `${formatSeconds(summary.voiceSeconds * 1000)} ${isEnglish ? 'voice' : 'voz'}` : `0s ${isEnglish ? 'voice' : 'voz'}`} · {summary.images} {isEnglish ? 'images' : 'imágenes'}</small>
+                </div>
+              ))}
+            </div>
+            <div className="usage-detail-download-row">
+              <span>{isEnglish ? `${agents.length} technical ledger rows` : `${agents.length} filas técnicas del ledger`}</span>
+              <button type="button" className="login-button" onClick={() => downloadPlatformAgentCsv(agents)}><Download size={16} /> {isEnglish ? 'Download CSV detail' : 'Descargar detalle CSV'}</button>
+            </div>
           </>
         )}
       </UsagePanel>
@@ -5916,7 +6818,7 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
 
       <UsagePanel
         icon={Brain}
-        title={isEnglish ? '6 · "My Brain" page usage' : '6 · Uso de la página "Mi Cerebro"'}
+        title={isEnglish ? '6 · Brain review usage' : '6 · Repasos desde "Mi Cerebro"'}
         error={brainError}
         loading={brain === null}
         isEnglish={isEnglish}
@@ -5928,6 +6830,11 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
                 ? 'Every time an employee reviews something they already mastered from the "My Brain" page (chatting with the Agent by voice or text, or doing a spaced-repetition review).'
                 : 'Cada vez que un empleado repasa algo que ya dominó desde la página "Mi Cerebro" (hablando con el Agente por voz o texto, o haciendo un repaso espaciado).'}
             </p>
+            <div className="usage-included-note">
+              {isEnglish
+                ? 'Structured Learning conversations opened from My Brain are already included in Courses taken. Only the legacy review cost below is added separately to the grand total.'
+                : 'Las conversaciones de Structured Learning abiertas desde Mi Cerebro ya están incluidas en Toma de cursos. Solo el costo legacy de repaso se suma por separado al total global.'}
+            </div>
             <div className="cost-hero">
               <div className="cost-hero-stat">
                 <BookOpenCheck size={18} />
@@ -5943,33 +6850,21 @@ function UsageDashboardPage({ isEnglish }: { isEnglish: boolean }) {
                 <Coins size={18} />
                 <span>{formatNumber(brain.reduce((s, m) => s + m.brainStructuredLearningInputTokens + m.brainStructuredLearningOutputTokens, 0))} {isEnglish ? 'tokens' : 'tokens'}</span>
               </div>
-              <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(brain.reduce((s, m) => s + m.estimatedCostUsd, 0))} ({isEnglish ? 'est.' : 'estimado'})</span></div>
+              <div className="cost-hero-stat"><DollarSign size={18} /><span>{formatUsd(brain.reduce((s, m) => s + Math.max(0, m.estimatedCostUsd - m.legacyReviewCostUsd), 0))} {isEnglish ? 'included in course consumption' : 'incluido en consumo'}</span></div>
+              <div className="cost-hero-stat cost-hero-total"><DollarSign size={18} /><span>{formatUsd(brain.reduce((s, m) => s + m.legacyReviewCostUsd, 0))} {isEnglish ? 'additional legacy cost' : 'costo legacy adicional'}</span></div>
             </div>
-            <MonthlyMetricChart data={brain.map((m) => ({ yearMonth: m.yearMonth, value: m.estimatedCostUsd }))} formatValue={formatUsd} />
+            <MonthlyMetricChart data={brain.map((m) => ({ yearMonth: m.yearMonth, value: m.legacyReviewCostUsd }))} formatValue={formatUsd} />
             <UsageMonthlyTable
-              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Times reviewed' : 'Veces repasado', isEnglish ? 'Time' : 'Tiempo', isEnglish ? 'Tokens' : 'Tokens', isEnglish ? 'Est. cost' : 'Costo est.']}
+              columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Times reviewed' : 'Veces repasado', isEnglish ? 'Time' : 'Tiempo', isEnglish ? 'Course tokens' : 'Tokens cursos', isEnglish ? 'Included in courses' : 'Incluido en cursos', isEnglish ? 'Additional legacy' : 'Legacy adicional']}
               rows={brain.map((m) => [
                 m.yearMonth,
                 m.sessionCount + m.brainStructuredLearningSessionCount,
                 formatSeconds((m.totalDurationSeconds + m.brainStructuredLearningVoiceDurationSeconds) * 1000),
                 formatNumber(m.brainStructuredLearningInputTokens + m.brainStructuredLearningOutputTokens),
-                formatUsd(m.estimatedCostUsd),
+                formatUsd(Math.max(0, m.estimatedCostUsd - m.legacyReviewCostUsd)),
+                formatUsd(m.legacyReviewCostUsd),
               ])}
             />
-            <p className="customer-label tenant-section-gap">
-              {isEnglish
-                ? 'Breakdown by learning step — ONLY conversations that happened inside "My Brain" (never the course-taking Agents, which is a separate cost in Panel 4):'
-                : 'Desglose por paso de aprendizaje — SOLO conversaciones que ocurrieron dentro de "Mi Cerebro" (nunca los Agentes de los cursos, que es un costo totalmente aparte en el Panel 4):'}
-            </p>
-            {(() => {
-              const brainBreakdown = brain.flatMap((m) => m.stepBreakdown);
-              return brainBreakdown.length === 0
-                ? <div className="data-message">{isEnglish ? 'No "My Brain" conversations yet in this range.' : 'Aún no hay conversaciones de "Mi Cerebro" en este rango.'}</div>
-                : <UsageMonthlyTable
-                    columns={[isEnglish ? 'Month' : 'Mes', isEnglish ? 'Step' : 'Paso', isEnglish ? 'Model' : 'Modelo', isEnglish ? 'Channel' : 'Canal', isEnglish ? 'Calls' : 'Llamadas', 'Tokens in', 'Tokens out', isEnglish ? 'Est. cost' : 'Costo est.']}
-                    rows={brainBreakdown.map((m) => [m.yearMonth, STEP_TYPE_LABELS[m.stepType]?.[isEnglish ? 'en' : 'es'] ?? m.stepType, m.modelName, m.channel, m.callCount, formatNumber(m.inputTokens), formatNumber(m.outputTokens), formatUsd(m.estimatedCostUsd)])}
-                  />;
-            })()}
           </>
         )}
       </UsagePanel>
@@ -6127,6 +7022,13 @@ function formatSeconds(ms: number): string {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
+function formatMinutes(n: number): string {
+  const rounded = Math.round(n);
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
 function formatNumber(n: number): string {
   return n.toLocaleString();
 }
@@ -6137,6 +7039,815 @@ function formatUsd(n: number): string {
 
 function formatUsdPrecise(n: number): string {
   return `$${n.toFixed(8)}`;
+}
+
+type TenantCostOverviewRow = {
+  tenantId: string;
+  tenantName: string;
+  orgType: string;
+  isActive: boolean;
+  activePeopleCount: number;
+  courseCount: number;
+  engramsVisitedCount: number;
+  sessionsCount: number;
+  voiceSessionCount: number;
+  voiceDurationSeconds: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  textProfessorCostUsd: number;
+  voiceProfessorCostUsd: number;
+  textToSpeechCostUsd: number;
+  otherCostUsd: number;
+  learningCostUsd: number;
+  deepDiveCostUsd: number;
+  productionCostUsd: number;
+  recallCostUsd: number;
+  assessmentCostUsd: number;
+  practiceCostUsd: number;
+  imageQaCostUsd: number;
+  aiAgentChatCostUsd: number;
+  estimatedCostUsd: number;
+  recallAttemptsCount: number;
+  assessmentRoundsCount: number;
+};
+
+type TenantCostOverview = {
+  tenants: TenantCostOverviewRow[];
+  tenantCount: number;
+  grandTotalCostUsd: number;
+  grandTotalTokens: number;
+  grandTotalSessions: number;
+  grandTotalCourses: number;
+};
+
+// Vivid, high-contrast palette cycled by leaderboard rank — "espectacular y colorido" per request (2026-11-24).
+const COST_RANK_COLORS = ['#ec4899', '#6366f1', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6', '#f97316', '#3b82f6'];
+
+function downloadCostOverviewCsv(overview: TenantCostOverview) {
+  const header = ['Rank', 'Company', 'Type', 'Active', 'Courses', 'Sessions', 'People', 'Tokens', 'Learn USD', 'Deep Dive USD', 'Your role USD', 'Recall USD', 'Assessment USD', 'Practice USD', 'Image chat USD', 'AI chat USD', 'Other USD', 'Total USD'];
+  const rows = overview.tenants.map((t, index) => [
+    index + 1,
+    t.tenantName,
+    t.orgType,
+    t.isActive ? 'Yes' : 'No',
+    t.courseCount,
+    t.sessionsCount,
+    t.activePeopleCount,
+    t.totalTokens,
+    t.learningCostUsd.toFixed(4),
+    t.deepDiveCostUsd.toFixed(4),
+    t.productionCostUsd.toFixed(4),
+    t.recallCostUsd.toFixed(4),
+    t.assessmentCostUsd.toFixed(4),
+    t.practiceCostUsd.toFixed(4),
+    t.imageQaCostUsd.toFixed(4),
+    t.aiAgentChatCostUsd.toFixed(4),
+    t.otherCostUsd.toFixed(4),
+    t.estimatedCostUsd.toFixed(4),
+  ]);
+  const csv = [header, ...rows]
+    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `cost-overview-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+type CourseCostSimulationStep = {
+  stepType: string;
+  textCallsPerEngram: number;
+  voiceSessionsPerEngram: number;
+  textToSpeechCallsPerEngram: number;
+  imagesPerEngram: number;
+  textCalls: number;
+  voiceSessions: number;
+  textToSpeechCalls: number;
+  imageCount: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  textInputTokens: number;
+  textCachedInputTokens: number;
+  textOutputTokens: number;
+  voiceAudioInputTokens: number;
+  voiceCachedAudioInputTokens: number;
+  voiceAudioOutputTokens: number;
+  durationSeconds: number;
+  audioCharacters: number;
+  estimatedCostUsd: number;
+};
+
+type CourseCostSimulationProfile = {
+  profileType: 'Fast' | 'Normal' | 'Slow';
+  totalInteractions: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  voiceDurationSeconds: number;
+  textToSpeechCharacters: number;
+  imagesGenerated: number;
+  practicesGenerated: number;
+  practiceAttempts: number;
+  estimatedDurationMinutes: number;
+  totalCostUsd: number;
+  steps: CourseCostSimulationStep[];
+};
+
+type CourseCostSimulation = {
+  courseId: string;
+  courseName: string;
+  engramCount: number;
+  observedLearnerCount: number;
+  observedLearnerEngramCount: number;
+  profiles: CourseCostSimulationProfile[];
+};
+
+const SIMULATION_STEP_LABELS: Record<string, { es: string; en: string; color: string }> = {
+  Hypothesis: { es: 'Antes de iniciar', en: 'Before you start', color: '#f97316' },
+  Teaching: { es: 'Aprendizaje', en: 'Learn', color: '#6366f1' },
+  DeepDive: { es: 'Preguntas Deep Dive', en: 'Deep Dive', color: '#ec4899' },
+  Production: { es: 'Tu puesto', en: 'Your role', color: '#f59e0b' },
+  Recall: { es: 'Evocación', en: 'Recall', color: '#10b981' },
+  Assessment: { es: 'Evaluación', en: 'Assessment', color: '#06b6d4' },
+  Practice: { es: 'Práctica', en: 'Practice', color: '#8b5cf6' },
+  ImageQa: { es: 'Preguntas sobre imagen', en: 'Image Q&A', color: '#ef4444' },
+  AiAgentChat: { es: 'Chat con agente IA', en: 'AI agent chat', color: '#14b8a6' },
+  Other: { es: 'Otros consumos', en: 'Other usage', color: '#94a3b8' },
+};
+
+const SIMULATION_TIME_SHARES: Record<string, number> = {
+  Hypothesis: 0.05,
+  Teaching: 0.30,
+  DeepDive: 0.10,
+  Production: 0.15,
+  Recall: 0.10,
+  Assessment: 0.10,
+  Practice: 0.20,
+};
+
+function CostSimulationPanel({ isEnglish, tenants }: { isEnglish: boolean; tenants: Array<Pick<TenantCostOverviewRow, 'tenantId' | 'tenantName'>> }) {
+  const [tenantId, setTenantId] = useState('');
+  const [courseId, setCourseId] = useState('');
+  const [courses, setCourses] = useState<Array<{ id: string; name: string; engrams: number }>>([]);
+  const [loadingCourses, setLoadingCourses] = useState(false);
+  const [simulation, setSimulation] = useState<CourseCostSimulation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [selectedProfile, setSelectedProfile] = useState<CourseCostSimulationProfile['profileType']>('Normal');
+  const [textModel, setTextModel] = useState('gpt-5-mini');
+  const [realtimeModel, setRealtimeModel] = useState('gpt-realtime-mini');
+  const [imageModel, setImageModel] = useState('gpt-image-2');
+  const [practiceGenerationModel, setPracticeGenerationModel] = useState('gpt-5-mini');
+  const [imageCostUsd, setImageCostUsd] = useState(0.04);
+  const [authoringCost, setAuthoringCost] = useState<{
+    imagesGeneratedCount: number;
+    imageCostUsd: number;
+    videosGeneratedCount: number;
+    videoCostUsd: number;
+    estimatedCostUsd: number;
+  } | null>(null);
+  const [authoringCostLoading, setAuthoringCostLoading] = useState(false);
+  const [authoringCostError, setAuthoringCostError] = useState<string | null>(null);
+  const [profileAssumptions, setProfileAssumptions] = useState({
+    Fast: { baseStudyMinutesPerEngram: 2, textInteractionsPerEngram: 2, voiceSessionsPerEngram: 0.2, minutesPerVoiceSession: 1.5, ttsNarrationsPerEngram: 0.5, additionalAttemptsPerEngram: 0, stepMinutes: { Hypothesis: 0.3, Teaching: 1.5, DeepDive: 0.5, Production: 0.8, Recall: 0.5, Assessment: 0.4, Practice: 1 } },
+    Normal: { baseStudyMinutesPerEngram: 3.5, textInteractionsPerEngram: 5, voiceSessionsPerEngram: 0.7, minutesPerVoiceSession: 2, ttsNarrationsPerEngram: 1, additionalAttemptsPerEngram: 1, stepMinutes: { Hypothesis: 0.4, Teaching: 2.4, DeepDive: 0.8, Production: 1.2, Recall: 0.8, Assessment: 0.8, Practice: 1.6 } },
+    Slow: { baseStudyMinutesPerEngram: 5, textInteractionsPerEngram: 8, voiceSessionsPerEngram: 1.2, minutesPerVoiceSession: 2, ttsNarrationsPerEngram: 1.5, additionalAttemptsPerEngram: 2, stepMinutes: { Hypothesis: 0.7, Teaching: 4.2, DeepDive: 1.4, Production: 2.1, Recall: 1.4, Assessment: 1.4, Practice: 2.8 } },
+  });
+
+  useEffect(() => {
+    if (!tenantId && tenants.length > 0) setTenantId(tenants[0].tenantId);
+  }, [tenantId, tenants]);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    setLoadingCourses(true);
+    setCourseId('');
+    setSimulation(null);
+    setError(null);
+    fetch(`/api/tenants/${tenantId}/course-consumption-totals`)
+      .then((response) => {
+        if (!response.ok) throw new Error(isEnglish ? 'Unable to load courses with real usage.' : 'No fue posible cargar los cursos con consumo real.');
+        return response.json() as Promise<Record<string, unknown>>;
+      })
+      .then((row) => {
+        const rows = (row.Courses ?? row.courses ?? []) as Record<string, unknown>[];
+        const nextCourses = rows.map((course) => ({
+          id: String(course.StructuredLearningDocumentId ?? course.structuredLearningDocumentId ?? ''),
+          name: String(course.DocumentName ?? course.documentName ?? ''),
+          engrams: Number(course.EngramCount ?? course.engramCount ?? course.EngramsVisitedCount ?? course.engramsVisitedCount ?? 0),
+        })).filter((course) => course.id);
+        setCourses(nextCourses);
+        if (nextCourses.length > 0) setCourseId(nextCourses[0].id);
+      })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setLoadingCourses(false));
+  }, [tenantId, isEnglish]);
+
+  const simulate = async () => {
+    if (!tenantId || !courseId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/tenants/${tenantId}/course-cost-simulation?courseId=${encodeURIComponent(courseId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          textModel,
+          realtimeModel,
+          imageModel,
+          practiceGenerationModel,
+          imageCostUsd,
+          profiles: (['Fast', 'Normal', 'Slow'] as const).map((profileType) => ({
+            profileType,
+            ...profileAssumptions[profileType],
+          })),
+        }),
+      });
+      if (!response.ok) throw new Error(isEnglish ? 'Unable to calculate the simulation.' : 'No fue posible calcular la simulación.');
+      const raw = await response.json() as Record<string, unknown>;
+      const profiles = ((raw.Profiles ?? raw.profiles ?? []) as Record<string, unknown>[]).map((profile) => ({
+        profileType: String(profile.ProfileType ?? profile.profileType ?? 'Normal') as CourseCostSimulationProfile['profileType'],
+        totalInteractions: Number(profile.TotalInteractions ?? profile.totalInteractions ?? 0),
+        inputTokens: Number(profile.InputTokens ?? profile.inputTokens ?? 0),
+        cachedInputTokens: Number(profile.CachedInputTokens ?? profile.cachedInputTokens ?? 0),
+        outputTokens: Number(profile.OutputTokens ?? profile.outputTokens ?? 0),
+        voiceDurationSeconds: Number(profile.VoiceDurationSeconds ?? profile.voiceDurationSeconds ?? 0),
+        textToSpeechCharacters: Number(profile.TextToSpeechCharacters ?? profile.textToSpeechCharacters ?? 0),
+        imagesGenerated: Number(profile.ImagesGenerated ?? profile.imagesGenerated ?? 0),
+        practicesGenerated: Number(profile.PracticesGenerated ?? profile.practicesGenerated ?? 0),
+        practiceAttempts: Number(profile.PracticeAttempts ?? profile.practiceAttempts ?? 0),
+        estimatedDurationMinutes: Number(profile.EstimatedDurationMinutes ?? profile.estimatedDurationMinutes ?? 0),
+        totalCostUsd: Number(profile.TotalCostUsd ?? profile.totalCostUsd ?? 0),
+        steps: ((profile.Steps ?? profile.steps ?? []) as Record<string, unknown>[]).map((step) => ({
+          stepType: String(step.StepType ?? step.stepType ?? ''),
+          textCallsPerEngram: Number(step.TextCallsPerEngram ?? step.textCallsPerEngram ?? 0),
+          voiceSessionsPerEngram: Number(step.VoiceSessionsPerEngram ?? step.voiceSessionsPerEngram ?? 0),
+          textToSpeechCallsPerEngram: Number(step.TextToSpeechCallsPerEngram ?? step.textToSpeechCallsPerEngram ?? 0),
+          imagesPerEngram: Number(step.ImagesPerEngram ?? step.imagesPerEngram ?? 0),
+          textCalls: Number(step.TextCalls ?? step.textCalls ?? 0),
+          voiceSessions: Number(step.VoiceSessions ?? step.voiceSessions ?? 0),
+          textToSpeechCalls: Number(step.TextToSpeechCalls ?? step.textToSpeechCalls ?? 0),
+          imageCount: Number(step.ImageCount ?? step.imageCount ?? 0),
+          inputTokens: Number(step.InputTokens ?? step.inputTokens ?? 0),
+          cachedInputTokens: Number(step.CachedInputTokens ?? step.cachedInputTokens ?? 0),
+          outputTokens: Number(step.OutputTokens ?? step.outputTokens ?? 0),
+          textInputTokens: Number(step.TextInputTokens ?? step.textInputTokens ?? 0),
+          textCachedInputTokens: Number(step.TextCachedInputTokens ?? step.textCachedInputTokens ?? 0),
+          textOutputTokens: Number(step.TextOutputTokens ?? step.textOutputTokens ?? 0),
+          voiceAudioInputTokens: Number(step.VoiceAudioInputTokens ?? step.voiceAudioInputTokens ?? 0),
+          voiceCachedAudioInputTokens: Number(step.VoiceCachedAudioInputTokens ?? step.voiceCachedAudioInputTokens ?? 0),
+          voiceAudioOutputTokens: Number(step.VoiceAudioOutputTokens ?? step.voiceAudioOutputTokens ?? 0),
+          durationSeconds: Number(step.DurationSeconds ?? step.durationSeconds ?? 0),
+          audioCharacters: Number(step.AudioCharacters ?? step.audioCharacters ?? 0),
+          estimatedCostUsd: Number(step.EstimatedCostUsd ?? step.estimatedCostUsd ?? 0),
+        })),
+      }));
+      setSimulation({
+        courseId: String(raw.CourseId ?? raw.courseId ?? courseId),
+        courseName: String(raw.CourseName ?? raw.courseName ?? ''),
+        engramCount: Number(raw.EngramCount ?? raw.engramCount ?? 0),
+        observedLearnerCount: Number(raw.ObservedLearnerCount ?? raw.observedLearnerCount ?? 0),
+        observedLearnerEngramCount: Number(raw.ObservedLearnerEngramCount ?? raw.observedLearnerEngramCount ?? 0),
+        profiles,
+      });
+      setSelectedProfile('Normal');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!tenantId || !courseId) return;
+    void simulate();
+    // Recalculate immediately when a different course is selected. Assumption
+    // edits remain explicit and are applied with the Simulate button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courseId]);
+
+  // One-time authoring cost (Studio): illustrations + "Apoyos visuales"
+  // (+ Añadir apoyo visual / + Crear con IA) generated while BUILDING the
+  // course. Separate from the per-learner simulation above, which only
+  // models recurring Grow consumption — this is a single sunk cost paid
+  // once by whoever designed the course, not per student.
+  useEffect(() => {
+    if (!courseId) {
+      setAuthoringCost(null);
+      return;
+    }
+    setAuthoringCostLoading(true);
+    setAuthoringCostError(null);
+    fetch(`/api/studio/structured-learning-costs/${courseId}`)
+      .then((response) => {
+        if (!response.ok) throw new Error(isEnglish ? 'Unable to load authoring cost.' : 'No fue posible cargar el costo de autoría.');
+        return response.json() as Promise<Record<string, unknown>>;
+      })
+      .then((row) => {
+        setAuthoringCost({
+          imagesGeneratedCount: Number(row.ImagesGeneratedCount ?? row.imagesGeneratedCount ?? 0),
+          imageCostUsd: Number(row.ImageCostUsd ?? row.imageCostUsd ?? 0),
+          videosGeneratedCount: Number(row.VideosGeneratedCount ?? row.videosGeneratedCount ?? 0),
+          videoCostUsd: Number(row.VideoCostUsd ?? row.videoCostUsd ?? 0),
+          estimatedCostUsd: Number(row.EstimatedCostUsd ?? row.estimatedCostUsd ?? 0),
+        });
+      })
+      .catch((err: Error) => setAuthoringCostError(err.message))
+      .finally(() => setAuthoringCostLoading(false));
+  }, [courseId, isEnglish]);
+
+  const activeProfile = simulation?.profiles.find((profile) => profile.profileType === selectedProfile) ?? null;
+  const profiles = simulation?.profiles ?? [];
+  const maxCost = Math.max(...profiles.map((profile) => profile.totalCostUsd), 0.000001);
+  const profilePresentation = {
+    Fast: { label: isEnglish ? 'Fast learner' : 'Aprende rápido', emoji: '⚡', color: '#10b981', subtitle: isEnglish ? 'Low-interaction assumptions' : 'Supuestos de baja interacción' },
+    Normal: { label: isEnglish ? 'Average learner' : 'Aprendiz normal', emoji: '🎯', color: '#6366f1', subtitle: isEnglish ? 'Balanced interaction assumptions' : 'Supuestos equilibrados' },
+    Slow: { label: isEnglish ? 'Slow learner · worst case' : 'Aprende lento · peor caso', emoji: '🐢', color: '#ef4444', subtitle: isEnglish ? 'High-interaction assumptions' : 'Supuestos de alta interacción' },
+  } as const;
+  const minutesPerEngram = activeProfile && simulation
+    ? activeProfile.estimatedDurationMinutes / simulation.engramCount
+    : 0;
+
+  return <div className="cost-simulation-panel">
+    <section className="cost-simulation-hero">
+      <div>
+        <p className="eyebrow">{isEnglish ? 'Grow runtime projection' : 'Proyección del runtime de Grow'}</p>
+        <h1>{isEnglish ? 'What will this course cost per learner?' : '¿Cuánto costará este curso por estudiante?'}</h1>
+        <p>{isEnglish
+          ? 'Choose a course and compare a fast learner, an average learner, and the worst-case slow learner using real Grow consumption.'
+          : 'Elige un curso y compara a un estudiante rápido, normal y lento usando el consumo real registrado por Grow.'}</p>
+      </div>
+      <Sparkles size={48} aria-hidden="true" />
+    </section>
+
+    <section className="cost-simulation-controls">
+      <label>
+        <span>{isEnglish ? '1. Company' : '1. Empresa'}</span>
+        <select value={tenantId} onChange={(event) => setTenantId(event.target.value)}>
+          {tenants.map((tenant) => <option key={tenant.tenantId} value={tenant.tenantId}>{tenant.tenantName}</option>)}
+        </select>
+      </label>
+      <label>
+        <span>{isEnglish ? '2. Course with real usage' : '2. Curso con consumo real'}</span>
+        <select value={courseId} onChange={(event) => setCourseId(event.target.value)} disabled={loadingCourses || courses.length === 0}>
+          {courses.length === 0 ? <option value="">{loadingCourses ? (isEnglish ? 'Loading courses…' : 'Cargando cursos…') : (isEnglish ? 'No courses available' : 'Sin cursos disponibles')}</option>
+            : courses.map((course) => <option key={course.id} value={course.id}>{course.name} · {course.engrams} Engrams</option>)}
+        </select>
+      </label>
+      <button type="button" className="cost-simulation-run" onClick={simulate} disabled={!courseId || loading}>
+        <Sparkles size={17} /> {loading ? (isEnglish ? 'Calculating…' : 'Calculando…') : (isEnglish ? 'Simulate cost' : 'Simular costo')}
+      </button>
+    </section>
+
+    <section className="cost-assumptions-panel">
+      <div className="cost-assumptions-title">
+        <div><p className="eyebrow">{isEnglish ? 'Editable assumptions' : 'Supuestos editables'}</p><h3>{isEnglish ? 'What should this simulation assume?' : '¿Qué debe asumir esta simulación?'}</h3></div>
+        <span>{isEnglish ? 'Same rules · every course' : 'Mismas reglas · cada curso'}</span>
+      </div>
+      <p className="cost-assumptions-explanation">
+        {isEnglish
+          ? 'Learner behavior assumptions stay constant so courses can be compared fairly. Selecting another course recalculates its total Engrams, duration, token usage, and cost.'
+          : 'Los supuestos del estudiante se mantienen para comparar cursos con las mismas reglas. Al elegir otro curso se recalculan sus Engrams, duración, tokens y costo.'}
+      </p>
+      <div className="cost-model-grid">
+        <label><span>{isEnglish ? 'Text / AI model' : 'Modelo texto / IA'}</span><select value={textModel} onChange={(event) => setTextModel(event.target.value)}><option value="gpt-5-mini">gpt-5-mini · $0.25 / $2.00 · cached $0.025</option><option value="gpt-5.6-sol">gpt-5.6-sol · $4.00 / $20.00 · cached $0.40</option><option value="gpt-5-chat">gpt-5-chat · $1.25 / $10.00</option><option value="gpt4mini">gpt4mini · $0.15 / $0.60</option><option value="claude-opus-4-8">claude-opus-4-8 · $5.00 / $25.00</option></select></label>
+        <label><span>{isEnglish ? 'Realtime voice model' : 'Modelo voz realtime'}</span><select value={realtimeModel} onChange={(event) => setRealtimeModel(event.target.value)}><option>gpt-realtime-mini</option></select></label>
+        <label><span>{isEnglish ? 'Practice generation model' : 'Modelo generación Practice'}</span><select value={practiceGenerationModel} onChange={(event) => setPracticeGenerationModel(event.target.value)}><option value="gpt-5-mini">gpt-5-mini · $0.25 / $2.00 · cached $0.025</option><option value="gpt-5.6-sol">gpt-5.6-sol · $4.00 / $20.00 · cached $0.40</option><option value="gpt-5-chat">gpt-5-chat · $1.25 / $10.00</option><option value="gpt4mini">gpt4mini · $0.15 / $0.60</option></select></label>
+        <label><span>{isEnglish ? 'Image model' : 'Modelo de imagen'}</span><select value={imageModel} onChange={(event) => setImageModel(event.target.value)}><option>gpt-image-2</option><option>gpt-image-1</option></select></label>
+        <label><span>{isEnglish ? 'Image USD / image' : 'USD por imagen'}</span><input type="number" min="0" step="0.01" value={imageCostUsd} onChange={(event) => setImageCostUsd(Math.max(0, Number(event.target.value)))} /></label>
+      </div>
+      <div className="cost-profile-assumptions-grid">
+        {(['Fast', 'Normal', 'Slow'] as const).map((profile) => {
+          const values = profileAssumptions[profile];
+          const update = (field: keyof typeof values, value: number) => setProfileAssumptions((current) => ({
+            ...current,
+            [profile]: { ...current[profile], [field]: Math.max(0, value) },
+          }));
+          const totalMinutes = Object.values(values.stepMinutes).reduce((sum, value) => sum + value, 0);
+          return <div className="cost-profile-assumption-card" key={profile} style={{ '--profile-color': profilePresentation[profile].color } as CSSProperties}>
+            <div><span>{profilePresentation[profile].emoji}</span><strong>{profilePresentation[profile].label}</strong><b>{totalMinutes.toFixed(1)} min / Engram</b></div>
+            {Object.entries(values.stepMinutes).map(([stepType, minutes]) => <label key={stepType}>
+              {isEnglish ? SIMULATION_STEP_LABELS[stepType]?.en : SIMULATION_STEP_LABELS[stepType]?.es}
+              <input type="number" min="0" step="0.1" value={minutes} onChange={(event) => setProfileAssumptions((current) => ({
+                ...current,
+                [profile]: {
+                  ...current[profile],
+                  stepMinutes: { ...current[profile].stepMinutes, [stepType]: Math.max(0, Number(event.target.value)) },
+                },
+              }))} />
+            </label>)}
+            <details className="cost-consumption-assumptions">
+              <summary>{isEnglish ? 'Billable consumption assumptions' : 'Supuestos de consumo facturable'}</summary>
+              <label>{isEnglish ? 'Text questions / Engram' : 'Preguntas texto / Engram'}<input type="number" min="0" step="0.25" value={values.textInteractionsPerEngram} onChange={(event) => update('textInteractionsPerEngram', Number(event.target.value))} /></label>
+              <label>{isEnglish ? 'Voice sessions / Engram' : 'Sesiones voz / Engram'}<input type="number" min="0" step="0.1" value={values.voiceSessionsPerEngram} onChange={(event) => update('voiceSessionsPerEngram', Number(event.target.value))} /></label>
+              <label>{isEnglish ? 'Minutes / voice session' : 'Minutos / sesión voz'}<input type="number" min="0" step="0.5" value={values.minutesPerVoiceSession} onChange={(event) => update('minutesPerVoiceSession', Number(event.target.value))} /></label>
+              <label>{isEnglish ? 'TTS narrations / Engram' : 'Narraciones TTS / Engram'}<input type="number" min="0" step="0.25" value={values.ttsNarrationsPerEngram} onChange={(event) => update('ttsNarrationsPerEngram', Number(event.target.value))} /></label>
+              <label>{isEnglish ? 'Extra attempts / Engram' : 'Reintentos extra / Engram'}<input type="number" min="0" step="0.25" value={values.additionalAttemptsPerEngram} onChange={(event) => update('additionalAttemptsPerEngram', Number(event.target.value))} /></label>
+            </details>
+          </div>;
+        })}
+      </div>
+    </section>
+
+    {error ? <div className="data-message error">{error}</div> : null}
+
+    {!simulation && !error ? <div className="cost-simulation-empty">
+      <div className="cost-simulation-empty-icon"><Brain size={34} /></div>
+      <h3>{isEnglish ? 'Your three learner scenarios will appear here' : 'Tus tres escenarios aparecerán aquí'}</h3>
+      <p>{isEnglish ? 'No data is saved. Every calculation uses the selected course’s real Grow logs.' : 'No se guarda ningún dato. Cada cálculo usa los logs reales de Grow del curso seleccionado.'}</p>
+    </div> : null}
+
+    {simulation && simulation.profiles.length === 0 ? <div className="data-message">
+      {isEnglish ? 'This course has no usable Grow runtime logs yet.' : 'Este curso todavía no tiene logs de Grow utilizables.'}
+    </div> : null}
+
+    {simulation && profiles.length > 0 ? <>
+      <div className="cost-simulation-course-note">
+        <div><Layers3 size={18} /><strong>{simulation.courseName}</strong></div>
+        <span>{simulation.observedLearnerCount} {isEnglish ? 'learners observed' : 'estudiantes observados'} · {simulation.observedLearnerEngramCount} {isEnglish ? 'learner-Engram samples' : 'muestras estudiante-Engram'}</span>
+      </div>
+
+      <div className="cost-simulation-scope">
+        <div className="cost-simulation-scope-icon"><Layers3 size={28} /></div>
+        <div>
+          <span>{isEnglish ? 'Course size simulated' : 'Tamaño del curso simulado'}</span>
+          <strong>{formatNumber(simulation.engramCount)} Engrams</strong>
+        </div>
+        <p>{isEnglish
+          ? 'Every profile below represents one student completing the full course.'
+          : 'Cada perfil representa un estudiante completando el curso completo.'}</p>
+      </div>
+
+      <div className="cost-profile-grid">
+        {profiles.map((profile) => {
+          const presentation = profilePresentation[profile.profileType];
+          return <button
+            type="button"
+            key={profile.profileType}
+            className={`cost-profile-card${selectedProfile === profile.profileType ? ' active' : ''}`}
+            style={{ '--profile-color': presentation.color } as CSSProperties}
+            onClick={() => setSelectedProfile(profile.profileType)}
+          >
+            <div className="cost-profile-top"><span className="cost-profile-emoji">{presentation.emoji}</span><span>{presentation.label}</span></div>
+            <strong className="cost-profile-cost">{formatUsdPrecise(profile.totalCostUsd)}</strong>
+            <span className="cost-profile-subtitle">{presentation.subtitle}</span>
+            <div className="cost-profile-bar"><i style={{ width: `${Math.max(4, profile.totalCostUsd / maxCost * 100)}%` }} /></div>
+            <div className="cost-profile-metrics">
+              <span><b>{formatNumber(simulation.engramCount)}</b> Engrams</span>
+              <span><b>{formatMinutes(profile.estimatedDurationMinutes)}</b> {isEnglish ? 'study time' : 'tiempo de estudio'}</span>
+              <span><b>{(profile.estimatedDurationMinutes / simulation.engramCount).toFixed(1)}</b> min/Engram</span>
+              <span><b>{formatNumber(profile.totalInteractions)}</b> {isEnglish ? 'interactions' : 'interacciones'}</span>
+              <span><b>{formatNumber(profile.inputTokens + profile.outputTokens)}</b> tokens</span>
+              <span><b>{formatSeconds(profile.voiceDurationSeconds * 1000)}</b> {isEnglish ? 'voice' : 'voz'}</span>
+              <span><b>{formatUsdPrecise(profile.totalCostUsd / simulation.engramCount)}</b> / Engram</span>
+            </div>
+          </button>;
+        })}
+      </div>
+
+      {activeProfile ? <section className="cost-phase-detail">
+        <div className="section-heading-row">
+          <div>
+            <p className="eyebrow">{isEnglish ? 'Cost by learning phase' : 'Consumo por paso del aprendizaje'}</p>
+            <h3>{profilePresentation[activeProfile.profileType].label}</h3>
+          </div>
+          <strong className="cost-phase-grand-total">{formatUsdPrecise(activeProfile.totalCostUsd)}</strong>
+        </div>
+        <div className="cost-time-distribution">
+          <div className="cost-time-distribution-title">
+            <Clock size={17} />
+            <strong>{isEnglish ? 'How the study time is distributed' : 'Cómo se distribuye el tiempo de estudio'}</strong>
+            <span>{minutesPerEngram.toFixed(1)} min / Engram</span>
+          </div>
+          <div className="cost-time-distribution-track">
+            {activeProfile.steps.map((step) => {
+              const share = SIMULATION_TIME_SHARES[step.stepType] ?? 0;
+              if (share === 0) return null;
+              const metadata = SIMULATION_STEP_LABELS[step.stepType];
+              return <button
+                type="button"
+                key={step.stepType}
+                style={{ width: `${share * 100}%`, background: metadata?.color }}
+                title={`${isEnglish ? metadata?.en : metadata?.es}: ${(minutesPerEngram * share).toFixed(1)} min / Engram`}
+              />;
+            })}
+          </div>
+          <div className="cost-time-distribution-legend">
+            {activeProfile.steps.map((step) => {
+              const share = SIMULATION_TIME_SHARES[step.stepType] ?? 0;
+              if (share === 0) return null;
+              const metadata = SIMULATION_STEP_LABELS[step.stepType];
+              return <span key={step.stepType}>
+                <i style={{ background: metadata?.color }} />
+                {isEnglish ? metadata?.en : metadata?.es}
+                <b>{(minutesPerEngram * share).toFixed(1)}m</b>
+              </span>;
+            })}
+          </div>
+          <small>
+            {isEnglish
+              ? `The phase allocation above totals ${minutesPerEngram.toFixed(1)} minutes per Engram. Realtime voice is shown separately because it is a billable channel within that study time.`
+              : `La distribución anterior suma ${minutesPerEngram.toFixed(1)} minutos por Engram. La voz Realtime se muestra por separado porque es un canal facturable dentro de ese tiempo de estudio.`}
+          </small>
+        </div>
+        <div className="cost-phase-list">
+          {activeProfile.steps.map((step) => {
+            const metadata = SIMULATION_STEP_LABELS[step.stepType] ?? { es: step.stepType, en: step.stepType, color: '#64748b' };
+            const hasUsage = step.estimatedCostUsd > 0 || step.textCalls + step.voiceSessions + step.textToSpeechCalls + step.imageCount > 0;
+            return <article className={`cost-phase-row${hasUsage ? '' : ' empty'}`} key={step.stepType}>
+              <div className="cost-phase-heading">
+                <span className="cost-phase-dot" style={{ background: metadata.color }} />
+                <div><strong>{isEnglish ? metadata.en : metadata.es}</strong><small>{(minutesPerEngram * (SIMULATION_TIME_SHARES[step.stepType] ?? 0)).toFixed(1)} min / Engram · {(step.textCallsPerEngram ?? 0).toFixed(2)} {isEnglish ? 'text' : 'texto'} · {(step.voiceSessionsPerEngram ?? 0).toFixed(2)} {isEnglish ? 'voice' : 'voz'} · {(step.textToSpeechCallsPerEngram ?? 0).toFixed(2)} TTS · {(step.imagesPerEngram ?? 0).toFixed(2)} {isEnglish ? 'images' : 'imágenes'}</small></div>
+                <b>{formatUsdPrecise(step.estimatedCostUsd)}</b>
+              </div>
+              <div className="cost-phase-channels">
+                <div><span><Bot size={14} /> {isEnglish ? 'Text / AI' : 'Texto / IA'}</span><small>{step.textCalls} {isEnglish ? 'calls' : 'llamadas'} · {formatNumber(step.textInputTokens)} in · {formatNumber(step.textOutputTokens)} out</small></div>
+                <div><span><Mic size={14} /> {isEnglish ? 'Realtime voice' : 'Voz realtime'}</span><small>{step.voiceSessions} {isEnglish ? 'sessions' : 'sesiones'} · {formatSeconds(step.durationSeconds * 1000)} · {formatNumber(step.voiceAudioInputTokens)} in / {formatNumber(step.voiceAudioOutputTokens)} out</small></div>
+                <div><span><Headphones size={14} /> {isEnglish ? 'Narration / TTS' : 'Narración / TTS'}</span><small>{step.textToSpeechCalls} {isEnglish ? 'calls' : 'llamadas'} · {formatNumber(step.audioCharacters)} {isEnglish ? 'characters' : 'caracteres'}</small></div>
+                <div><span><ImageIcon size={14} /> {isEnglish ? 'Images' : 'Imágenes'}</span><small>{step.imageCount} {isEnglish ? 'generated' : 'generadas'}</small></div>
+              </div>
+            </article>;
+          })}
+        </div>
+        <div className="cost-practice-assumptions">
+          <div><Sparkles size={17} /><span>{isEnglish ? 'Practices generated' : 'Prácticas generadas'}</span><strong>{formatNumber(activeProfile.practicesGenerated)}</strong></div>
+          <div><Target size={17} /><span>{isEnglish ? 'Practice attempts' : 'Prácticas realizadas'}</span><strong>{formatNumber(activeProfile.practiceAttempts)}</strong></div>
+          <small>{isEnglish ? 'Counts are assumptions per learner profile; unit costs and token sizes come from real Grow logs.' : 'Los conteos son supuestos por perfil; costos unitarios y tamaños de tokens provienen de logs reales de Grow.'}</small>
+        </div>
+        <div className="cost-simulation-total-row">
+          <span>{isEnglish ? 'Sum of all learning phases' : 'Suma del consumo por pasos'}</span>
+          <strong>{formatUsdPrecise(activeProfile.totalCostUsd)}</strong>
+        </div>
+      </section> : null}
+
+      <section className="cost-simulation-authoring">
+        <div className="cost-phase-heading">
+          <span className="cost-phase-dot" style={{ background: '#a855f7' }} />
+          <div>
+            <strong>{isEnglish ? 'One-time authoring cost' : 'Costo de autoría (único)'}</strong>
+            <small>
+              {isEnglish
+                ? 'Illustrations + visual aids (+ Add visual aid / + Create with AI) generated once in Studio while building this course — not paid again per student.'
+                : 'Ilustraciones + apoyos visuales (+ Añadir apoyo visual / + Crear con IA) generados una sola vez en Studio al construir este curso — no se repite por cada estudiante.'}
+            </small>
+          </div>
+          <b>{authoringCostLoading ? '…' : authoringCost ? formatUsdPrecise(authoringCost.estimatedCostUsd) : '—'}</b>
+        </div>
+        {authoringCostError ? <p className="cost-simulation-authoring-error">{authoringCostError}</p> : null}
+        {authoringCost ? (
+          <div className="cost-phase-channels">
+            <div><span><ImageIcon size={14} /> {isEnglish ? 'Images (incl. visual aids)' : 'Imágenes (incl. apoyos visuales)'}</span><small>{authoringCost.imagesGeneratedCount} {isEnglish ? 'generated' : 'generadas'} · {formatUsdPrecise(authoringCost.imageCostUsd)}</small></div>
+            <div><span><Sparkles size={14} /> {isEnglish ? 'Videos' : 'Videos'}</span><small>{authoringCost.videosGeneratedCount} {isEnglish ? 'generated' : 'generados'} · {formatUsdPrecise(authoringCost.videoCostUsd)}</small></div>
+          </div>
+        ) : null}
+      </section>
+    </> : null}
+  </div>;
+}
+
+function CourseCostSimulatorPage({ isEnglish }: { isEnglish: boolean }) {
+  const [tenants, setTenants] = useState<Array<Pick<TenantCostOverviewRow, 'tenantId' | 'tenantName'>>>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    fetch('/api/tenants/cost-overview')
+      .then((response) => {
+        if (!response.ok) throw new Error(isEnglish ? 'Unable to load companies.' : 'No fue posible cargar las empresas.');
+        return response.json() as Promise<Record<string, unknown>>;
+      })
+      .then((row) => {
+        const rawTenants = (row.Tenants ?? row.tenants ?? []) as Record<string, unknown>[];
+        setTenants(rawTenants.map((tenant) => ({
+          tenantId: String(tenant.TenantId ?? tenant.tenantId ?? ''),
+          tenantName: String(tenant.TenantName ?? tenant.tenantName ?? ''),
+        })));
+      })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [isEnglish]);
+
+  if (loading) return <div className="data-message">{isEnglish ? 'Loading course simulator…' : 'Cargando simulador de cursos…'}</div>;
+  if (error) return <div className="data-message error">{error}</div>;
+
+  return <CostSimulationPanel isEnglish={isEnglish} tenants={tenants} />;
+}
+
+function CostOverviewPage({ isEnglish }: { isEnglish: boolean }) {
+  const [overview, setOverview] = useState<TenantCostOverview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [view, setView] = useState<'actual' | 'simulate'>('actual');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  useEffect(() => {
+    setOverview(null);
+    setOverviewError(null);
+    fetch('/api/tenants/cost-overview')
+      .then((response) => {
+        if (!response.ok) throw new Error('Unable to load the cost overview.');
+        return response.json() as Promise<Record<string, unknown>>;
+      })
+      .then((row) => {
+        const rawTenants = (row.Tenants ?? row.tenants ?? []) as Record<string, unknown>[];
+        setOverview({
+          tenants: rawTenants.map((t) => ({
+            tenantId: String(t.TenantId ?? t.tenantId ?? ''),
+            tenantName: String(t.TenantName ?? t.tenantName ?? ''),
+            orgType: String(t.OrgType ?? t.orgType ?? ''),
+            isActive: Boolean(t.IsActive ?? t.isActive ?? false),
+            activePeopleCount: Number(t.ActivePeopleCount ?? t.activePeopleCount ?? 0),
+            courseCount: Number(t.CourseCount ?? t.courseCount ?? 0),
+            engramsVisitedCount: Number(t.EngramsVisitedCount ?? t.engramsVisitedCount ?? 0),
+            sessionsCount: Number(t.SessionsCount ?? t.sessionsCount ?? 0),
+            voiceSessionCount: Number(t.VoiceSessionCount ?? t.voiceSessionCount ?? 0),
+            voiceDurationSeconds: Number(t.VoiceDurationSeconds ?? t.voiceDurationSeconds ?? 0),
+            inputTokens: Number(t.InputTokens ?? t.inputTokens ?? 0),
+            outputTokens: Number(t.OutputTokens ?? t.outputTokens ?? 0),
+            totalTokens: Number(t.TotalTokens ?? t.totalTokens ?? 0),
+            textProfessorCostUsd: Number(t.TextProfessorCostUsd ?? t.textProfessorCostUsd ?? 0),
+            voiceProfessorCostUsd: Number(t.VoiceProfessorCostUsd ?? t.voiceProfessorCostUsd ?? 0),
+            textToSpeechCostUsd: Number(t.TextToSpeechCostUsd ?? t.textToSpeechCostUsd ?? 0),
+            otherCostUsd: Number(t.OtherCostUsd ?? t.otherCostUsd ?? 0),
+            learningCostUsd: Number(t.LearningCostUsd ?? t.learningCostUsd ?? 0),
+            deepDiveCostUsd: Number(t.DeepDiveCostUsd ?? t.deepDiveCostUsd ?? 0),
+            productionCostUsd: Number(t.ProductionCostUsd ?? t.productionCostUsd ?? 0),
+            recallCostUsd: Number(t.RecallCostUsd ?? t.recallCostUsd ?? 0),
+            assessmentCostUsd: Number(t.AssessmentCostUsd ?? t.assessmentCostUsd ?? 0),
+            practiceCostUsd: Number(t.PracticeCostUsd ?? t.practiceCostUsd ?? 0),
+            imageQaCostUsd: Number(t.ImageQaCostUsd ?? t.imageQaCostUsd ?? 0),
+            aiAgentChatCostUsd: Number(t.AiAgentChatCostUsd ?? t.aiAgentChatCostUsd ?? 0),
+            estimatedCostUsd: Number(t.EstimatedCostUsd ?? t.estimatedCostUsd ?? 0),
+            recallAttemptsCount: Number(t.RecallAttemptsCount ?? t.recallAttemptsCount ?? 0),
+            assessmentRoundsCount: Number(t.AssessmentRoundsCount ?? t.assessmentRoundsCount ?? 0),
+          })),
+          tenantCount: Number(row.TenantCount ?? row.tenantCount ?? 0),
+          grandTotalCostUsd: Number(row.GrandTotalCostUsd ?? row.grandTotalCostUsd ?? 0),
+          grandTotalTokens: Number(row.GrandTotalTokens ?? row.grandTotalTokens ?? 0),
+          grandTotalSessions: Number(row.GrandTotalSessions ?? row.grandTotalSessions ?? 0),
+          grandTotalCourses: Number(row.GrandTotalCourses ?? row.grandTotalCourses ?? 0),
+        });
+      })
+      .catch((err: Error) => setOverviewError(err.message));
+  }, []);
+
+  if (overviewError) {
+    return <div className="data-message error">{overviewError}</div>;
+  }
+  if (overview === null) {
+    return <div className="data-message">{isEnglish ? 'Loading cost overview…' : 'Cargando resumen de costos…'}</div>;
+  }
+
+  const filtered = overview.tenants.filter((t) => t.tenantName.toLowerCase().includes(search.toLowerCase()));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const visibleTenants = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const maxCost = Math.max(...overview.tenants.map((t) => t.estimatedCostUsd), 0.0001);
+
+  return (
+    <div className="cost-overview-page">
+      <div className="cost-overview-tabs">
+        <button type="button" className={view === 'actual' ? 'active' : ''} onClick={() => setView('actual')}>
+          <Wallet size={17} /> {isEnglish ? 'Actual costs' : 'Costos reales'}
+        </button>
+        <button type="button" className={view === 'simulate' ? 'active' : ''} onClick={() => setView('simulate')}>
+          <Sparkles size={17} /> Simulate Costs
+        </button>
+      </div>
+      {view === 'simulate' ? <CostSimulationPanel isEnglish={isEnglish} tenants={overview.tenants} /> : <>
+      <div className="cost-overview-hero">
+        <div className="cost-overview-hero-glow" />
+        <div className="cost-overview-hero-top">
+          <div>
+            <p className="eyebrow">{isEnglish ? 'All companies · all consumed courses' : 'Todas las empresas · todos los cursos consumidos'}</p>
+            <h1>{isEnglish ? '💰 Cost overview by company' : '💰 Resumen de costos por empresa'}</h1>
+            <p className="cost-overview-hero-subtitle">
+              {isEnglish
+                ? 'Ranked AI spend across every tenant, reconciled by learning step: Learn, Deep Dive, Your role, Recall, Assessment and Practice.'
+                : 'Gasto de IA por tenant, reconciliado por paso: Aprendizaje, Deep Dive, Tu puesto, Recall, Assessment y Practice.'}
+            </p>
+          </div>
+          <button type="button" className="cost-overview-export-btn" onClick={() => downloadCostOverviewCsv(overview)}>
+            <Download size={16} /> {isEnglish ? 'Export CSV' : 'Exportar CSV'}
+          </button>
+        </div>
+        <div className="cost-overview-hero-stats">
+          <div className="cost-overview-hero-stat">
+            <DollarSign size={22} />
+            <div><span>{isEnglish ? 'Grand total spend' : 'Gasto total general'}</span><strong>{formatUsd(overview.grandTotalCostUsd)}</strong></div>
+          </div>
+          <div className="cost-overview-hero-stat">
+            <Building2 size={22} />
+            <div><span>{isEnglish ? 'Companies with activity' : 'Empresas con actividad'}</span><strong>{overview.tenantCount}</strong></div>
+          </div>
+          <div className="cost-overview-hero-stat">
+            <BookOpenCheck size={22} />
+            <div><span>{isEnglish ? 'Courses consumed' : 'Cursos consumidos'}</span><strong>{overview.grandTotalCourses}</strong></div>
+          </div>
+          <div className="cost-overview-hero-stat">
+            <Activity size={22} />
+            <div><span>{isEnglish ? 'Sessions' : 'Sesiones'}</span><strong>{formatNumber(overview.grandTotalSessions)}</strong></div>
+          </div>
+          <div className="cost-overview-hero-stat">
+            <Coins size={22} />
+            <div><span>{isEnglish ? 'Tokens' : 'Tokens'}</span><strong>{formatNumber(overview.grandTotalTokens)}</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div className="cost-overview-toolbar">
+        <input
+          type="search"
+          className="cost-overview-search"
+          placeholder={isEnglish ? 'Filter by company name…' : 'Filtrar por nombre de empresa…'}
+          value={search}
+          onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+        />
+        <span className="customer-label">
+          {isEnglish
+            ? `${filtered.length} matches · page ${safePage} of ${pageCount}`
+            : `${filtered.length} coincidencias · página ${safePage} de ${pageCount}`}
+        </span>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="data-message">{isEnglish ? 'No companies with AI consumption yet.' : 'Aún no hay empresas con consumo de IA.'}</div>
+      ) : (
+        <div className="cost-leaderboard">
+          {visibleTenants.map((tenant) => {
+            const rank = overview.tenants.indexOf(tenant);
+            const color = COST_RANK_COLORS[rank % COST_RANK_COLORS.length];
+            const barWidthPct = Math.max(2, (tenant.estimatedCostUsd / maxCost) * 100);
+            const segments = [
+              { label: isEnglish ? 'Learn' : 'Aprendizaje', value: tenant.learningCostUsd, color: '#6366f1' },
+              { label: 'Deep Dive', value: tenant.deepDiveCostUsd, color: '#ec4899' },
+              { label: isEnglish ? 'Your role' : 'Tu puesto', value: tenant.productionCostUsd, color: '#f59e0b' },
+              { label: 'Recall', value: tenant.recallCostUsd, color: '#10b981' },
+              { label: 'Assessment', value: tenant.assessmentCostUsd, color: '#06b6d4' },
+              { label: 'Practice', value: tenant.practiceCostUsd, color: '#8b5cf6' },
+              { label: isEnglish ? 'Image chat' : 'Chat imagen', value: tenant.imageQaCostUsd, color: '#ef4444' },
+              { label: isEnglish ? 'AI chat' : 'Chat IA', value: tenant.aiAgentChatCostUsd, color: '#14b8a6' },
+              { label: isEnglish ? 'Unassigned' : 'Sin asignar', value: tenant.otherCostUsd, color: '#94a3b8' },
+            ].filter((segment) => segment.value > 0);
+            const segmentTotal = segments.reduce((sum, segment) => sum + segment.value, 0) || 1;
+
+            return (
+              <Link to={`/tenants/${tenant.tenantId}`} key={tenant.tenantId} className="cost-leaderboard-row">
+                <div className="cost-leaderboard-rank" style={{ background: color }}>#{rank + 1}</div>
+                <div className="cost-leaderboard-main">
+                  <div className="cost-leaderboard-name-row">
+                    <strong>{tenant.tenantName}</strong>
+                    <span className={`status-pill${tenant.isActive ? '' : ' inactive'}`}>{tenant.isActive ? (isEnglish ? 'Active' : 'Activo') : (isEnglish ? 'Inactive' : 'Inactivo')}</span>
+                    <span className="cost-leaderboard-orgtype">{tenant.orgType}</span>
+                  </div>
+                  <div className="cost-leaderboard-bar-track">
+                    <div className="cost-leaderboard-bar-fill" style={{ width: `${barWidthPct}%`, background: `linear-gradient(90deg, ${color}, ${color}aa)` }} />
+                  </div>
+                  <div className="cost-leaderboard-segments">
+                    {segments.map((segment) => (
+                      <div key={segment.label} className="cost-leaderboard-segment" style={{ width: `${(segment.value / segmentTotal) * 100}%`, background: segment.color }} title={`${segment.label}: ${formatUsdPrecise(segment.value)}`} />
+                    ))}
+                  </div>
+                  <div className="cost-leaderboard-legend">
+                    {segments.map((segment) => (
+                      <span key={segment.label}><i style={{ background: segment.color }} />{segment.label}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="cost-leaderboard-metrics">
+                  <div><span>{isEnglish ? 'People' : 'Personas'}</span><strong>{tenant.activePeopleCount}</strong></div>
+                  <div><span>{isEnglish ? 'Courses' : 'Cursos'}</span><strong>{tenant.courseCount}</strong></div>
+                  <div><span>{isEnglish ? 'Sessions' : 'Sesiones'}</span><strong>{tenant.sessionsCount}</strong></div>
+                  <div><span>{isEnglish ? 'Tokens' : 'Tokens'}</span><strong>{formatNumber(tenant.totalTokens)}</strong></div>
+                </div>
+                <div className="cost-leaderboard-cost" style={{ color }}>{formatUsd(tenant.estimatedCostUsd)}</div>
+              </Link>
+            );
+          })}
+          {pageCount > 1 ? <div className="cost-overview-pagination">
+            <button type="button" className="btn-ghost" disabled={safePage <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
+              {isEnglish ? 'Previous 10' : 'Anterior 10'}
+            </button>
+            <span>{isEnglish ? `Showing ${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filtered.length)} of ${filtered.length}` : `Mostrando ${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filtered.length)} de ${filtered.length}`}</span>
+            <button type="button" className="btn-ghost" disabled={safePage >= pageCount} onClick={() => setPage((current) => Math.min(pageCount, current + 1))}>
+              {isEnglish ? 'Next 10' : 'Siguiente 10'}
+            </button>
+          </div> : null}
+        </div>
+      )}
+      </>}
+    </div>
+  );
 }
 
 function CourseDetailPage({ isEnglish }: { isEnglish: boolean }) {
@@ -6385,6 +8096,22 @@ const COURSE_STEP_LABELS: Record<string, { en: string; es: string }> = {
   Assessment: { en: 'Assessment', es: 'Evaluación' },
 };
 
+/** All canonical learning steps the billing ledger tracks per tenant (matches the backend's
+ * `canonicalSteps` in StructuredLearningEngramStatsService.AddTenantUsageAuditTotals), used to
+ * render a complete per-step text/voice breakdown — including steps with zero usage. */
+const ALL_STEP_ORDER = ['Hypothesis', 'Teaching', 'DeepDive', 'Production', 'Recall', 'Assessment', 'Practice', 'ImageQa', 'AiAgentChat'];
+const ALL_STEP_LABELS: Record<string, { en: string; es: string }> = {
+  Hypothesis: { en: 'Before you start', es: 'Antes de iniciar' },
+  Teaching: { en: 'Learn', es: 'Aprender' },
+  DeepDive: { en: 'Deep dive', es: 'Profundización' },
+  Production: { en: 'Your role', es: 'Tu puesto' },
+  Recall: { en: 'Recall', es: 'Evocación' },
+  Assessment: { en: 'Assessment', es: 'Evaluación' },
+  Practice: { en: 'Practice', es: 'Práctica' },
+  ImageQa: { en: 'Ask about image', es: 'Preguntar sobre imagen' },
+  AiAgentChat: { en: 'AI Agent chat', es: 'Chat con agente IA' },
+};
+
 /** Course-wide runtime dashboard (2026-10-02) \u2014 sums every engram's own
  * StructuredLearningEngramStatsService stats across the whole course: total/
  * average time, total tokens in/out, and a per-step rollup across all
@@ -6517,6 +8244,7 @@ function EngramDetailPage({ isEnglish }: { isEnglish: boolean }) {
   const navigate = useNavigate();
   const [stats, setStats] = useState<Record<string, unknown> | null>(null);
   const [section, setSection] = useState<Record<string, unknown> | null>(null);
+  const [practiceUsage, setPracticeUsage] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -6527,11 +8255,16 @@ function EngramDetailPage({ isEnglish }: { isEnglish: boolean }) {
         return response.json() as Promise<Record<string, unknown>>;
       }),
       fetch(`/api/studio/structured-learning/${courseId}`).then((response) => response.json() as Promise<Record<string, unknown>>),
+      fetch(`/api/structured-learning/sections/${sectionId}/text-professor-usage`).then((response) => {
+        if (!response.ok) throw new Error('Unable to load Practice cost report.');
+        return response.json() as Promise<Record<string, unknown>>;
+      }),
     ])
-      .then(([engramStats, document]) => {
+      .then(([engramStats, document, practiceCostReport]) => {
         const sections = (document.Sections ?? document.sections ?? []) as Record<string, unknown>[];
         setStats(engramStats);
         setSection(sections.find((item) => String(item.StructuredLearningDocumentSectionId ?? item.structuredLearningDocumentSectionId) === sectionId) ?? null);
+        setPracticeUsage(practiceCostReport);
       })
       .catch((err: Error) => setError(err.message));
   }, [courseId, sectionId]);
@@ -6540,6 +8273,7 @@ function EngramDetailPage({ isEnglish }: { isEnglish: boolean }) {
   const assessment = (stats?.Assessment ?? stats?.assessment ?? {}) as Record<string, unknown>;
   const stepSummaries = (stats?.StepSummaries ?? stats?.stepSummaries ?? []) as Record<string, unknown>[];
   const usageCostBreakdown = (stats?.UsageCostBreakdown ?? stats?.usageCostBreakdown ?? []) as Record<string, unknown>[];
+  const practicePhases = (practiceUsage?.PracticePhases ?? practiceUsage?.practicePhases ?? []) as Record<string, unknown>[];
   const totalInputTokens = Number(stats?.TotalInputTokens ?? stats?.totalInputTokens ?? 0);
   const totalOutputTokens = Number(stats?.TotalOutputTokens ?? stats?.totalOutputTokens ?? 0);
   const unassignedInputTokens = Number(stats?.UnassignedInputTokens ?? stats?.unassignedInputTokens ?? 0);
@@ -6556,6 +8290,15 @@ function EngramDetailPage({ isEnglish }: { isEnglish: boolean }) {
     Production: { en: 'Your Role', es: 'Tu Puesto', voiceText: false },
     Recall: { en: 'Recall', es: 'Evocación', voiceText: false },
     Assessment: { en: 'Assessment', es: 'Evaluación', voiceText: false },
+    Practice: { en: 'Practice', es: 'Práctica', voiceText: true },
+  };
+
+  const phaseLabels: Record<string, { en: string; es: string }> = {
+    CreatePractice: { en: '1. Create Practice', es: '1. Crear Practice' },
+    RealtimeVoice: { en: '2. Realtime voice practice', es: '2. Práctica de voz Realtime' },
+    SubmitEvidence: { en: '3. Submit text/evidence', es: '3. Enviar texto/evidencia' },
+    GlobalFeedback: { en: '4. Global result grading', es: '4. Calificación global del resultado' },
+    ImproveDraft: { en: 'Improve with AI', es: 'Mejorar con IA' },
   };
 
   return <>
@@ -6631,6 +8374,59 @@ function EngramDetailPage({ isEnglish }: { isEnglish: boolean }) {
               </tfoot>
             </table>
           </div>
+        </div>
+      )}
+      {practicePhases.length > 0 && (
+        <div className="engram-step-section">
+          <div className="section-heading-row">
+            <div>
+              <p className="eyebrow">{isEnglish ? 'Practice economics' : 'Economía de Practice'}</p>
+              <h3>{isEnglish ? 'Cost by Practice execution phase' : 'Costo por fase de ejecución de Practice'}</h3>
+            </div>
+            <span className="status-pill">
+              {Number(practiceUsage?.PracticeCaseCount ?? practiceUsage?.practiceCaseCount ?? 0)} {isEnglish ? 'cases' : 'casos'} ·{' '}
+              {Number(practiceUsage?.PracticeAttemptCount ?? practiceUsage?.practiceAttemptCount ?? 0)} {isEnglish ? 'attempts' : 'intentos'}
+            </span>
+          </div>
+          <div className="cost-table-wrap">
+            <table className="cost-table">
+              <thead>
+                <tr>
+                  <th>{isEnglish ? 'Phase' : 'Fase'}</th>
+                  <th>{isEnglish ? 'Events' : 'Eventos'}</th>
+                  <th>{isEnglish ? 'Input tokens' : 'Tokens entrada'}</th>
+                  <th>{isEnglish ? 'Cached tokens' : 'Tokens caché'}</th>
+                  <th>{isEnglish ? 'Output tokens' : 'Tokens salida'}</th>
+                  <th>{isEnglish ? 'Voice duration' : 'Duración voz'}</th>
+                  <th>{isEnglish ? 'Images' : 'Imágenes'}</th>
+                  <th>{isEnglish ? 'Cost' : 'Costo'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {practicePhases.map((row) => {
+                  const phase = String(row.Phase ?? row.phase ?? '');
+                  const label = phaseLabels[phase];
+                  return (
+                    <tr key={phase}>
+                      <td><strong>{label ? label[isEnglish ? 'en' : 'es'] : phase}</strong></td>
+                      <td>{formatNumber(Number(row.Count ?? row.count ?? 0))}</td>
+                      <td>{formatNumber(Number(row.InputTokens ?? row.inputTokens ?? 0))}</td>
+                      <td>{formatNumber(Number(row.CachedInputTokens ?? row.cachedInputTokens ?? 0))}</td>
+                      <td>{formatNumber(Number(row.OutputTokens ?? row.outputTokens ?? 0))}</td>
+                      <td>{formatSeconds(Number(row.VoiceDurationSeconds ?? row.voiceDurationSeconds ?? 0) * 1000)}</td>
+                      <td>{formatNumber(Number(row.ImagesGenerated ?? row.imagesGenerated ?? 0))}</td>
+                      <td><strong>{formatUsdPrecise(Number(row.EstimatedCostUsd ?? row.estimatedCostUsd ?? 0))}</strong></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="data-message" style={{ marginTop: 8 }}>
+            {isEnglish
+              ? 'Submitting evidence is recorded separately with direct cost 0; global grading is billed as a distinct model call.'
+              : 'El envío de evidencia se registra por separado con costo directo 0; la calificación global se factura como una llamada independiente al modelo.'}
+          </p>
         </div>
       )}
       <div className="engram-step-section">

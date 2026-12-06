@@ -292,9 +292,17 @@ public sealed class StructuredLearningAssessmentEngine
             var gradingPrompt = BuildGradingPrompt(context, question, studentAnswer, alreadyAnsweredThisRound);
             var gradedAgentResult = await _agent.GradeAnswerAsync(gradingPrompt, cancellationToken);
             var graded = gradedAgentResult.Result;
+            var gradedJson = JsonSerializer.Serialize(graded);
+            var gradedVisibleTokens = StructuredLearningQaProfessorAgent.CountTextTokens(gradedJson);
             await _usageService.RecordTextUsageAsync(
                 round.PersonId, documentId, round.StructuredLearningDocumentSectionId, engramSessionId,
-                gradedAgentResult.ModelName, gradedAgentResult.InputTokens, gradedAgentResult.OutputTokens, cancellationToken, stepType: "Assessment");
+                gradedAgentResult.ModelName, gradedAgentResult.InputTokens, gradedAgentResult.OutputTokens, cancellationToken,
+                stepType: "Assessment",
+                questionText: gradingPrompt,
+                responseText: gradedJson,
+                responseTextTokens: gradedVisibleTokens,
+                reasoningOutputTokens: Math.Max(0, gradedAgentResult.OutputTokens - gradedVisibleTokens),
+                cachedInputTokens: gradedAgentResult.CachedInputTokens);
             score = Math.Clamp(graded.Score, 0, 100);
             feedback = graded.Feedback;
             observedError = string.IsNullOrWhiteSpace(graded.ObservedError) ? null : graded.ObservedError;
@@ -478,9 +486,17 @@ public sealed class StructuredLearningAssessmentEngine
         var prompt = BuildQuestionGenerationPrompt(context, questionIndex, alreadyAsked, errorsObservedSoFar);
         var agentResult = await _agent.GenerateQuestionAsync(prompt, cancellationToken);
         var response = agentResult.Result;
+        var responseJson = JsonSerializer.Serialize(response);
+        var responseTokens = StructuredLearningQaProfessorAgent.CountTextTokens(responseJson);
         await _usageService.RecordTextUsageAsync(
             personId, documentId, sectionId, engramSessionId,
-            agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken, stepType: "Assessment");
+            agentResult.ModelName, agentResult.InputTokens, agentResult.OutputTokens, cancellationToken,
+            stepType: "Assessment",
+            questionText: prompt,
+            responseText: responseJson,
+            responseTextTokens: responseTokens,
+            reasoningOutputTokens: Math.Max(0, agentResult.OutputTokens - responseTokens),
+            cachedInputTokens: agentResult.CachedInputTokens);
 
         (string Text, List<string>? Options, int? CorrectOptionIndex) question =
             context.QuestionType == StructuredLearningAssessmentQuestionType.MultipleChoice

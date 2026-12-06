@@ -51,8 +51,12 @@ public sealed class StructuredLearningConnectionExtractionService
     /// first, then the fresh extraction is inserted from scratch. Facts are
     /// safe to drop here because the only caller ("Regenerar Grafo" in
     /// KnowledgeGraphSection.tsx) always re-generates Facts immediately
-    /// after calling this. Returns the number of connections created.</summary>
-    public async Task<int> ExtractForSectionAsync(Guid sectionId, CancellationToken cancellationToken)
+    /// after calling this. Returns the number of connections created.
+    /// <paramref name="additionalContext"/> (2026-11-28) — optional extra
+    /// text fed to the extractor ALONGSIDE the section's source text
+    /// (e.g. an attached visual aid's "Explain with AI" text), WITHOUT
+    /// ever writing it into <see cref="StructuredLearningDocumentSection.Text"/>.</summary>
+    public async Task<int> ExtractForSectionAsync(Guid sectionId, CancellationToken cancellationToken, string? additionalContext = null)
     {
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
@@ -106,8 +110,11 @@ public sealed class StructuredLearningConnectionExtractionService
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var languageCode = ResolveLanguage(section.Document?.ConfigSnapshotJson, section.ConfigSnapshotJson, section.Text);
+        var extractionText = string.IsNullOrWhiteSpace(additionalContext)
+            ? section.Text
+            : $"{section.Text}\n\n[AI explanation of an attached visual aid]\n{additionalContext.Trim()}";
         var extractionResult = await _extractionAgent.ExtractAsync(
-            section.SubchapterTitle, section.Text, candidateIdNamePairs, existingRelationshipLabels: [], languageCode, cancellationToken);
+            section.SubchapterTitle, extractionText, candidateIdNamePairs, existingRelationshipLabels: [], languageCode, cancellationToken);
         stopwatch.Stop();
 
         // TEMP DEBUG (2026-08-15)
@@ -233,6 +240,159 @@ public sealed class StructuredLearningConnectionExtractionService
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return created;
+    }
+
+    /// <summary>Incremental companion to <see cref="ExtractForSectionAsync"/>
+    /// (2026-11-28), used ONLY by the "Explain with AI" visual-aid flow —
+    /// never by the from-scratch Engram generation pipeline or the manual
+    /// "Regenerate Graph and Knowledge Facts" button, both of which keep
+    /// calling <see cref="ExtractForSectionAsync"/> exactly as before.
+    /// Unlike that method, this one does NOT delete any existing connections
+    /// or Knowledge Facts for the section, and only persists a newly
+    /// extracted edge when at least one of its two endpoints is in
+    /// <paramref name="onlyTouchingEntityIds"/> — edges between two
+    /// pre-existing entities are discarded even if the model proposes them,
+    /// to avoid the exact "reworded near-duplicate" problem that motivated
+    /// <see cref="ExtractForSectionAsync"/>'s full delete-then-regenerate
+    /// design. Returns the ids of the connections actually created, so a
+    /// caller can scope a follow-up incremental Knowledge Facts pass to just
+    /// those new edges.</summary>
+    public async Task<IReadOnlyList<Guid>> ExtractIncrementalForSectionAsync(
+        Guid sectionId, IReadOnlySet<Guid> onlyTouchingEntityIds, CancellationToken cancellationToken, string? additionalContext = null)
+    {
+        if (onlyTouchingEntityIds.Count == 0)
+        {
+            return [];
+        }
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var section = await dbContext.StructuredLearningDocumentSections
+            .Include(s => s.Document)
+            .FirstOrDefaultAsync(s => s.StructuredLearningDocumentSectionId == sectionId, cancellationToken)
+            ?? throw new InvalidOperationException($"No se encontró la sección '{sectionId}'.");
+
+        var candidateEntities = await dbContext.StructuredLearningEntitySections
+            .Where(l => l.StructuredLearningDocumentSectionId == sectionId)
+            .Select(l => new { l.StructuredLearningEntityId, l.Entity.Name })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (candidateEntities.Count < 2)
+        {
+            return [];
+        }
+
+        var nameToEntityId = candidateEntities
+            .GroupBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().StructuredLearningEntityId, StringComparer.OrdinalIgnoreCase);
+        var distinctNames = candidateEntities.Select(e => e.Name).Distinct().ToList();
+        var idToEntityId = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var candidateIdNamePairs = new List<(string Id, string Name)>();
+        for (var i = 0; i < distinctNames.Count; i++)
+        {
+            var id = $"e{i}";
+            idToEntityId[id] = nameToEntityId[distinctNames[i]];
+            candidateIdNamePairs.Add((id, distinctNames[i]));
+        }
+
+        var languageCode = ResolveLanguage(section.Document?.ConfigSnapshotJson, section.ConfigSnapshotJson, section.Text);
+        var extractionText = string.IsNullOrWhiteSpace(additionalContext)
+            ? section.Text
+            : $"{section.Text}\n\n[AI explanation of an attached visual aid]\n{additionalContext.Trim()}";
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var extractionResult = await _extractionAgent.ExtractAsync(
+            section.SubchapterTitle, extractionText, candidateIdNamePairs, existingRelationshipLabels: [], languageCode, cancellationToken);
+        stopwatch.Stop();
+
+        try
+        {
+            await _usageService.RecordAsync(
+                section.StructuredLearningDocumentId, sectionId, "KnowledgeGraph", "StructuredLearningConnectionExtractionAgent",
+                extractionResult.ModelName, extractionResult.InputTokens, extractionResult.OutputTokens,
+                extractionResult.CachedInputTokens, stopwatch.ElapsedMilliseconds, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Usage logging must never break the actual extraction it measures.
+        }
+
+        var extraction = extractionResult.Response;
+        if (extraction.Connections.Count == 0)
+        {
+            return [];
+        }
+
+        var createdIds = new List<Guid>();
+        var responseKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var connection in extraction.Connections)
+        {
+            if (string.IsNullOrWhiteSpace(connection.RelationshipLabel) ||
+                !idToEntityId.TryGetValue(connection.SourceEntityId, out var sourceEntityId) ||
+                !idToEntityId.TryGetValue(connection.TargetEntityId, out var targetEntityId) ||
+                sourceEntityId == targetEntityId)
+            {
+                continue;
+            }
+
+            // Core incremental-safety rule: discard any edge where BOTH
+            // endpoints are pre-existing entities — those already have
+            // whatever connections the last full regeneration gave them,
+            // and re-deriving them here (from the same old source text)
+            // risks the reworded-duplicate problem the destructive design
+            // exists to prevent. Only edges that actually involve a NEW
+            // entity are novel information worth adding incrementally.
+            if (!onlyTouchingEntityIds.Contains(sourceEntityId) && !onlyTouchingEntityIds.Contains(targetEntityId))
+            {
+                continue;
+            }
+
+            var category = StructuredLearningConnectionExtractionAgent.NormalizeRelationshipCategory(connection.RelationshipCategory);
+            if (!IsCompatibleCategory(category, connection.RelationshipLabel))
+            {
+                category = "RelatedTo";
+            }
+
+            var responseKey = $"{sourceEntityId}|{targetEntityId}|{connection.RelationshipLabel.Trim()}";
+            if (!responseKeys.Add(responseKey))
+            {
+                continue;
+            }
+
+            var alreadyExists = await dbContext.StructuredLearningConnections.AnyAsync(
+                c => c.StructuredLearningDocumentId == section.StructuredLearningDocumentId &&
+                     c.SourceEntityId == sourceEntityId &&
+                     c.TargetEntityId == targetEntityId &&
+                     c.RelationshipLabel == connection.RelationshipLabel,
+                cancellationToken);
+            if (alreadyExists)
+            {
+                continue;
+            }
+
+            var newConnection = new StructuredLearningConnection
+            {
+                StructuredLearningConnectionId = Guid.NewGuid(),
+                StructuredLearningDocumentId = section.StructuredLearningDocumentId,
+                TenantId = section.TenantId,
+                SourceEntityId = sourceEntityId,
+                RelationshipLabel = connection.RelationshipLabel,
+                RelationshipCategory = category,
+                TargetEntityId = targetEntityId,
+                SourceSectionId = sectionId,
+                Evidence = string.IsNullOrWhiteSpace(connection.Evidence) ? null : connection.Evidence,
+                EpistemicStatus = connection.EpistemicStatus is "explicit" or "inferred" or "referenced" or "attributed" or "hypothetical"
+                    ? connection.EpistemicStatus
+                    : "explicit",
+                Confidence = connection.Confidence,
+                CreatedDate = DateTime.UtcNow
+            };
+            dbContext.StructuredLearningConnections.Add(newConnection);
+            createdIds.Add(newConnection.StructuredLearningConnectionId);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return createdIds;
     }
 
     /// <summary>Reads the document's or section's own configured LanguageCode,

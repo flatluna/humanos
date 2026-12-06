@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Heart, Workflow, ShieldCheck, Cpu, Database, ArrowLeft } from 'lucide-react';
+import { Heart, Workflow, Cpu, Database, ArrowLeft } from 'lucide-react';
 import { SectionCard } from '@/components/enterprise-evolution/SectionCard';
 
 export function FoundationsPage() {
@@ -44,18 +44,12 @@ export function FoundationsPage() {
           href="/enterprise-evolution/foundations/business-processes"
         />
         <SectionCard
-          title={t('enterpriseEvolution.foundations.cards.policies.title')}
-          description={t('enterpriseEvolution.foundations.cards.policies.description')}
-          icon={ShieldCheck}
-          bar="from-amber-500 to-orange-400"
-          chip="bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300"
-        />
-        <SectionCard
           title={t('enterpriseEvolution.foundations.cards.technologiesApplications.title')}
           description={t('enterpriseEvolution.foundations.cards.technologiesApplications.description')}
           icon={Cpu}
           bar="from-violet-500 to-indigo-400"
           chip="bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300"
+          href="/enterprise-evolution/foundations/technology-applications"
         />
         <SectionCard
           title={t('enterpriseEvolution.foundations.cards.referenceCatalogs.title')}

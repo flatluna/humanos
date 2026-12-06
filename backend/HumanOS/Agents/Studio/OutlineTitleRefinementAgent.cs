@@ -35,6 +35,8 @@ public sealed class OutlineTitleRefinementRequest
     /// default behavior described in Instructions).</summary>
     public string? CustomInstruction { get; set; }
 
+    public string LanguageCode { get; set; } = "es";
+
     public List<OutlineTitleRefinementChapterInput> Chapters { get; set; } = [];
 }
 
@@ -176,6 +178,9 @@ public sealed class OutlineTitleRefinementAgent
         }
 
         var prompt = $"DocumentType: {request.DocumentType}\n" +
+            $"TargetLanguage: {(request.LanguageCode.Equals("en", StringComparison.OrdinalIgnoreCase) ? "English" : "Spanish")}\n" +
+            "Every refined title must be in TargetLanguage. Never mix languages. " +
+            "This does not apply to original document Content because this endpoint only receives titles.\n" +
             (string.IsNullOrWhiteSpace(request.CustomInstruction) ? string.Empty : $"CustomInstruction: {request.CustomInstruction}\n") +
             "\n" +
             System.Text.Json.JsonSerializer.Serialize(request.Chapters);

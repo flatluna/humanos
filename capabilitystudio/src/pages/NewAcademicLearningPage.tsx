@@ -182,7 +182,7 @@ function isPreReaderGrade(code: string, ageRange: string): boolean {
 
 export const TEACHER_COURSE_STEPS = [
   { step: 1, name: 'Intención del Curso', desc: 'Captura tema, edad (5-6 años), materia, micro-skills, horas y objetivos.' },
-  { step: 2, name: 'Investigación Web (Perplexity)', desc: 'Búsqueda web en tiempo real con Perplexity AI de evidencias y pedagogía.' },
+  { step: 2, name: 'Investigación Web (Web IQ)', desc: 'Búsqueda web en tiempo real con Web IQ de evidencias y pedagogía.' },
   { step: 3, name: 'Evaluación de Fuentes', desc: 'Clasifica y valida fuentes web oficiales para la edad de los alumnos.' },
   { step: 4, name: 'Extracción de Contenido', desc: 'Extrae conceptos, reglas y ejercicios (fusionando el PDF si se adjunta).' },
   { step: 5, name: 'Secuencia Pedagógica', desc: 'Organiza la progresión didáctica de lo simple a lo complejo.' },
@@ -1522,7 +1522,7 @@ export default function NewAcademicLearningPage() {
               <div className="border-t border-white/10 pt-5">
                 <h3 className="text-sm font-bold text-white mb-1 flex items-center gap-2">
                   <span>###</span>
-                  <span>{isSpanish ? 'Búsqueda Web en Vivo (Perplexity AI)' : 'Live Web Search (Perplexity AI)'}</span>
+                  <span>{isSpanish ? 'Búsqueda Web en Vivo (Web IQ)' : 'Live Web Search (Web IQ)'}</span>
                 </h3>
                 <p className="text-xs text-slate-400 mb-3">
                   {isSpanish
@@ -1534,13 +1534,13 @@ export default function NewAcademicLearningPage() {
                   <div className="flex items-center gap-2">
                     <Globe className="h-4 w-4 text-emerald-400" />
                     <span className="text-xs font-bold text-emerald-300 uppercase tracking-wide">
-                      {isSpanish ? 'Búsqueda Web en Vivo — Perplexity AI' : 'Live Web Search — Perplexity AI'}
+                      {isSpanish ? 'Búsqueda Web en Vivo — Web IQ' : 'Live Web Search — Web IQ'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     {isSpanish
-                      ? 'Al activarlo, el agente realiza una búsqueda en vivo en Perplexity para cada lección / engrama, integra hallazgos verificados y guarda las fuentes en los metadatos del engrama.'
-                      : 'When enabled, the agent executes live Perplexity search per engram, incorporating verified findings into engram metadata.'}
+                      ? 'Al activarlo, el agente realiza una búsqueda en vivo con Web IQ para cada lección / engrama, integra hallazgos verificados y guarda las fuentes en los metadatos del engrama.'
+                      : 'When enabled, the agent executes a live Web IQ search per engram, incorporating verified findings into engram metadata.'}
                   </p>
 
                   <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
@@ -1552,8 +1552,8 @@ export default function NewAcademicLearningPage() {
                     />
                     <span className="text-xs font-bold text-emerald-200">
                       {isSpanish
-                        ? 'Búsqueda con Perplexity para cada Engrama (Buscar en la web y guardar fuentes en metadatos)'
-                        : 'Perplexity Search per Engram (Search web and save sources in metadata)'}
+                        ? 'Búsqueda con Web IQ para cada Engrama (Buscar en la web y guardar fuentes en metadatos)'
+                        : 'Web IQ Search per Engram (Search web and save sources in metadata)'}
                     </span>
                   </label>
                 </div>
@@ -2476,7 +2476,7 @@ export default function NewAcademicLearningPage() {
 
                   <div className="inline-flex items-center gap-2 rounded-2xl bg-sky-500/20 border border-sky-500/40 px-3.5 py-1.5 text-xs font-bold text-sky-300">
                     <Globe className="h-4 w-4 text-sky-400" />
-                    <span>{isSpanish ? 'Perplexity AI Verificado' : 'Perplexity AI Verified'}</span>
+                    <span>{isSpanish ? 'Web IQ Verificado' : 'Web IQ Verified'}</span>
                   </div>
 
                   {/* Toggle Preview / Markdown */}
@@ -2901,6 +2901,34 @@ export default function NewAcademicLearningPage() {
                 </div>
               </div>
 
+              {outlinePreview.CoverageReport && (
+                <div
+                  className={`rounded-2xl border p-4 ${
+                    outlinePreview.CoverageReport.IsComplete
+                      ? 'border-emerald-500/40 bg-emerald-950/30'
+                      : 'border-amber-500/40 bg-amber-950/30'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">{outlinePreview.CoverageReport.IsComplete ? '✅' : '⚠️'}</span>
+                    <div className={`text-sm font-bold ${outlinePreview.CoverageReport.IsComplete ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      {outlinePreview.CoverageReport.IsComplete
+                        ? isSpanish
+                          ? 'Guardrail de fidelidad: contenido completo y verificado'
+                          : 'Fidelity guardrail: content complete and verified'
+                        : isSpanish
+                        ? `Guardrail de fidelidad: ${outlinePreview.CoverageReport.UnverifiedEngrams} sección(es) necesitan revisión manual`
+                        : `Fidelity guardrail: ${outlinePreview.CoverageReport.UnverifiedEngrams} section(s) need manual review`}
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-300 mt-2">
+                    {isSpanish
+                      ? `${outlinePreview.CoverageReport.TotalEngrams} secciones en total — ${outlinePreview.CoverageReport.VerbatimEngrams} copiadas tal cual, ${outlinePreview.CoverageReport.CorrectedEngrams} corregidas automáticamente, ${outlinePreview.CoverageReport.UnverifiedEngrams} sin verificar. Cobertura del texto fuente: ${(outlinePreview.CoverageReport.CoverageRatio * 100).toFixed(0)}%.`
+                      : `${outlinePreview.CoverageReport.TotalEngrams} total sections — ${outlinePreview.CoverageReport.VerbatimEngrams} verbatim, ${outlinePreview.CoverageReport.CorrectedEngrams} auto-corrected, ${outlinePreview.CoverageReport.UnverifiedEngrams} unverified. Source text coverage: ${(outlinePreview.CoverageReport.CoverageRatio * 100).toFixed(0)}%.`}
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <div className="text-xs text-slate-400">
                   {isSpanish
@@ -3033,7 +3061,7 @@ export default function NewAcademicLearningPage() {
             </div>
             <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4">
               <div className="text-[10px] font-bold text-slate-400 uppercase">
-                {isSpanish ? 'Búsqueda Web Perplexity' : 'Perplexity Web Search'}
+                {isSpanish ? 'Búsqueda Web IQ' : 'Web IQ Web Search'}
               </div>
               <div className="text-sm font-bold text-white mt-1">
                 {usePerplexitySearch ? (isSpanish ? 'Habilitado' : 'Enabled') : isSpanish ? 'Deshabilitado' : 'Disabled'}

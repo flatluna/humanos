@@ -124,8 +124,21 @@ var host = new HostBuilder()
         services.AddScoped<HumanOS.Services.EnterpriseEvolution.TransformationInitiativeService>();
         services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeNarrativeVersionService>();
         services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeScopeService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeItemService>();
         services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeImpactService>();
         services.AddScoped<HumanOS.Services.EnterpriseEvolution.TargetBehaviorService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.RoleCardService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.RoleCommunicationService>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.RoleMotivationContextAgent>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.RoleMotivationService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.CapabilityBuildingService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeCultureContextService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ProjectPlanningService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.OutcomeMetricService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.AdoptionPlanService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.MetricEvidencePlanService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.ChangeDecisionReviewService>();
+        services.AddScoped<HumanOS.Services.EnterpriseEvolution.EnterpriseEvolutionJourneyPdfService>();
         services.AddScoped<JobRoleService>();
         services.AddScoped<SkillService>();
         services.AddScoped<HumanOS.Services.Family.FamilyCapabilityService>();
@@ -244,7 +257,7 @@ var host = new HostBuilder()
         services.AddSingleton<HumanOS.Agents.GrowWithUsPlanAgent>();
 
         // "Recomienda contenido relevante" agent (2026-09-29): recommends content based on
-        // tastes/interests/performance/learning trends, grounded in PerplexitySearchService.
+        // tastes/interests/performance/learning trends, grounded in WebGroundingSearchService.
         services.AddSingleton<HumanOS.Agents.ContentRecommendationAgent>();
 
         // Employee SMART Objective Recommendation Agent (Microsoft Agent Framework) —
@@ -258,7 +271,21 @@ var host = new HostBuilder()
         // ProcessRoleImpactAgent for Step 3).
         services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.NarrativeArchitectAgent>();
         services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.ProcessRoleImpactAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.ChangeDiscoveryAgent>();
         services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.ScopeImpactAnalysisAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.RoleBehaviorAnalysisAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.SuccessMetricsAnalysisAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.MeasurementEvidencePlanAnalysisAgent>();
+        // Generic AI before/after comparison for any Project Action Item step
+        // (e.g. original vs. updated process document) — Gap Analysis feature.
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.GapAnalysisAgent>();
+        // Culture Agent (Step 2: Culture) — suggests at most 3 existing, Approved
+        // Culture Library principles relevant to the current initiative's Change
+        // Narrative. Never invents, auto-creates, or auto-approves principles.
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.CultureAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.ProjectPlanningAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.RoleCardDraftAgent>();
+        services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.CapabilityMapperAgent>();
         services.AddSingleton<HumanOS.Agents.EnterpriseEvolution.TransformationOrchestratorAgent>();
 
         // Employee professional profile consolidation service for AI scoring
@@ -311,6 +338,9 @@ var host = new HostBuilder()
         services.AddSingleton<HumanOS.Agents.Studio.OutlineTitleRefinementAgent>();
         services.AddSingleton<HumanOS.Agents.Studio.EngramRelevanceRerankerAgent>();
         services.AddSingleton<HumanOS.Agents.Studio.SectionContentExpansionAgent>();
+        // "Course Structure Optimizer" (2026-12-01) — see
+        // StructuredLearningCourseOptimizerAgent's own doc comment.
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningCourseOptimizerAgent>();
         services.AddSingleton<ArquitectoAgent>();
         services.AddSingleton<GraphArchitectAgent>();
         // Studio "professor" tool (2026-07-24): designs ONE new node to be
@@ -321,6 +351,7 @@ var host = new HostBuilder()
         services.AddSingleton<HumanOS.Agents.Studio.GraphNodeAdditionAgent>();
         services.AddSingleton<HumanOS.Agents.Studio.DocumentContextAgent>();
         services.AddSingleton<GraphIllustrationImageService>();
+        services.AddSingleton<HumanOS.Agents.Studio.EngramImprovementAgent>();
         // Deterministic (non-AI) coordinate-plane diagram renderer
         // (2026-07-25) — used instead of GraphIllustrationImageService
         // whenever an illustration prompt is a precise math/geometry graph
@@ -367,6 +398,11 @@ var host = new HostBuilder()
         // (keeps in-memory runs alive across HTTP calls) — see
         // /memories/repo/humanstudio-multiagent-vision.md.
         services.AddSingleton<HumanOS.Agents.Studio.IdeaToDocumentAgent>();
+        // "Ficha Técnica Académica" generator (2026-12-01) — institutional
+        // Tecnológico de Monterrey-style document for an already-built
+        // Structured Learning course; see GenerateStructuredLearningFichaTecnicaFunction.
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningFichaTecnicaAgent>();
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningFichaTecnicaFieldSuggestionAgent>();
         services.AddSingleton<HumanOS.Agents.Family.FamilyCurriculumAgent>();
         services.AddSingleton<HumanOS.Agents.Family.ProfesorExpertAgent>();
         services.AddSingleton<HumanOS.Agents.Family.SubjectCapabilityRecommenderAgent>();
@@ -522,8 +558,19 @@ var host = new HostBuilder()
         // Step 3 (2026-08-10) — designs the 6-step pedagogical sequence for
         // ONE section at a time, grounded ONLY in that section's own text.
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningSectionDesignerAgent>();
+
+        // (2026-11-25) Post-generation fidelity/coverage auditor — compares
+        // the approved source text against the full generated Engram and
+        // flags omissions/contradictions the structural evaluator can't see.
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningFidelityAuditorAgent>();
         services.AddSingleton<StructuredLearningPedagogyService>();
         services.AddSingleton<StructuredLearningPedagogyOrchestrator>();
+
+        // (2026-12-03) Deploy-step "Studio course impact" follow-up: classifies every current
+        // Engram of a process-sourced course against an already-generated Gap Analysis' detected
+        // changes (Unchanged/Modified/Removed) and proposes brand-new Engrams for Added content
+        // with no existing match — a preview only, never applied automatically.
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningEngramGapRestructureAgent>();
         services.AddSingleton<HumanOS.Services.ProcessDocuments.ProcessEngramGenerationService>();
 
         // Google Veo video generation for physical/gestural Learn content
@@ -585,7 +632,8 @@ var host = new HostBuilder()
         // BlueprintReviewService/BlueprintStepEditorAgent/ExampleCardEditorAgent.
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningStepEditorAgent>();
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningExampleCardEditorAgent>();
-        services.AddSingleton<HumanOS.Services.PerplexitySearchService>();
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningApplyYourKnowledgeAgent>();
+        services.AddSingleton<HumanOS.Services.WebGroundingSearchService>();
         services.AddScoped<StructuredLearningReviewService>();
 
         // Professor Lecture Agent (2026-09-06) — generates a personalized, spoken-word
@@ -600,10 +648,15 @@ var host = new HostBuilder()
         // Teaching step's narration (text + re-synthesized audio).
         services.AddSingleton<HumanOS.Agents.Studio.AttachedImageExplanationAgent>();
         // Image Explanation Enrichment Agent (2026-11-12) — second, text-only pass that
-        // weaves live web research findings (via PerplexitySearchService) into the attached
+        // weaves live web research findings (via WebGroundingSearchService) into the attached
         // image's explanation, so it enriches rather than just restates what's visible.
         services.AddSingleton<HumanOS.Agents.Studio.ImageExplanationEnrichmentAgent>();
         services.AddScoped<StructuredLearningProfessorLectureService>();
+        // Entity Definition Agent (2026-11-28) — backs the student-facing "¿Qué estás
+        // aprendiendo?" Learn/Real glossary: writes one standalone, general-purpose
+        // definition per Knowledge Graph entity, cached on the entity's own tenant-wide
+        // Description field (see GetOrGenerateStructuredLearningEntityDefinitionFunction).
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningEntityDefinitionAgent>();
 
         // Video Frame Narration Agent (2026-11-05) — EXCLUSIVE to video-sourced Structured
         // Learning Engrams (see VideoStructuredLearningPedagogyOrchestrator). Explicitly aligns
@@ -632,6 +685,14 @@ var host = new HostBuilder()
         // lets the employee's CQI Workspace profile subtly influence tone/reflection/growth text.
         services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningWorkplaceMentorAgent>();
         services.AddScoped<HumanOS.Services.StructuredLearningWorkplaceApplicationService>();
+
+        // "Start My Workplace Application" — practice with AI feedback (2026-11-23). Reuses the
+        // already-generated Workplace Scenario above; never regenerates it. See
+        // HumanOS.Services.StructuredLearningWorkplacePracticeService remarks.
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningWorkplacePracticeDesignerAgent>();
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningWorkplacePracticeFeedbackAgent>();
+        services.AddSingleton<HumanOS.Agents.Studio.StructuredLearningWorkplacePracticeImproveAgent>();
+        services.AddScoped<HumanOS.Services.StructuredLearningWorkplacePracticeService>();
 
         // Traditional course edit tools (2026-08-12) — same review pattern as
         // the structured-learning tools: AI rewrite and direct manual save for
@@ -773,6 +834,15 @@ else if (args.Contains("--seed-catalog") || args.Contains("--seed-badges"))
             await HumanOS.Data.CatalogSeeder.SeedGoalsAndMotivationsAsync(dbContext);
         }
         await HumanOS.Data.CatalogSeeder.SeedBadgesAsync(dbContext);
+    }
+}
+else if (args.Contains("--seed-technology-catalog"))
+{
+    using (var scope = host.Services.CreateScope())
+    {
+        var dbContextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<HumanOsDbContext>>();
+        await using var dbContext = await dbContextFactory.CreateDbContextAsync();
+        await HumanOS.Data.TechnologyCatalogSeeder.SeedAsync(dbContext);
     }
 }
 else

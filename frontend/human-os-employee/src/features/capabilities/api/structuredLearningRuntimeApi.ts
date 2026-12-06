@@ -1,4 +1,4 @@
-import { apiGet, apiPost, API_BASE_URL } from './httpClient';
+import { apiGet, apiPost, apiDelete, API_BASE_URL } from './httpClient';
 import { getIdentityHeaders } from '@/auth';
 import type { GamificationRewardBundleDto } from '../../gamification/types';
 
@@ -42,6 +42,7 @@ export interface StructuredLearningStepDetail {
   StepDataJson: string | null;
   TimelineJson?: string | null;
   VideoWizardStateJson?: string | null;
+  WebSearchCitations?: string[] | null;
 }
 
 export interface StructuredLearningSectionVideo {
@@ -111,6 +112,62 @@ export interface StructuredLearningDocumentSummary {
   targetSkill?: string | null;
   /** "es"/"en" — see StructuredLearningLanguageHeuristic (server-side). */
   language?: string;
+  /** True when this course was generated from a video (Engrams/Video pipeline)
+   * rather than a PDF/process document (see GetStudentStructuredLearningDocumentsFunction). */
+  isVideoSourced?: boolean;
+}
+
+export interface StructuredLearningCourseUsageSummary {
+  StructuredLearningDocumentId: string;
+  EngramsCount: number;
+  ChaptersCount: number;
+  FactsCount: number;
+  EngramUsage: Array<{
+    StructuredLearningDocumentSectionId: string;
+    ChapterTitle: string;
+    SubchapterTitle: string;
+    SortOrder: number;
+    SessionsCount: number;
+    TextCalls: number;
+    VoiceSessions: number;
+    TextToSpeechCalls: number;
+    TextInputTokens: number;
+    CachedTextInputTokens: number;
+    TextOutputTokens: number;
+    AudioInputTokens: number;
+    CachedAudioInputTokens: number;
+    AudioOutputTokens: number;
+    VoiceContextTextInputTokens: number;
+    VoiceContextTextOutputTokens: number;
+    AudioCharacters: number;
+    VoiceDurationSeconds: number;
+    EstimatedCostUsd: number;
+  }>;
+  UsageTotals: {
+    SessionsCount: number;
+    TextCalls: number;
+    VoiceSessions: number;
+    TextToSpeechCalls: number;
+    TextInputTokens: number;
+    CachedTextInputTokens: number;
+    TextOutputTokens: number;
+    AudioInputTokens: number;
+    CachedAudioInputTokens: number;
+    AudioOutputTokens: number;
+    VoiceContextTextInputTokens: number;
+    VoiceContextTextOutputTokens: number;
+    AudioCharacters: number;
+    VoiceDurationSeconds: number;
+    EstimatedCostUsd: number;
+  };
+}
+
+export function getStructuredLearningCourseUsageSummary(
+  documentId: string
+): Promise<StructuredLearningCourseUsageSummary> {
+  return rGet<StructuredLearningCourseUsageSummary>(
+    `/studio/structured-learning/${documentId}/summary`
+  );
 }
 
 export function getStructuredLearningDocuments(): Promise<StructuredLearningDocumentSummary[]> {
@@ -167,6 +224,95 @@ export function getStructuredLearningSectionSummary(
 
 export function getStructuredLearningDocument(documentId: string): Promise<StructuredLearningDocumentDetail> {
   return rGet<StructuredLearningDocumentDetail>(`/studio/structured-learning/${documentId}`);
+}
+
+export interface StructuredLearningTextProfessorUsage {
+  StructuredLearningDocumentSectionId: string;
+  SessionCount: number;
+  TurnCount: number;
+  TeachingTurnCount: number;
+  DeepDiveTurnCount: number;
+  ModelsUsed: string[];
+  InputTokens: number;
+  CachedInputTokens: number;
+  BillableInputTokens: number;
+  OutputTokens: number;
+  VisibleOutputTokens: number;
+  InternalOutputTokens: number;
+  InputCostUsd: number;
+  CachedInputCostUsd: number;
+  OutputCostUsd: number;
+  TotalCostUsd: number;
+  VoiceSessionCount: number;
+  TeachingVoiceSessionCount: number;
+  DeepDiveVoiceSessionCount: number;
+  VoiceSessionsWithDetailedTokens: number;
+  VoiceDurationSeconds: number;
+  VoiceModel: string;
+  TranscriptionModel: string;
+  AudioInputTokens: number;
+  CachedAudioInputTokens: number;
+  AudioOutputTokens: number;
+  TextInputTokens: number;
+  CachedTextInputTokens: number;
+  TextOutputTokens: number;
+  RealtimeModelCostUsd: number;
+  WhisperCostUsd: number;
+  TotalVoiceCostUsd: number;
+  PracticeCaseCount: number;
+  PracticeAttemptCount: number;
+  PracticeImageCount: number;
+  GrandTotalCostUsd: number;
+  PracticePhases: Array<{
+    Phase: string;
+    Count: number;
+    InputTokens: number;
+    CachedInputTokens: number;
+    OutputTokens: number;
+    VoiceDurationSeconds: number;
+    ImagesGenerated: number;
+    EstimatedCostUsd: number;
+  }>;
+  ModuleUsage: Array<{
+    StepType: string;
+    TextCalls: number;
+    VoiceSessions: number;
+    TextToSpeechCalls: number;
+    ImagesGenerated: number;
+    PracticeCases: number;
+    PracticeAttempts: number;
+    InputTokens: number;
+    CachedInputTokens: number;
+    OutputTokens: number;
+    VisibleOutputTokens: number;
+    InternalOutputTokens: number;
+    AudioCharacters: number;
+    DurationSeconds: number;
+    EstimatedCostUsd: number;
+    EstimatedCostUsd: number;
+    Calls: Array<{
+      CreatedDate: string;
+      SessionId?: string | null;
+      Channel: string;
+      ModelName: string;
+      InputTokens: number;
+      CachedInputTokens: number;
+      OutputTokens: number;
+      VisibleOutputTokens: number;
+      InternalOutputTokens: number;
+      DurationSeconds: number;
+      QuestionText?: string | null;
+      ResponseText?: string | null;
+    }>;
+  }>;
+}
+
+export function getStructuredLearningTextProfessorUsage(
+  sectionId: string
+): Promise<StructuredLearningTextProfessorUsage> {
+  return rGet<StructuredLearningTextProfessorUsage>(
+    `/structured-learning/sections/${sectionId}/text-professor-usage`
+  );
 }
 
 // ==================== "Ask about this image" per-illustration Q&A ====================
@@ -384,6 +530,30 @@ export function getStructuredLearningDocumentEntities(documentId: string): Promi
   return rGet<StructuredLearningDocumentEntity[]>(`/studio/structured-learning/${documentId}/entities`);
 }
 
+// ==================== Entity glossary ("¿Qué estás aprendiendo?", 2026-11-28) ====================
+// On-demand term definitions for the Learn/Real experience — reuses the same entities already
+// loaded via getStructuredLearningDocumentEntities. The backend returns the entity's cached
+// Description immediately if present; otherwise it generates one, persists it (tenant-wide,
+// reused by every Engram afterward), and returns it.
+
+export interface GetOrGenerateStructuredLearningEntityDefinitionResponse {
+  EntityId: string;
+  Definition: string;
+  WasGenerated: boolean;
+  Citations: string[];
+}
+
+export function getOrGenerateStructuredLearningEntityDefinition(
+  entityId: string,
+  sectionId: string,
+  useWebSearch: boolean
+): Promise<GetOrGenerateStructuredLearningEntityDefinitionResponse> {
+  return rPost<GetOrGenerateStructuredLearningEntityDefinitionResponse>(
+    `/studio/structured-learning/entities/${entityId}/definition`,
+    { sectionId, useWebSearch }
+  );
+}
+
 export type StructuredLearningConnectionCategory = 'Sequence' | 'Requires' | 'PartOf' | 'IsRoleOf' | 'Generic';
 
 export interface StructuredLearningConnection {
@@ -491,6 +661,9 @@ export interface WorkplaceApplicationDto {
   UserInstructions: string;
   WorkedExamples: WorkplaceWorkedExample[];
   KnowledgeConnections?: string[];
+  /** One sentence connecting the application to a real Active SMART Objective — empty
+   *  when the student has no SMART objective on file (never invented, see backend agent). */
+  SmartObjectiveConnection?: string;
 }
 
 export function generateStructuredLearningWorkplaceApplication(
@@ -535,6 +708,37 @@ export async function getStructuredLearningWorkplaceApplication(
   return toPascalCaseDeep(JSON.parse(text)) as WorkplaceApplicationDto;
 }
 
+/** Summary row of a past "In your role" case — every case ever generated is kept (never
+ * overwritten), so students can review old cases without losing them (2026-11-24). */
+export interface WorkplaceApplicationHistorySummary {
+  HistoryId: string;
+  AttemptNumber: number;
+  ScenarioTitle: string;
+  UserInstructions: string;
+  CreatedDate: string;
+}
+
+export function listStructuredLearningWorkplaceApplicationHistory(
+  sectionId: string,
+  personId: string
+): Promise<WorkplaceApplicationHistorySummary[]> {
+  const query = new URLSearchParams({ personId });
+  return rGet<WorkplaceApplicationHistorySummary[]>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/history?${query.toString()}`
+  );
+}
+
+export function getStructuredLearningWorkplaceApplicationHistoryItem(
+  sectionId: string,
+  personId: string,
+  historyId: string
+): Promise<WorkplaceApplicationDto> {
+  const query = new URLSearchParams({ personId });
+  return rGet<WorkplaceApplicationDto>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/history/${historyId}?${query.toString()}`
+  );
+}
+
 export interface WorkplaceMentorChatResponse {
   Reply: string;
   SessionId: string;
@@ -545,7 +749,8 @@ export function postStructuredLearningWorkplaceChat(
   message: string,
   sessionId?: string,
   personId?: string,
-  languageCode?: string
+  languageCode?: string,
+  engramSessionId?: string
 ): Promise<WorkplaceMentorChatResponse> {
   return rPost<WorkplaceMentorChatResponse>(
     `/studio/structured-learning/sections/${sectionId}/workplace-application/chat`,
@@ -554,6 +759,250 @@ export function postStructuredLearningWorkplaceChat(
       message,
       sessionId: sessionId || null,
       languageCode: languageCode || null,
+      engramSessionId: engramSessionId || null,
     }
+  );
+}
+
+// ==================== Workplace Application Practice ("Practice My Workplace Application") ====================
+// Practice with AI feedback — NOT a formal assessment, NOT mastery. Builds on the already-generated
+// Workplace Scenario above; this feature does not generate a new scenario of its own.
+
+export type WorkplacePracticeCriterionStatus =
+  | 'Demonstrated'
+  | 'PartiallyDemonstrated'
+  | 'NotDemonstrated'
+  | 'InsufficientEvidence';
+
+/** How this practice case was generated (2026-11-24): WorkplaceArtifact uses the learner's "In Your Role"
+ *  scenario; CommunicationScenario is an AI-invented situation for foundational/conceptual Engrams with no
+ *  natural workplace artifact; UserDefined comes from the learner's own "Create your own scenario" input. */
+export type WorkplacePracticeMode = 'WorkplaceArtifact' | 'CommunicationScenario' | 'UserDefined';
+
+export interface WorkplacePracticeCriterion {
+  CriterionId: string;
+  Name: string;
+  Description: string;
+  WhatToLookFor: string;
+  IsCritical: boolean;
+  SourceReference: string;
+}
+
+export interface WorkplacePracticeDto {
+  PracticeId: string;
+  SectionId: string;
+  PersonId: string;
+  PracticeTitle: string;
+  Instructions: string;
+  ExpectedArtifact: string;
+  EvidenceModality: string;
+  Criteria: WorkplacePracticeCriterion[];
+  Constraints: string[];
+  CompletionGuidance: string;
+  CriteriaVersion: number;
+  PracticeMode: WorkplacePracticeMode;
+  VisualAidCaption: string;
+  VisualAidImageUrl: string;
+  CreatedDate: string;
+}
+
+/** Summary row of a past practice case — every case ever generated is kept (never overwritten),
+ *  so students can review old cases without losing them (2026-11-24). */
+export interface WorkplacePracticeHistorySummary {
+  PracticeId: string;
+  PracticeTitle: string;
+  CreatedDate: string;
+  AttemptCount: number;
+  PracticeMode: WorkplacePracticeMode;
+}
+
+export interface WorkplacePracticeCriterionResult {
+  CriterionId: string;
+  Status: WorkplacePracticeCriterionStatus;
+  /** 1-10 learning-feedback score for this criterion (2026-11-24). */
+  Score: number;
+  Observation: string;
+  EvidenceExcerpt: string;
+  ImprovementFeedback: string;
+  Confidence: string;
+}
+
+export interface WorkplacePracticeAttemptDto {
+  AttemptId: string;
+  PracticeId: string;
+  AttemptNumber: number;
+  SubmittedEvidenceText: string;
+  CriteriaResults: WorkplacePracticeCriterionResult[];
+  OverallFeedback: string;
+  Strengths: string[];
+  ImprovementAreas: string[];
+  SuggestedNextAttempt: string;
+  RequiresHumanReview: boolean;
+  HumanReviewReason?: string | null;
+  SubmittedAt: string;
+}
+
+/** Thrown when the Workplace Scenario ("In Your Role") was never generated for this section/person —
+ *  the practice cannot be built without it as grounding. */
+export class WorkplacePracticeScenarioRequiredError extends Error {
+  constructor() {
+    super('WorkplaceScenarioNotGenerated');
+    this.name = 'WorkplacePracticeScenarioRequiredError';
+  }
+}
+
+/** Idempotent: returns the existing practice for this section/person if one was already generated,
+ *  otherwise generates a new one from the existing Workplace Scenario. */
+export async function getOrCreateStructuredLearningWorkplacePractice(
+  sectionId: string,
+  personId: string,
+  evidenceModality?: 'Text' | 'Code' | 'Voice' | 'Audio' | 'Video',
+  forceNewCase?: boolean,
+  userScenarioContext?: string
+): Promise<WorkplacePracticeDto> {
+  const query = new URLSearchParams({ personId });
+  if (evidenceModality) query.set('evidenceModality', evidenceModality);
+  if (forceNewCase) query.set('forceNewCase', 'true');
+  if (userScenarioContext) query.set('userScenarioContext', userScenarioContext);
+  const response = await fetch(
+    `${API_BASE_URL}/studio/structured-learning/sections/${sectionId}/workplace-application/practice?${query.toString()}`,
+    { headers: { Accept: 'application/json', ...getIdentityHeaders() } }
+  );
+
+  if (!response.ok) {
+    let errorBody: { error?: string; message?: string } | null = null;
+    try { errorBody = await response.json(); } catch { /* not JSON */ }
+    if (response.status === 404 && errorBody?.error === 'WorkplaceScenarioNotGenerated') {
+      throw new WorkplacePracticeScenarioRequiredError();
+    }
+    throw new Error(errorBody?.message ?? `Request failed with status ${response.status}`);
+  }
+
+  return toPascalCaseDeep(await response.json()) as WorkplacePracticeDto;
+}
+
+export function submitStructuredLearningWorkplacePracticeAttempt(
+  practiceId: string,
+  personId: string,
+  evidenceText: string
+): Promise<WorkplacePracticeAttemptDto> {
+  return rPost<WorkplacePracticeAttemptDto>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/attempts`,
+    { personId, evidenceText }
+  );
+}
+
+export interface WorkplacePracticeVoiceSessionDto {
+  ClientSecret: string;
+  RealtimeCallsUrl: string;
+  Model: string;
+  Voice: string;
+  ExpiresAtUnixSeconds: number;
+  /** Full system instructions minted for this call — re-sent via `session.update` after each
+   *  learner turn to keep the model from drifting out of its counterpart role (2026-11-24). */
+  Instructions?: string;
+}
+
+/** Mints an ephemeral Azure OpenAI Realtime session scoped to this Practice (Voice/Audio modality
+ *  only). The client negotiates WebRTC directly against RealtimeCallsUrl using ClientSecret. */
+export function requestStructuredLearningWorkplacePracticeVoiceSession(
+  practiceId: string,
+  personId: string
+): Promise<WorkplacePracticeVoiceSessionDto> {
+  return rPost<WorkplacePracticeVoiceSessionDto>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/voice-session`,
+    { personId }
+  );
+}
+
+export function negotiateStructuredLearningWorkplacePracticeVoiceSdp(
+  practiceId: string,
+  personId: string,
+  clientSecret: string,
+  sdp: string
+): Promise<{ Sdp: string; CallId?: string | null }> {
+  return rPost<{ Sdp: string; CallId?: string | null }>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/voice-session/sdp`,
+    { personId, clientSecret, sdp }
+  );
+}
+
+export function reportStructuredLearningWorkplacePracticeVoiceUsage(
+  practiceId: string,
+  personId: string,
+  durationSeconds: number,
+  voiceCallId?: string
+): Promise<unknown> {
+  return rPost(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/voice-usage`,
+    { personId, durationSeconds, voiceCallId }
+  );
+}
+
+export function listStructuredLearningWorkplacePracticeAttempts(
+  practiceId: string,
+  personId: string
+): Promise<WorkplacePracticeAttemptDto[]> {
+  return rGet<WorkplacePracticeAttemptDto[]>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/attempts?personId=${personId}`
+  );
+}
+
+export interface WorkplacePracticeImprovedDraftDto {
+  ImprovedDraftText: string;
+  ChangesMade: string[];
+}
+
+/** "Improve with AI" (2026-11-24) — rewrites the person's LAST attempt into a stronger, editable
+ *  draft using that attempt's own feedback. Never auto-submitted. */
+export function improveStructuredLearningWorkplacePracticeAttempt(
+  practiceId: string,
+  personId: string
+): Promise<WorkplacePracticeImprovedDraftDto> {
+  return rPost<WorkplacePracticeImprovedDraftDto>(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/improve`,
+    { personId }
+  );
+}
+
+export function listStructuredLearningWorkplacePracticeHistory(
+  sectionId: string,
+  personId: string
+): Promise<WorkplacePracticeHistorySummary[]> {
+  return rGet<WorkplacePracticeHistorySummary[]>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/practice/history?personId=${personId}`
+  );
+}
+
+export function getStructuredLearningWorkplacePracticeHistoryItem(
+  sectionId: string,
+  personId: string,
+  practiceId: string
+): Promise<WorkplacePracticeDto> {
+  return rGet<WorkplacePracticeDto>(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/practice/history/${practiceId}?personId=${personId}`
+  );
+}
+
+/** Deletes one past practice case and all of its attempts (2026-11-25). */
+export function deleteStructuredLearningWorkplacePracticeHistoryItem(
+  sectionId: string,
+  personId: string,
+  practiceId: string
+): Promise<void> {
+  return apiDelete(
+    `/studio/structured-learning/sections/${sectionId}/workplace-application/practice/history/${practiceId}?personId=${personId}`
+  );
+}
+
+/** Deletes one individual attempt within a practice case (2026-11-25) — the case and its other
+ *  attempts are kept. */
+export function deleteStructuredLearningWorkplacePracticeAttempt(
+  practiceId: string,
+  personId: string,
+  attemptId: string
+): Promise<void> {
+  return apiDelete(
+    `/studio/structured-learning/workplace-application/practice/${practiceId}/attempts/${attemptId}?personId=${personId}`
   );
 }
