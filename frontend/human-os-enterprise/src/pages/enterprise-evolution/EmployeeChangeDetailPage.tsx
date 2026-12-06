@@ -130,7 +130,50 @@ export function EmployeeChangeDetailPage() {
                   {score ? <div className="mt-3 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-900 dark:bg-indigo-500/10 dark:text-indigo-100"><p className="font-semibold">{question.options[score - 1]}</p>{answer?.comment ? <p className="mt-2 border-t border-indigo-100 pt-2 text-xs leading-5 text-slate-600 dark:border-white/10 dark:text-white/60"><b>{isEnglish ? 'Employee comment: ' : 'Comentario: '}</b>{answer.comment}</p> : null}</div> : null}
                 </article>;
               })}</div>
-              {result.result ? <div className="mt-6 grid gap-4 sm:grid-cols-3"><BigMetric label={isEnglish ? 'Clarity' : 'Claridad'} value={result.result.clarityScore ?? 0} /><BigMetric label="Motivation" value={result.result.motivationScore ?? 0} /><BigMetric label={isEnglish ? 'Actions' : 'Acciones'} value={result.result.actions.length} /></div> : null}
+              {result.result ? (
+                <section className="mt-7 overflow-hidden rounded-3xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white dark:border-violet-400/20 dark:from-violet-500/10 dark:to-white/[0.02]">
+                  <div className="border-b border-violet-100 p-6 dark:border-white/10">
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-violet-600">{isEnglish ? 'Private manager analysis' : 'Análisis privado para manager'}</p>
+                    <h3 className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{isEnglish ? 'Readiness scorecard' : 'Scorecard de preparación'}</h3>
+                    <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                      <BigMetric label={isEnglish ? 'Clarity' : 'Claridad'} value={result.result.clarityScore ?? 0} />
+                      <BigMetric label="Motivation" value={result.result.motivationScore ?? 0} />
+                      <BigMetric label={isEnglish ? 'Follow-up actions' : 'Acciones'} value={result.result.actions.length} />
+                    </div>
+                  </div>
+                  <div className="grid gap-7 p-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+                    <div className="space-y-4">
+                      {factorLabels(isEnglish).map(({ code, label }) => {
+                        const value = result.result!.factorScores[code];
+                        return <div key={code}>
+                          <div className="flex items-center justify-between gap-3 text-sm">
+                            <p className="font-medium text-slate-700 dark:text-white/70"><span className="mr-2 font-bold text-violet-600">{code}</span>{label}</p>
+                            <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${scoreTone(value)}`}>{value ?? '—'} / 5</span>
+                          </div>
+                          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+                            <div className={`h-full rounded-full transition-all ${scoreBarTone(value)}`} style={{ width: `${(value ?? 0) * 20}%` }} />
+                          </div>
+                        </div>;
+                      })}
+                    </div>
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 dark:border-amber-400/20 dark:bg-amber-500/5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-200">{isEnglish ? 'Recommended follow-up' : 'Seguimiento recomendado'}</p>
+                      {result.result.actions.length ? (
+                        <div className="mt-4 space-y-3">
+                          {result.result.actions.map((action) => (
+                            <div key={`${action.factorCode}-${action.summary}`} className="rounded-xl bg-white/80 p-3 dark:bg-white/5">
+                              <p className="text-[11px] font-bold text-amber-700">{action.factorCode} · {action.ownerType}</p>
+                              <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-white/60">{action.summary}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-3 text-sm text-slate-500">{isEnglish ? 'No follow-up action generated.' : 'No se generó una acción de seguimiento.'}</p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              ) : null}
             </>}
           </Section> : null}
         </main>
@@ -149,4 +192,25 @@ function InfoBadge({ icon: Icon, label, value }: { icon: typeof Send; label: str
 
 function BigMetric({ label, value }: { label: string; value: number }) {
   return <div className="rounded-2xl bg-indigo-50 p-4 text-center dark:bg-indigo-500/10"><p className="text-2xl font-bold text-indigo-700 dark:text-indigo-200">{value}</p><p className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300">{label}</p></div>;
+}
+
+function factorLabels(isEnglish: boolean) {
+  const labels: Record<string, string> = isEnglish
+    ? { E1: 'Clarity', I1: 'Meaningfulness', I2: 'Willingness', I3: 'Felt capability', I4: 'Belief in success', E2: 'Resources', E3: 'Supportive norms', E4: 'Safety around mistakes' }
+    : { E1: 'Claridad', I1: 'Significado', I2: 'Disposición', I3: 'Capacidad percibida', I4: 'Creencia en el éxito', E2: 'Recursos', E3: 'Normas de apoyo', E4: 'Seguridad ante errores' };
+  return Object.entries(labels).map(([code, label]) => ({ code, label }));
+}
+
+function scoreTone(value: number | undefined) {
+  if (value == null) return 'bg-slate-100 text-slate-400';
+  if (value <= 3) return 'bg-rose-100 text-rose-700';
+  if (value === 4) return 'bg-amber-100 text-amber-700';
+  return 'bg-emerald-100 text-emerald-700';
+}
+
+function scoreBarTone(value: number | undefined) {
+  if (value == null) return 'bg-slate-300';
+  if (value <= 3) return 'bg-rose-500';
+  if (value === 4) return 'bg-amber-500';
+  return 'bg-emerald-500';
 }
