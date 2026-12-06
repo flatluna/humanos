@@ -267,7 +267,6 @@ public sealed class RoleCommunicationService
         assignment.UpdatedAtUtc = DateTime.UtcNow;
         var request = new CommunicationClarificationRequest
         {
-            RequestId = Guid.NewGuid(),
             CommunicationAssignmentId = assignmentId,
             PersonId = personId,
             ManagerId = assignment.ManagerId,
@@ -276,8 +275,8 @@ public sealed class RoleCommunicationService
             CreatedAtUtc = DateTime.UtcNow,
         };
         assignment.ClarificationRequests.Add(request);
-        assignment.Events.Add(BuildEvent(assignment, RoleCommunicationEventType.ClarificationRequested, personId, DateTime.UtcNow,
-            new { request.RequestId }));
+        assignment.Events.Add(BuildEvent(
+            assignment, RoleCommunicationEventType.ClarificationRequested, personId, DateTime.UtcNow));
         await _dbContext.SaveChangesAsync(cancellationToken);
         return (await MapClarificationAsync(request.RequestId, cancellationToken))!;
     }
@@ -397,7 +396,6 @@ public sealed class RoleCommunicationService
         RoleCommunicationAssignment assignment, string eventType, Guid? actorId, DateTime eventAt, object? metadata = null) =>
         new()
         {
-            EventId = Guid.NewGuid(),
             Assignment = assignment,
             EventType = eventType,
             EventAtUtc = eventAt,
