@@ -218,10 +218,10 @@ public sealed class RoleMotivationService
             .ToListAsync(cancellationToken);
         if (rows.Count == 0) return [];
         var questionnaireIds = rows.Select(x => x.QuestionnaireId).ToList();
-        var questionnaireRoles = await _db.Set<RoleMotivationQuestionnaire>().AsNoTracking()
+        var questionnaires = await _db.Set<RoleMotivationQuestionnaire>().AsNoTracking()
             .Where(x => questionnaireIds.Contains(x.QuestionnaireId))
-            .Select(x => new { x.QuestionnaireId, RoleName = x.RoleCard.JobRole.Title })
-            .ToDictionaryAsync(x => x.QuestionnaireId, x => x.RoleName, cancellationToken);
+            .Select(x => new { x.QuestionnaireId, x.QuestionnaireJson, RoleName = x.RoleCard.JobRole.Title })
+            .ToDictionaryAsync(x => x.QuestionnaireId, cancellationToken);
         var assignmentIds = rows.Select(x => x.CommunicationAssignmentId).ToList();
         var assignments = await _db.Set<RoleCommunicationAssignment>().AsNoTracking()
             .Where(x => assignmentIds.Contains(x.CommunicationAssignmentId))
@@ -243,16 +243,20 @@ public sealed class RoleMotivationService
             {
                 ResponseId = response.ResponseId,
                 QuestionnaireId = response.QuestionnaireId,
+                CommunicationAssignmentId = response.CommunicationAssignmentId,
                 PersonId = response.PersonId,
                 PersonName = profiles.GetValueOrDefault(response.PersonId)
                     ?? emails.GetValueOrDefault(response.PersonId)
                     ?? response.PersonId.ToString(),
-                RoleName = questionnaireRoles.GetValueOrDefault(response.QuestionnaireId) ?? "Role",
+                RoleName = questionnaires.GetValueOrDefault(response.QuestionnaireId)?.RoleName ?? "Role",
                 ManagerId = assignment?.ManagerId,
                 ManagerName = assignment?.ManagerId is Guid managerId
                     ? profiles.GetValueOrDefault(managerId) ?? emails.GetValueOrDefault(managerId)
                     : null,
                 Status = response.Status,
+                Questions = JsonSerializer.Deserialize<List<RoleMotivationQuestion>>(
+                    questionnaires.GetValueOrDefault(response.QuestionnaireId)?.QuestionnaireJson ?? "[]") ?? [],
+                Answers = JsonSerializer.Deserialize<List<RoleMotivationAnswer>>(response.AnswersJson) ?? [],
                 Result = string.IsNullOrWhiteSpace(response.ResultJson)
                     ? null
                     : JsonSerializer.Deserialize<RoleMotivationResult>(response.ResultJson),

@@ -129,6 +129,13 @@ export const router = createBrowserRouter([
           })),
       },
       {
+        path: 'enterprise-evolution/initiatives/:initiativeId/change-tracking/:assignmentId',
+        lazy: () =>
+          import('@/pages/enterprise-evolution/EmployeeChangeDetailPage').then((m) => ({
+            Component: m.EmployeeChangeDetailPage,
+          })),
+      },
+      {
         path: 'enterprise-evolution/initiatives/:initiativeId/capabilities',
         lazy: () =>
           import('@/pages/enterprise-evolution/CapabilityBuildingPage').then((m) => ({

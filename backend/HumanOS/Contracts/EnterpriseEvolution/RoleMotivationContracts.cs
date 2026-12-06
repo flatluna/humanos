@@ -106,12 +106,15 @@ public sealed class RoleMotivationResponseSummary
 {
     public Guid ResponseId { get; set; }
     public Guid QuestionnaireId { get; set; }
+    public Guid CommunicationAssignmentId { get; set; }
     public Guid PersonId { get; set; }
     public string PersonName { get; set; } = string.Empty;
     public string RoleName { get; set; } = string.Empty;
     public Guid? ManagerId { get; set; }
     public string? ManagerName { get; set; }
     public string Status { get; set; } = string.Empty;
+    public List<RoleMotivationQuestion> Questions { get; set; } = [];
+    public List<RoleMotivationAnswer> Answers { get; set; } = [];
     public RoleMotivationResult? Result { get; set; }
     public DateTime StartedAtUtc { get; set; }
     public DateTime? CompletedAtUtc { get; set; }

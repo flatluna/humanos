@@ -188,7 +188,7 @@ export function ChangeTrackingPage() {
                     ) : <span className="text-xs text-slate-400">—</span>}
                   </td>
                   <td className="px-5 py-4 text-right">
-                    <button onClick={() => navigate(`/enterprise-evolution/initiatives/${initiativeId}/communication`)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-200 dark:hover:bg-teal-500/10">
+                    <button onClick={() => navigate(`/enterprise-evolution/initiatives/${initiativeId}/change-tracking/${assignment.communicationAssignmentId}`)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-200 dark:hover:bg-teal-500/10">
                       {isEnglish ? 'Open detail' : 'Ver detalle'} <ChevronRight className="h-4 w-4" />
                     </button>
                   </td>

@@ -40,12 +40,15 @@ export interface RoleMotivationResultDto {
 export interface RoleMotivationResultSummaryDto {
   responseId: string;
   questionnaireId: string;
+  communicationAssignmentId: string;
   personId: string;
   personName: string;
   roleName: string;
   managerId: string | null;
   managerName: string | null;
   status: 'InProgress' | 'ClarityRequired' | 'Completed';
+  questions: RoleMotivationQuestionDto[];
+  answers: RoleMotivationAnswerDto[];
   result: RoleMotivationResultDto | null;
   startedAtUtc: string;
   completedAtUtc: string | null;
